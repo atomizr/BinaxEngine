@@ -47,6 +47,10 @@ uniform int   u_HasEnvironment;
 uniform float u_SkyboxRotation;
 uniform float u_SkyboxBrightness;
 
+// Global ambient (Lighting Settings) — должен совпадать с lighting.frag.
+uniform vec3  u_AmbientColor;
+uniform float u_AmbientIntensity;
+
 const int MAX_LIGHTS = 32;
 struct Light {
     vec3  Position;
@@ -189,7 +193,8 @@ void main()
     }
 
     
-    vec3 ambient = vec3(0.35, 0.42, 0.55) * albedo * 0.3;
+    vec3 ambientTint = max(u_AmbientColor, vec3(0.0)) * max(u_AmbientIntensity, 0.0);
+    vec3 ambient     = ambientTint * albedo;
     if (u_HasEnvironment == 1)
     {
         vec3 skyN = SampleSkybox(N);

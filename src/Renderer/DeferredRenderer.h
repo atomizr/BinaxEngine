@@ -19,7 +19,7 @@
 #include "Renderer/Shader.h"
 #include "Renderer/ShadowMap.h"
 #include "Renderer/ShadowCubemap.h"
-#include "Renderer/ShadowSettings.h"
+#include "Renderer/LightingSettings.h"
 
 #include "ECS/Systems/RenderSystem.h"
 
@@ -112,7 +112,11 @@ struct PostProcessSettings
     glm::vec3 FogColor{ 0.62f, 0.70f, 0.80f };
     float FogDensity = 0.04f;
     float FogStart   = 5.0f;
-    float FogEnd     = 60.0f;
+    float FogEnd = 60.0f;
+
+    // Global ambient — заполняется из LightingSettings в main.cpp.
+    glm::vec3 AmbientColor{0.0f};
+    float AmbientIntensity = 1.0f;
 };
 
 struct FrameStats
@@ -186,6 +190,14 @@ public:
     }
     bool IsTAAEnabled() const { return m_TAAEnabled; }
     void ReloadShaders();
+    // Вызывать ПОСЛЕ GeometryPass: ForwardTransparentPass перезаписывает
+    // InstanceBuffer отсортированными прозрачными инстансами.
+    void RebakeProbeAmbient(uint32_t probeIdx,
+                            const glm::vec3 &probePos,
+                            const FrameRenderData &frame,
+                            const SkyboxParams &skybox,
+                            const glm::vec3 &ambientColor,
+                            float ambientIntensity);
 
     void RenderOutlinePass(const FrameRenderData& frame,
                            const std::vector<entt::entity>& selectedEntities,
@@ -398,7 +410,8 @@ private:
                            const PostProcessSettings& post,
                            float timeSeconds);
     std::unique_ptr<Shader> m_ProbeSkyboxShader;
-
+    glm::vec3 m_LastAmbientColor{0.0f};
+    float m_LastAmbientIntensity = 1.0f;
 };
 
 }

@@ -13,6 +13,10 @@ uniform int       u_HasSSAO;
 uniform float     u_SSAOIntensity;
 uniform int       u_HasOutline;
 
+// Global ambient (Lighting Settings). Black = pure realism.
+uniform vec3  u_AmbientColor;
+uniform float u_AmbientIntensity;
+
 
 const int MAX_PROBES = 4;
 uniform samplerCubeArray u_ProbeCubeArray;
@@ -108,7 +112,7 @@ vec3 OutlineComposite(vec3 baseColor, vec2 uv)
     }
     if (found < 0.5) return baseColor;
 
-    return vec3(0.36, 0.56, 1.0);
+    return vec3(0.92, 0.93, 0.95);
 }
 
 
@@ -594,11 +598,9 @@ void main()
         ssaoFactor   = mix(1.0, rawAO, clamp(u_SSAOIntensity, 0.0, 3.0));
     }
 
-    
-    vec3 skyColor    = vec3(0.35, 0.42, 0.55);
-    vec3 groundColor = vec3(0.12, 0.10, 0.08);
-    float hemi       = N.y * 0.5 + 0.5;
-    vec3 ambient     = mix(groundColor, skyColor, hemi) * albedo * ao;
+    vec3  ambientTint = max(u_AmbientColor, vec3(0.0)) * max(u_AmbientIntensity, 0.0);
+    float hemi        = N.y * 0.5 + 0.5;
+    vec3  ambient     = ambientTint * mix(0.65, 1.0, hemi) * albedo * ao;
 
     if (u_HasEnvironment == 1)
     {

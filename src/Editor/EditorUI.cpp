@@ -205,11 +205,11 @@ void EditorUI::SaveScene()
 
     // FIX #23: Ctrl+S сохраняет и shadow settings, и reflection bakes —
     // иначе пользователь выходит с «потерянными» настройками.
-    if (m_ShadowSettings)
+    if (m_LightingSettings)
     {
-        ShadowSettingsSerializer::Save(
-            *m_ShadowSettings,
-            Paths::Resolve(AssetFiles::kShadowsFile));
+        LightingSettingsSerializer::Save(
+            *m_LightingSettings,
+            Paths::Resolve(AssetFiles::kLightingFile));
     }
 
     m_PendingSaveProbes = true;
@@ -775,7 +775,7 @@ void EditorUI::Draw()
 
     PropertyWidgets::DrawFileBrowser();
     DrawImportDialog();
-    DrawShadowSettingsWindow();
+    DrawLightingSettingsWindow();
     DrawDiscardConfirmDialog();
 
     for (auto& cb : m_ExtraPanelDrawers)
@@ -1348,8 +1348,8 @@ void EditorUI::DrawHierarchy()
         }
         if (ImGui::BeginMenu("Settings"))
         {
-            if (ImGui::MenuItem("Shadow Settings"))
-                m_ShowShadowSettings = true;
+            if (ImGui::MenuItem("Lighting Settings"))
+                m_ShowLightingSettings = true;
             ImGui::EndMenu();
         }
         ImGui::EndMenuBar();
@@ -1968,78 +1968,131 @@ void EditorUI::DrawAddComponentMenu()
         ImGui::EndPopup();
     }
 }
-
-
-
-void EditorUI::DrawShadowSettingsWindow()
+void EditorUI::DrawLightingSettingsWindow()
 {
-    if (!m_ShowShadowSettings) return;
-    if (!m_ShadowSettings)     return;
+    if (!m_ShowLightingSettings)
+        return;
+    if (!m_LightingSettings)
+        return;
 
-    ImGui::SetNextWindowSize(ImVec2(460, 560), ImGuiCond_FirstUseEver);
-    bool open = m_ShowShadowSettings;
+    ImGui::SetNextWindowSize(ImVec2(460, 640), ImGuiCond_FirstUseEver);
+    bool open = m_ShowLightingSettings;
 
-    if (ImGui::Begin("Shadow Settings", &open, ImGuiWindowFlags_NoCollapse))
+    if (ImGui::Begin("Lighting Settings", &open, ImGuiWindowFlags_NoCollapse))
     {
-        auto& s = *m_ShadowSettings;
+        auto &s = *m_LightingSettings;
         bool changed = false;
 
-        changed |= ImGui::Checkbox("Enabled", &s.Enabled);
-
-        ImGui::Separator();
-        ImGui::TextDisabled("Cascaded Shadow Maps (Directional)");
-
-        const char* cascadeItems[] = { "1", "2", "3", "4" };
-        int cascadeIdx = glm::clamp(s.CascadeCount - 1, 0, 3);
-        if (ImGui::Combo("Cascade Count", &cascadeIdx, cascadeItems, 4))
+        // ================= Global Ambient ==========================
+        if (ImGui::CollapsingHeader("Global Ambient", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            s.CascadeCount = cascadeIdx + 1;
-            changed = true;
+            ImGui::TextDisabled("Base light applied to every lit surface.");
+            ImGui::TextDisabled("Black = pure realism, White = fully flat visibility.");
+
+            if (ImGui::ColorEdit3("Ambient Color", &s.AmbientColor.x))
+                changed = true;
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Multiplied by albedo and AO. Skybox and Unlit materials are unaffected.");
+
+            if (ImGui::SliderFloat("Ambient Intensity", &s.AmbientIntensity, 0.0f, 2.0f, "%.3f"))
+                changed = true;
+
+            if (ImGui::SmallButton("Off"))
+            {
+                s.AmbientColor = glm::vec3(0.0f);
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Dim"))
+            {
+                s.AmbientColor = glm::vec3(0.03f, 0.035f, 0.045f);
+                s.AmbientIntensity = 1.0f;
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Neutral"))
+            {
+                s.AmbientColor = glm::vec3(0.15f);
+                s.AmbientIntensity = 1.0f;
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Full"))
+            {
+                s.AmbientColor = glm::vec3(1.0f);
+                s.AmbientIntensity = 1.0f;
+                changed = true;
+            }
+
+            ImGui::Separator();
         }
 
-        const int   resVals[]  = { 512, 1024, 2048, 4096 };
-        const char* resItems[] = { "512", "1024", "2048", "4096" };
-        int resIdx = 2;
-        for (int i = 0; i < 4; ++i)
-            if (s.GlobalResolution == resVals[i]) { resIdx = i; break; }
-        if (ImGui::Combo("Resolution", &resIdx, resItems, 4))
+        // ================= Shadows =================================
+        if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            s.GlobalResolution = resVals[resIdx];
-            changed = true;
+            changed |= ImGui::Checkbox("Enabled##Shadows", &s.Enabled);
+
+            ImGui::Separator();
+            ImGui::TextDisabled("Cascaded Shadow Maps (Directional)");
+
+            const char *cascadeItems[] = {"1", "2", "3", "4"};
+            int cascadeIdx = glm::clamp(s.CascadeCount - 1, 0, 3);
+            if (ImGui::Combo("Cascade Count", &cascadeIdx, cascadeItems, 4))
+            {
+                s.CascadeCount = cascadeIdx + 1;
+                changed = true;
+            }
+
+            const int resVals[] = {512, 1024, 2048, 4096};
+            const char *resItems[] = {"512", "1024", "2048", "4096"};
+            int resIdx = 2;
+            for (int i = 0; i < 4; ++i)
+                if (s.GlobalResolution == resVals[i])
+                {
+                    resIdx = i;
+                    break;
+                }
+            if (ImGui::Combo("Resolution", &resIdx, resItems, 4))
+            {
+                s.GlobalResolution = resVals[resIdx];
+                changed = true;
+            }
+
+            changed |= ImGui::SliderFloat("Max Distance", &s.MaxShadowDistance, 5.0f, 500.0f, "%.1f m");
+            changed |= ImGui::SliderFloat("Split Lambda", &s.CascadeSplitLambda, 0.0f, 1.0f);
+
+            ImGui::Separator();
+            ImGui::TextDisabled("Bias & Filtering");
+            changed |= ImGui::SliderFloat("Depth Bias", &s.DepthBias, 0.0f, 0.02f, "%.5f");
+            changed |= ImGui::SliderFloat("Normal Bias", &s.NormalBias, 0.0f, 0.20f, "%.4f");
+            changed |= ImGui::SliderFloat("Softness", &s.ShadowSoftness, 0.0f, 4.0f);
+
+            ImGui::Separator();
+            ImGui::TextDisabled("Fade Out");
+            changed |= ImGui::SliderFloat("Fade Out Distance", &s.FadeOutDistance, 0.0f, 100.0f);
         }
 
-        changed |= ImGui::SliderFloat("Max Distance", &s.MaxShadowDistance, 5.0f, 500.0f, "%.1f m");
-        changed |= ImGui::SliderFloat("Split Lambda", &s.CascadeSplitLambda, 0.0f, 1.0f);
-
         ImGui::Separator();
-        ImGui::TextDisabled("Bias & Filtering");
-        changed |= ImGui::SliderFloat("Depth Bias",  &s.DepthBias,     0.0f, 0.02f, "%.5f");
-        changed |= ImGui::SliderFloat("Normal Bias", &s.NormalBias,    0.0f, 0.20f, "%.4f");
-        changed |= ImGui::SliderFloat("Softness",    &s.ShadowSoftness, 0.0f, 4.0f);
 
-        ImGui::Separator();
-        ImGui::TextDisabled("Fade Out");
-        changed |= ImGui::SliderFloat("Fade Out Distance", &s.FadeOutDistance, 0.0f, 100.0f);
-
-        ImGui::Separator();
         if (ImGui::Button("Save", ImVec2(120, 0)))
         {
-            ShadowSettingsSerializer::Save(s, Paths::Resolve(AssetFiles::kShadowsFile));
-            Notify(ImGuiToastType_Success, 2000, "Shadow settings saved");
+            LightingSettingsSerializer::Save(s, Paths::Resolve(AssetFiles::kLightingFile));
+            Notify(ImGuiToastType_Success, 2000, "Lighting settings saved");
         }
         ImGui::SameLine();
         if (ImGui::Button("Reset Defaults", ImVec2(150, 0)))
         {
-            s = ShadowSettings{};
-            ShadowSettingsSerializer::Save(s, Paths::Resolve(AssetFiles::kShadowsFile));
-            Notify(ImGuiToastType_Info, 2000, "Shadow settings reset");
+            s = LightingSettings{};
+            LightingSettingsSerializer::Save(s, Paths::Resolve(AssetFiles::kLightingFile));
+            Notify(ImGuiToastType_Info, 2000, "Lighting settings reset");
         }
 
         if (changed && !ImGui::IsAnyItemActive())
-            ShadowSettingsSerializer::Save(s, Paths::Resolve(AssetFiles::kShadowsFile));
+            LightingSettingsSerializer::Save(s, Paths::Resolve(AssetFiles::kLightingFile));
     }
+
     ImGui::End();
-    m_ShowShadowSettings = open;
+    m_ShowLightingSettings = open;
 }
 
 void EditorUI::DrawMaterialEditor()

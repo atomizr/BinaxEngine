@@ -1033,6 +1033,10 @@ void DeferredRenderer::LightingPass(
     {
         m_LightingShader->SetInt("u_HasOutline", 0);
     }
+    m_LastAmbientColor = glm::max(post.AmbientColor, glm::vec3(0.0f));
+    m_LastAmbientIntensity = glm::max(post.AmbientIntensity, 0.0f);
+    m_LightingShader->SetVec3("u_AmbientColor", m_LastAmbientColor);
+    m_LightingShader->SetFloat("u_AmbientIntensity", m_LastAmbientIntensity);
 
     m_LightingShader->SetVec3("u_CameraPosition", cameraPosition);
     m_LightingShader->SetMat4("u_InvViewProj", invViewProj);
@@ -1610,6 +1614,8 @@ void DeferredRenderer::BakeReflectionProbe(
             m_ForwardShader->SetFloat("u_SkyboxBrightness",  skybox.Brightness);
         }
         else m_ForwardShader->SetInt("u_HasEnvironment", 0);
+        m_ForwardShader->SetVec3("u_AmbientColor", m_LastAmbientColor);
+        m_ForwardShader->SetFloat("u_AmbientIntensity", m_LastAmbientIntensity);
 
         m_ForwardShader->SetInt("u_LightCount", lightCount);
         for (int i = 0; i < lightCount; ++i)
@@ -2136,6 +2142,8 @@ void DeferredRenderer::ForwardTransparentPass(
         m_ForwardShader->SetFloat("u_SkyboxBrightness", skybox.Brightness);
     }
     else m_ForwardShader->SetInt("u_HasEnvironment", 0);
+    m_ForwardShader->SetVec3("u_AmbientColor", m_LastAmbientColor);
+    m_ForwardShader->SetFloat("u_AmbientIntensity", m_LastAmbientIntensity);
 
     const int lightCount = (int)std::min<size_t>(lights.size(), (size_t)kMaxLights);
     m_ForwardShader->SetInt("u_LightCount", lightCount);
@@ -2331,4 +2339,112 @@ void DeferredRenderer::ReloadShaders()
     BINAX_LOG_INFO("Shaders reloaded from disk");
 }
 
+void DeferredRenderer::RebakeProbeAmbient(uint32_t probeIdx,
+                                          const glm::vec3 &probePos,
+                                          const FrameRenderData &frame,
+                                          const SkyboxParams &skybox,
+                                          const glm::vec3 &ambientColor,
+                                          float ambientIntensity)
+{
+    auto &lib = ReflectionProbeLibrary::Get();
+    if (probeIdx == 0 || probeIdx > lib.GetCount())
+        return;
+    if (!m_ForwardShader || frame.Instances.empty())
+        return;
+
+    MaterialLibrary::Get().Flush();
+
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, MaterialLibrary::Get().GetMaterialSSBO());
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_BonesDummySSBO);
+
+    GLfloat prevClear[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
+
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
+
+    static const glm::vec3 kDirs[6] = {
+        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    static const glm::vec3 kUps[6] = {
+        {0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
+
+    const float farPlane = 500.0f;
+    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, farPlane);
+
+    const glm::vec3 ambCol = glm::max(ambientColor, glm::vec3(0.0f));
+    const float ambInt = glm::max(ambientIntensity, 0.0f);
+
+    for (int f = 0; f < 6; ++f)
+    {
+        if (!lib.BindCubeFace(probeIdx, (uint32_t)f))
+            break;
+
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        const glm::mat4 view = glm::lookAt(probePos, probePos + kDirs[f], kUps[f]);
+
+        // Скайбокс НЕ перерисовываем: он не зависит от ambient,
+        // и его повторная запись только сбросила бы глубину.
+        m_ForwardShader->Bind();
+        m_ForwardShader->SetMat4("u_View", view);
+        m_ForwardShader->SetMat4("u_Projection", proj);
+        m_ForwardShader->SetVec3("u_CameraPosition", probePos);
+        m_ForwardShader->SetVec3("u_AmbientColor", ambCol);
+        m_ForwardShader->SetFloat("u_AmbientIntensity", ambInt);
+        m_ForwardShader->SetInt("u_LightCount", 0);
+
+        if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
+        {
+            skybox.CubemapPtr->Bind(4);
+            m_ForwardShader->SetInt("u_EnvironmentMap", 4);
+            m_ForwardShader->SetInt("u_HasEnvironment", 1);
+            m_ForwardShader->SetFloat("u_SkyboxRotation", skybox.RotationRadians);
+            m_ForwardShader->SetFloat("u_SkyboxBrightness", skybox.Brightness);
+        }
+        else
+        {
+            m_ForwardShader->SetInt("u_HasEnvironment", 0);
+        }
+
+        MeshLibrary::Get().BindVAO();
+        for (size_t i = 0; i < frame.Instances.size(); ++i)
+        {
+            const InstanceGPU &inst = frame.Instances[i];
+            if (!MeshLibrary::Get().IsValid(inst.MeshId))
+                continue;
+            const MeshGPU &mesh = MeshLibrary::Get().Get(inst.MeshId);
+            if (mesh.IndexCount == 0)
+                continue;
+
+            m_ForwardShader->SetUInt("u_InstanceIndex", (uint32_t)i);
+            const void *indexOffset =
+                (const void *)(uintptr_t)(mesh.BaseIndex * sizeof(uint32_t));
+            glDrawElementsBaseVertex(GL_TRIANGLES,
+                                     (GLsizei)mesh.IndexCount,
+                                     GL_UNSIGNED_INT,
+                                     indexOffset,
+                                     (GLint)mesh.BaseVertex);
+        }
+        glBindVertexArray(0);
+
+        if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
+            skybox.CubemapPtr->Unbind(4);
+
+        m_ForwardShader->Unbind();
+    }
+
+    lib.Unbind();
+    lib.GenerateMipmaps();
+
+    glDisable(GL_CULL_FACE);
+    glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
 }

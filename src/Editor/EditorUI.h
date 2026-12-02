@@ -15,7 +15,7 @@
 #include "Renderer/MaterialLibrary.h"
 #include "Renderer/MeshLibrary.h"
 #include "Renderer/MeshImporter.h"
-#include "Renderer/ShadowSettings.h"
+#include "Renderer/LightingSettings.h"
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/LightComponent.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
@@ -59,7 +59,7 @@ public:
     bool CanRedo() const { return m_UndoCursor + 1 < (int)m_UndoStates.size(); }
     void Undo();
     void Redo();
-    void SetShadowSettingsPtr(ShadowSettings* s) { m_ShadowSettings = s; }
+    void SetLightingSettingsPtr(LightingSettings *s) { m_LightingSettings = s; }
     using PickCallback = std::function<entt::entity(ImVec2 uv)>;
     void SetPickCallback(PickCallback cb) { m_PickCallback = std::move(cb); }
     entt::entity GetSelectedEntity() const { return m_SelectedEntity; }
@@ -191,9 +191,9 @@ private:
     void CreateEmptyEntity();
     void CreateCubeEntity();
     void CreateLightEntity(LightType type);
-    ShadowSettings* m_ShadowSettings = nullptr;
-    bool m_ShowShadowSettings = false;
-    void DrawShadowSettingsWindow();
+    LightingSettings *m_LightingSettings = nullptr;
+    bool m_ShowLightingSettings = false;
+    void DrawLightingSettingsWindow();
     void CreateReflectionProbeEntity();
     void DrawReflectionProbeGizmos();
     bool m_PendingSaveProbes = false;

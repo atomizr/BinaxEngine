@@ -22,7 +22,7 @@
 #include "Utils/Log.h"
 #include "Utils/Paths.h"
 #include "Renderer/DeferredRenderer.h"
-#include "Renderer/ShadowSettings.h"
+#include "Renderer/LightingSettings.h"
 #include "Renderer/Mesh.h"
 #include "Renderer/MeshLibrary.h"
 #include "Renderer/MaterialLibrary.h"
@@ -286,11 +286,29 @@ int main()
         Binax::DeferredRenderer renderer(props.Width, props.Height);
 
         // ---- Shadow settings (CSM) — одно объявление, до editorUI -----------
-        Binax::ShadowSettings shadowSettings;
-        Binax::ShadowSettingsSerializer::Load(
-            shadowSettings,
-            Binax::Paths::Resolve(Binax::AssetFiles::kShadowsFile));
+        Binax::LightingSettings lightingSettings;
+        {
+            const std::string newPath =
+                Binax::Paths::Resolve(Binax::AssetFiles::kLightingFile);
+            const std::string oldPath =
+                Binax::Paths::Resolve(Binax::AssetFiles::kLegacyShadowsFile);
 
+            std::error_code lec;
+            if (std::filesystem::exists(Binax::Paths::FromUtf8(newPath), lec) && !lec)
+            {
+                Binax::LightingSettingsSerializer::Load(lightingSettings, newPath);
+            }
+            else if (std::filesystem::exists(Binax::Paths::FromUtf8(oldPath), lec) && !lec)
+            {
+                Binax::LightingSettingsSerializer::Load(lightingSettings, oldPath);
+                Binax::LightingSettingsSerializer::Save(lightingSettings, newPath);
+                BINAX_LOG_INFO("Migrated shadows.bxdata -> lighting.bxdata");
+            }
+            else
+            {
+                BINAX_LOG_INFO("No lighting config found - using defaults");
+            }
+        }
         {
             auto cube = Binax::Mesh::CreateCube();
             Binax::MeshLibrary::Get().Add("Cube", cube.Vertices, cube.Indices);
@@ -423,7 +441,7 @@ int main()
         Binax::EditorCamera editorCamera(viewport.GetAspect());
         Binax::EditorUI editorUI(window.GetGLFWWindow(), registry);
         editorUI.SetViewport(&viewport);
-        editorUI.SetShadowSettingsPtr(&shadowSettings);   // editorUI уже объявлен
+        editorUI.SetLightingSettingsPtr(&lightingSettings); // editorUI уже объявлен
 
         Binax::FrameRenderData frameData;
 
@@ -667,15 +685,17 @@ int main()
 
             // ---- Skybox & PostProcess settings (нужны для shadow и bake) ------
             Binax::SkyboxParams skyboxParams = GatherSkyboxParams(registry);
-            const Binax::PostProcessSettings postSettings =
+            Binax::PostProcessSettings postSettings =
                 GatherPostProcessSettings(registry);
+            postSettings.AmbientColor = lightingSettings.AmbientColor;
+            postSettings.AmbientIntensity = lightingSettings.AmbientIntensity;
 
             // ---- Shadow pass (получает уже заполненный список светов) --------
             renderer.RenderShadowPass(frameData,
                                       editorCamera.GetViewMatrix(),
                                       editorCamera.GetProjectionMatrix(),
                                       collectedLights,
-                                      shadowSettings);
+                                      lightingSettings);
 
             // ---- Bake reflection probes --------------------------------------
             {
@@ -706,6 +726,19 @@ int main()
                     }
                 }
 
+                // Ambient влияет на forward-шейдер, которым запекаются пробы.
+                // При изменении — перезапекаем dirty-пробы новым цветом.
+                static glm::vec3 s_LastProbeAmbient(-1.0f);
+                static float s_LastProbeAmbientInt = -1.0f;
+                if (s_LastProbeAmbient != lightingSettings.AmbientColor ||
+                    s_LastProbeAmbientInt != lightingSettings.AmbientIntensity)
+                {
+                    s_LastProbeAmbient = lightingSettings.AmbientColor;
+                    s_LastProbeAmbientInt = lightingSettings.AmbientIntensity;
+                    for (auto pe : probeView)
+                        probeView.get<Binax::ReflectionProbeComponent>(pe).NeedsBake = true;
+                }
+
                 if (probeTimer >= 1.0f)
                     probeTimer = 0.0f;
 
@@ -726,6 +759,32 @@ int main()
             renderer.GeometryPass(frameData,
                                   editorCamera.GetViewMatrix(),
                                   editorCamera.GetProjectionMatrix());
+            // Пробы запекались ДО GeometryPass со старым ambient-значением
+            // (InstanceBuffer тогда ещё содержал opaque-инстансы).
+            // Если ambient менялся — догоняем ребейком здесь.
+            {
+                static glm::vec3 s_RebakedAmbient(-1.0f);
+                static float s_RebakedAmbientInt = -1.0f;
+                if (s_RebakedAmbient != lightingSettings.AmbientColor ||
+                    s_RebakedAmbientInt != lightingSettings.AmbientIntensity)
+                {
+                    s_RebakedAmbient = lightingSettings.AmbientColor;
+                    s_RebakedAmbientInt = lightingSettings.AmbientIntensity;
+                    auto pv = registry.view<Binax::Transform,
+                                            Binax::ReflectionProbeComponent>();
+                    for (auto pe : pv)
+                    {
+                        const auto &rpc = pv.get<Binax::ReflectionProbeComponent>(pe);
+                        const auto &ptr = pv.get<Binax::Transform>(pe);
+                        if (rpc.ProbeIndex == 0)
+                            continue;
+                        renderer.RebakeProbeAmbient(
+                            rpc.ProbeIndex, ptr.Position, frameData, skyboxParams,
+                            lightingSettings.AmbientColor,
+                            lightingSettings.AmbientIntensity);
+                    }
+                }
+            }
 
             // ---- Outline pass ------------------------------------------------
             {
