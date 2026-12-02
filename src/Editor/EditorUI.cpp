@@ -3055,8 +3055,8 @@ void EditorUI::ApplyModernDarkStyle()
     const ImVec4 bg1    (0.085f, 0.095f, 0.120f, 1.0f);
     const ImVec4 bg2    (0.125f, 0.140f, 0.175f, 1.0f);
     const ImVec4 bg3    (0.170f, 0.195f, 0.240f, 1.0f);
-    const ImVec4 acc    (0.360f, 0.560f, 1.000f, 1.0f);
-    const ImVec4 accDim (0.270f, 0.420f, 0.800f, 1.0f);
+    const ImVec4 acc    (0.920f, 0.930f, 0.950f, 1.0f);
+    const ImVec4 accDim (0.680f, 0.700f, 0.740f, 1.0f);
     const ImVec4 txt    (0.860f, 0.880f, 0.920f, 1.0f);
     const ImVec4 txtDim (0.520f, 0.545f, 0.600f, 1.0f);
     const ImVec4 bdr    (0.160f, 0.180f, 0.220f, 1.0f);
@@ -3203,12 +3203,11 @@ bool EditorUI::AnimatedButton(const char* label, const ImVec2& size, bool primar
         target_scale, 0.15f, iam_ease_preset(iam_ease_out_back),
         iam_policy_crossfade, dt);
 
-
-    const ImVec4 base    = primary ? ImVec4(0.36f, 0.56f, 1.00f, 1.0f)
-                                   : ImVec4(0.085f, 0.095f, 0.12f, 1.0f);
-    const ImVec4 hover_c = primary ? ImVec4(0.45f, 0.65f, 1.00f, 1.0f)
+    const ImVec4 base = primary ? ImVec4(0.92f, 0.93f, 0.95f, 1.0f)
+                                : ImVec4(0.085f, 0.095f, 0.12f, 1.0f);
+    const ImVec4 hover_c = primary ? ImVec4(1.00f, 1.00f, 1.00f, 1.0f)
                                    : ImVec4(0.13f, 0.15f, 0.19f, 1.0f);
-    const ImVec4 press_c = primary ? ImVec4(0.28f, 0.45f, 0.85f, 1.0f)
+    const ImVec4 press_c = primary ? ImVec4(0.72f, 0.74f, 0.78f, 1.0f)
                                    : ImVec4(0.18f, 0.20f, 0.25f, 1.0f);
     const ImVec4 target_col = active ? press_c : (hovered ? hover_c : base);
     const ImVec4 col = iam_tween_color(id, ImHashStr("bg"),
@@ -3237,7 +3236,7 @@ bool EditorUI::AnimatedButton(const char* label, const ImVec2& size, bool primar
 
 
     const ImVec2 ts = ImGui::CalcTextSize(label);
-    const ImU32 text_col = primary ? IM_COL32(255, 255, 255, 255)
+    const ImU32 text_col = primary ? IM_COL32(20, 22, 28, 255)
                                    : IM_COL32(220, 225, 235, 255);
     dl->AddText(ImVec2(ctr.x - ts.x * 0.5f, ctr.y - ts.y * 0.5f),
                 text_col, label);
@@ -3267,11 +3266,10 @@ bool EditorUI::AnimatedIconButton(const char* icon, const char* tooltip, bool ac
         target_scale, 0.15f, iam_ease_preset(iam_ease_out_back),
         iam_policy_crossfade, dt);
 
-
-    const ImVec4 base    = active_state ? ImVec4(0.36f, 0.56f, 1.00f, 1.0f)
-                                         : ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
-    const ImVec4 hover_c = active_state ? ImVec4(0.45f, 0.65f, 1.00f, 1.0f)
-                                         : ImVec4(0.13f, 0.15f, 0.19f, 1.0f);
+    const ImVec4 base = active_state ? ImVec4(0.92f, 0.93f, 0.95f, 1.0f)
+                                     : ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    const ImVec4 hover_c = active_state ? ImVec4(1.00f, 1.00f, 1.00f, 1.0f)
+                                        : ImVec4(0.13f, 0.15f, 0.19f, 1.0f);
     const ImVec4 col = iam_tween_color(id, ImHashStr("bg"),
         hovered ? hover_c : base, 0.15f, ez, iam_policy_crossfade, iam_col_oklab, dt);
 
@@ -3285,7 +3283,7 @@ bool EditorUI::AnimatedIconButton(const char* icon, const char* tooltip, bool ac
 
     const ImVec2 ts = ImGui::CalcTextSize(icon);
     dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
-                IM_COL32(220, 225, 235, 255), icon);
+                active_state ? IM_COL32(20, 22, 28, 255) : IM_COL32(220, 225, 235, 255), icon);
 
     return clicked;
 }
@@ -3303,14 +3301,12 @@ void EditorUI::ViewportFocusGlow()
     const ImVec2 p = ImGui::GetItemRectMin();
     const ImVec2 s = ImGui::GetItemRectSize();
 
-
     dl->AddRect(p, ImVec2(p.x + s.x, p.y + s.y),
-                IM_COL32(92, 143, 255, (int)(60.0f * pulse)),
+                IM_COL32(235, 237, 242, (int)(60.0f * pulse)),
                 4.0f, 0, 2.0f);
 
-
     dl->AddRect(p, ImVec2(p.x + s.x, p.y + s.y),
-                IM_COL32(92, 143, 255, 30),
+                IM_COL32(235, 237, 242, 30),
                 4.0f, 0, 1.0f);
 }
 
