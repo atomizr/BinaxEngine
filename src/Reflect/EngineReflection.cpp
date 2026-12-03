@@ -12,6 +12,7 @@
 #include "ECS/Components/PostProcessComponent.h"
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
+#include "ECS/Components/AnimatorComponent.h"
 
 using namespace Binax;
 
@@ -155,6 +156,24 @@ BINAX_REFLECT(Binax::ReflectionProbeComponent)
         .SetReadOnly().SetTransient();
 }
 
+BINAX_REFLECT(Binax::AnimatorComponent)
+{
+    info.Add(&AnimatorComponent::SkeletonName, "Skeleton", PropertyKind::String)
+        .SetReadOnly();
+    info.Add(&AnimatorComponent::Speed, "Speed", PropertyKind::Float)
+        .SetRange(-4.0f, 4.0f)
+        .SetSpeed(0.05f);
+    info.Add(&AnimatorComponent::CurrentClip, "Current Clip", PropertyKind::Int)
+        .SetVisibleWhen([](const void *)
+                        { return false; });
+    info.Add(&AnimatorComponent::Looping, "Looping", PropertyKind::Bool)
+        .SetVisibleWhen([](const void *)
+                        { return false; });
+    info.Add(&AnimatorComponent::Playing, "Playing", PropertyKind::Bool)
+        .SetVisibleWhen([](const void *)
+                        { return false; });
+}
+
 BINAX_REFLECT(Binax::PostProcessComponent)
 {
     info.Add(&PostProcessComponent::Enabled,  "Enabled",  PropertyKind::Bool);
@@ -290,6 +309,7 @@ void RegisterEngineComponents()
     cr.Register<SkyboxComponent>       ("Skybox");
     cr.Register<PostProcessComponent>  ("Post Processing");
     cr.Register<ReflectionProbeComponent>("Reflection Probe");
+    cr.Register<AnimatorComponent>("Animator");
 }
 
 }

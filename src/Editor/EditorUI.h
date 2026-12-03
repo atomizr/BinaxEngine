@@ -48,6 +48,19 @@ public:
     Console& GetConsole() { return m_Console; }
     ShaderEditor& GetShaderEditor() { return m_ShaderEditor; }
     bool IsViewportStatsVisible() const { return m_ShowViewportStats; }
+    // ---- View Mode (только редактор, НЕ сериализуется) --------------
+    enum class ViewMode : int
+    {
+        Base = 0,
+        Wireframe = 1
+    };
+
+    ViewMode GetViewMode() const { return m_ViewMode; }
+    bool IsWireframeMode() const { return m_ViewMode == ViewMode::Wireframe; }
+    void SetViewMode(ViewMode mode) { m_ViewMode = mode; }
+
+    const glm::vec3 &GetWireframeColor() const { return m_WireframeColor; }
+    float GetWireframeOpacity() const { return m_WireframeOpacity; }
     void SetViewportStatsVisible(bool v) { m_ShowViewportStats = v; }
     bool HasViewport() const { return m_Viewport != nullptr; }
     ImVec4 GetViewportScreenRect() const
@@ -119,6 +132,9 @@ private:
     ShaderEditor m_ShaderEditor;
     Console      m_Console;
     bool         m_ShowViewportStats = false;
+    ViewMode m_ViewMode = ViewMode::Base;
+    glm::vec3 m_WireframeColor{0.92f, 0.93f, 0.95f};
+    float m_WireframeOpacity = 0.55f;
     PickCallback m_PickCallback;
     std::vector<std::string> m_UndoStates;
     int  m_UndoCursor          = -1;
@@ -147,6 +163,9 @@ private:
     std::string MakeUniqueName(const std::string& sourceName) const;
     bool IsNameTaken(const std::string& name) const;
     void ImportMeshFromFile(const std::string& path);
+    void ImportAnimationFromFile(const std::string &path);
+    int AddClipsToAnimator(entt::entity target, ImportedModel &model,
+                           const std::string &sourcePath);
     void InitComponentFactory();
     void AddComponentToEntity(entt::entity entity, const std::string& componentName);
     void RemoveComponentFromEntity(entt::entity entity, const std::string& componentName);

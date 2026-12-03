@@ -6,6 +6,7 @@
 #include "ECS/Components/MeshComponent.h"
 #include "ECS/Components/MaterialComponent.h"
 #include "ECS/Components/ParentComponent.h"
+#include "ECS/Components/AnimatorComponent.h"
 #include "Serialization/PropertySerializer.h"
 #include "Serialization/MeshCache.h"
 #include "Reflect/ComponentRegistry.h"
@@ -299,6 +300,12 @@ void SceneSerializer::SerializeEntity(entt::registry& registry,
                                      : std::string{};
         outJson["components"]["Material"]["MaterialName"] = name;
     }
+    if (registry.any_of<AnimatorComponent>(entity))
+    {
+        const auto &ac = registry.get<AnimatorComponent>(entity);
+        auto &acJson = outJson["components"]["Animator"];
+        acJson["Clips"] = ac.ClipNames;
+    }
 }
 
 
@@ -336,11 +343,13 @@ void SceneSerializer::ApplyEntityData(entt::registry& registry,
                 {
                     std::vector<Vertex> verts;
                     std::vector<uint32_t> idx;
-                    if (MeshCache::Load(Paths::Resolve(srcPath), verts, idx) &&
+                    MeshSkinData skin;
+                    if (MeshCache::Load(Paths::Resolve(srcPath), verts, idx, &skin) &&
                         !verts.empty() && !idx.empty())
                     {
-                        h = MeshLibrary::Get().Add(name, verts, idx);
-                        BINAX_LOG_INFO("Level: loaded mesh '{}' from cache", name);
+                        h = MeshLibrary::Get().Add(name, verts, idx, skin);
+                        BINAX_LOG_INFO("Level: loaded mesh '{}' from cache{}",
+                                       name, skin.HasSkin ? " (skinned)" : "");
                     }
                 }
 
@@ -361,6 +370,23 @@ void SceneSerializer::ApplyEntityData(entt::registry& registry,
                 if (h == kInvalidMaterial)
                     BINAX_LOG_WARN("Level: unknown material '{}' (.bxmat not found?)", name);
             }
+        }
+        if (c.contains("Animator") && registry.any_of<AnimatorComponent>(entity))
+        {
+            auto &ac = registry.get<AnimatorComponent>(entity);
+            ac.ClipNames.clear();
+            ac.Clips.clear();
+            const auto &acJson = c["Animator"];
+            if (acJson.contains("Clips") && acJson["Clips"].is_array())
+            {
+                for (const auto &cj : acJson["Clips"])
+                    if (cj.is_string())
+                        ac.ClipNames.push_back(cj.get<std::string>());
+            }
+            ac.Skeleton = SkeletonLibrary::Get().Find(ac.SkeletonName);
+            ac.Time = 0.0f;
+            if (ac.CurrentClip < 0 || ac.CurrentClip >= (int)ac.ClipNames.size())
+                ac.CurrentClip = 0;
         }
     }
 

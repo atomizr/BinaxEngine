@@ -1,0 +1,1168 @@
+Версия MSBuild 17.14.51+25f168cee для .NET Framework
+
+  main.cpp
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(69,12): error C2011: Binax::ImportedMesh: переопределение типа "s
+truct" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/main.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(78,12): error C2011: Binax::ImportedMaterial: переопределение тип
+а "struct" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/main.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(93,12): error C2011: Binax::ImportedModel: переопределение типа "
+struct" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/main.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(108,11): error C2011: Binax::MeshImporter: переопределение типа "
+class" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/main.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(50,7):
+       см. объявление "Binax::MeshImporter"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.h(197,25): error C2079: "Binax::EditorUI::PendingImportState::Model" испо
+льзует не имеющую определения структуру struct "Binax::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxp
+roj]
+  (компиляция исходного файла "../src/main.cpp")
+
+  DeferredRenderer.cpp
+  MeshLibrary.cpp
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(15,25): error C2511: Binax::MeshHandle Binax::MeshLibrary::Add(c
+onst std::string &,const std::vector<Binax::Vertex,std::allocator<Binax::Vertex>> &,const std::vector<uint32_t,std::all
+ocator<uint32_t>> &): перегруженная функция-член не найдена в "Binax::MeshLibrary" [C:\Users\User\BinaxEngine\build\Bin
+axEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.h(38,7):
+       см. объявление "Binax::MeshLibrary"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(20,9): error C3536: it: не может использоваться до инициализации
+ [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(60,18): error C2677: бинарный "[": не найден глобальный оператор
+, принимающий тип "const std::string" (или приемлемое преобразование отсутствует) [C:\Users\User\BinaxEngine\build\Bina
+xEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(61,5): error C2597: недопустимая ссылка на нестатический член "B
+inax::MeshLibrary::m_Dirty" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.h(80,14):
+       см. объявление "Binax::MeshLibrary::m_Dirty"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(65,9): error C2065: skin: необъявленный идентификатор [C:\Users\
+User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(65,26): error C2065: skin: необъявленный идентификатор [C:\Users
+\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(67,26): error C2065: skin: необъявленный идентификатор [C:\Users
+\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(70,9): error C2597: недопустимая ссылка на нестатический член "B
+inax::MeshLibrary::m_Skin" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(70,9):
+       см. объявление "Binax::MeshLibrary::m_Skin"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(70,9): error C3867: "Binax::MeshLibrary::m_Skin": нестандартный
+синтаксис; используйте "&", чтобы создать указатель на член [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshLibrary.cpp(70,9): error C2568: [: не удается разрешить перегрузку функции [
+C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  MeshImporter.cpp
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(69,12): error C2011: Binax::ImportedMesh: переопределение типа "s
+truct" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/Renderer/MeshImporter.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(78,12): error C2011: Binax::ImportedMaterial: переопределение тип
+а "struct" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/Renderer/MeshImporter.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(93,12): error C2011: Binax::ImportedModel: переопределение типа "
+struct" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/Renderer/MeshImporter.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(108,11): error C2011: Binax::MeshImporter: переопределение типа "
+class" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/Renderer/MeshImporter.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(50,7):
+       см. объявление "Binax::MeshImporter"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(138,13): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(139,18): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(142,13): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(143,31): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(143,26): error C2737: "vc": необходимо инициализировать объект
+const [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(151,17): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(174,32): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(174,30): error C2530: vert: ссылки должны быть инициализированы
+ [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(246,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(252,24): error C2027: использование неопределенного типа "Binax
+::MeshImporter" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(50,7):
+       см. объявление "Binax::MeshImporter"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(280,9): error C2679: бинарный "=": не найден оператор, принимаю
+щий правый операнд типа "initializer list" (или приемлемое преобразование отсутствует) [C:\Users\User\BinaxEngine\build
+\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(48,1):
+      может быть "Binax::ImportedModel &Binax::ImportedModel::operator =(Binax::ImportedModel &&)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(280,9):
+          "Binax::ImportedModel &Binax::ImportedModel::operator =(Binax::ImportedModel &&)": невозможно преобразовать а
+  ргумент 2 из "initializer list" в "Binax::ImportedModel &&"
+              C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(280,15):
+              Причина: невозможно преобразовать "initializer list" в "Binax::ImportedModel"
+              C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(280,15):
+              использование неопределенного типа "Binax::ImportedModel"
+              C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+               см. объявление "Binax::ImportedModel"
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(48,1):
+      или       "Binax::ImportedModel &Binax::ImportedModel::operator =(const Binax::ImportedModel &)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(280,9):
+          "Binax::ImportedModel &Binax::ImportedModel::operator =(const Binax::ImportedModel &)": невозможно преобразов
+  ать аргумент 2 из "initializer list" в "const Binax::ImportedModel &"
+              C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(280,15):
+              Причина: невозможно преобразовать "initializer list" в "const Binax::ImportedModel"
+              C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(280,15):
+              использование неопределенного типа "Binax::ImportedModel"
+              C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+               см. объявление "Binax::ImportedModel"
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(280,9):
+      при попытке сопоставить список аргументов "(Binax::ImportedModel, initializer list)"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(281,9): error C2027: использование неопределенного типа "Binax:
+:ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(293,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(294,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(294,37): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(295,52): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(295,17): error C2660: Binax::`anonymous-namespace'::FlattenNode
+s: функция не принимает 2 аргументов [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(30,14):
+       см. объявление "Binax::`anonymous-namespace'::FlattenNodes"
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(295,17):
+      при попытке сопоставить список аргументов "(aiNode *const , int)"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(296,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(298,42): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(299,21): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(299,53): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(302,13): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(306,40): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(306,38): error C2530: im: ссылки должны быть инициализированы [
+C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(309,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(311,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(311,31): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(312,17): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(313,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(314,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(315,17): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(316,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(317,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(318,17): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(319,17): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(320,17): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(321,17): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(326,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(327,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(328,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(332,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(335,21): error C2027: использование неопределенного типа "Binax
+::ImportedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(338,13): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(342,36): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(342,34): error C2530: im: ссылки должны быть инициализированы [
+C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(343,17): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(344,21): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(345,21): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(346,17): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(347,39): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(347,17): error C2660: Binax::`anonymous-namespace'::ExtractMesh
+Data: функция не принимает 1 аргументов [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(42,14):
+       см. объявление "Binax::`anonymous-namespace'::ExtractMeshData"
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(347,17):
+      при попытке сопоставить список аргументов "(const aiMesh *)"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(349,39): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(349,21): error C2660: Binax::`anonymous-namespace'::ExtractSkin
+: функция не принимает 2 аргументов [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(136,14):
+       см. объявление "Binax::`anonymous-namespace'::ExtractSkin"
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(349,21):
+      при попытке сопоставить список аргументов "(const aiMesh *, Binax::ImportedMesh)"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(350,30): error C2027: использование неопределенного типа "Binax
+::ImportedMesh" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(353,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(354,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(356,13): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(357,13): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(358,35): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(358,30): error C2530: im: ссылки должны быть инициализированы [
+C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(358,30): error C3531: im: символ, тип которого содержит специфи
+катор 'auto' должен иметь инициализатор [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(358,33): error C2143: синтаксическая ошибка: отсутствие ";" пер
+ед ":" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(358,45): error C2143: синтаксическая ошибка: отсутствие ";" пер
+ед ")" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(360,34): error C2530: v: ссылки должны быть инициализированы [C
+:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(360,34): error C3531: v: символ, тип которого содержит специфик
+атор 'auto' должен иметь инициализатор [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(360,36): error C2143: синтаксическая ошибка: отсутствие ";" пер
+ед ":" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(360,54): error C2143: синтаксическая ошибка: отсутствие ";" пер
+ед ")" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(366,21): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(366,46): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(366,42): error C2672: "glm::min": не найдена соответствующая пе
+регруженная функция [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(199,43):
+      может быть "glm::vec<L,T,Q> glm::min(const glm::vec<L,T,Q> &,const glm::vec<L,T,Q> &)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(366,42):
+          "glm::vec<L,T,Q> glm::min(const glm::vec<L,T,Q> &,const glm::vec<L,T,Q> &)": ожидаются аргументы 2 — 1 предос
+  тавлены
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(188,43):
+      или       "glm::vec<L,T,Q> glm::min(const glm::vec<L,T,Q> &,T)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(366,42):
+          "glm::vec<L,T,Q> glm::min(const glm::vec<L,T,Q> &,T)": ожидаются аргументы 2 — 1 предоставлены
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(177,38):
+      или       "genType glm::min(genType,genType)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(366,42):
+          "genType glm::min(genType,genType)": ожидаются аргументы 2 — 1 предоставлены
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(367,21): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(367,46): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(367,42): error C2672: "glm::max": не найдена соответствующая пе
+регруженная функция [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(230,43):
+      может быть "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,const glm::vec<L,T,Q> &)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(367,42):
+          "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,const glm::vec<L,T,Q> &)": ожидаются аргументы 2 — 1 предос
+  тавлены
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(219,43):
+      или       "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,T)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(367,42):
+          "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,T)": ожидаются аргументы 2 — 1 предоставлены
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(208,38):
+      или       "genType glm::max(genType,genType)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(367,42):
+          "genType glm::max(genType,genType)": ожидаются аргументы 2 — 1 предоставлены
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(370,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(370,35): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(372,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(373,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(375,13): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(375,33): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(375,49): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(376,13): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(376,30): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(376,46): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,13): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,50): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,68): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,46): error C2672: "glm::max": не найдена соответствующая пе
+регруженная функция [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(230,43):
+      может быть "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,const glm::vec<L,T,Q> &)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,46):
+          "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,const glm::vec<L,T,Q> &)": ожидаются аргументы 2 — 1 предос
+  тавлены
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(219,43):
+      или       "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,T)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,46):
+          "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,T)": ожидаются аргументы 2 — 1 предоставлены
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(208,38):
+      или       "genType glm::max(genType,genType)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,46):
+          "genType glm::max(genType,genType)": ожидаются аргументы 2 — 1 предоставлены
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(378,41): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,37): error C2672: "glm::max": не найдена соответствующая пе
+регруженная функция [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(230,43):
+      может быть "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,const glm::vec<L,T,Q> &)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,37):
+          "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,const glm::vec<L,T,Q> &)": ожидаются аргументы 2 — 1 предос
+  тавлены
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(219,43):
+      или       "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,T)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,37):
+          "glm::vec<L,T,Q> glm::max(const glm::vec<L,T,Q> &,T)": ожидаются аргументы 2 — 1 предоставлены
+      C:\Users\User\BinaxEngine\thirdparty\glm\glm\common.hpp(208,38):
+      или       "genType glm::max(genType,genType)"
+          C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(377,37):
+          "genType glm::max(genType,genType)": ожидаются аргументы 2 — 1 предоставлены
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(379,32): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(379,53): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(384,17): error C2027: использование неопределенного типа "Binax
+::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(390,9): error C2027: использование неопределенного типа "Binax:
+:ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.cpp(390,9): error C1003: число ошибок превышает 100; остановка комп
+иляции [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  Skeleton.cpp
+  AnimationClip.cpp
+  BonePaletteBuffer.cpp
+  EditorUI.cpp
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(69,12): error C2011: Binax::ImportedMesh: переопределение типа "s
+truct" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/Editor/EditorUI.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(11,8):
+       см. объявление "Binax::ImportedMesh"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(78,12): error C2011: Binax::ImportedMaterial: переопределение тип
+а "struct" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/Editor/EditorUI.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(93,12): error C2011: Binax::ImportedModel: переопределение типа "
+struct" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/Editor/EditorUI.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(108,11): error C2011: Binax::MeshImporter: переопределение типа "
+class" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+  (компиляция исходного файла "../src/Editor/EditorUI.cpp")
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(50,7):
+       см. объявление "Binax::MeshImporter"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.h(197,25): error C2079: "Binax::EditorUI::PendingImportState::Model" испо
+льзует не имеющую определения структуру struct "Binax::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxp
+roj]
+  (компиляция исходного файла "../src/Editor/EditorUI.cpp")
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(1429,31): error C2027: использование неопределенного типа "Binax::Mes
+hImporter" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(50,7):
+       см. объявление "Binax::MeshImporter"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(1429,31): error C3861: GetSupportedExtensions: идентификатор не найде
+н [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(1662,68): error C2027: использование неопределенного типа "Binax::Mes
+hImporter" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(50,7):
+       см. объявление "Binax::MeshImporter"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(1662,68): error C3861: GetSupportedExtensions: идентификатор не найде
+н [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(1943,64): error C2027: использование неопределенного типа "Binax::Mes
+hImporter" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(50,7):
+       см. объявление "Binax::MeshImporter"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(1943,64): error C3861: GetSupportedExtensions: идентификатор не найде
+н [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2739,19): error C2079: "model" использует не имеющую определения стру
+ктуру struct "Binax::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2740,24): error C2027: использование неопределенного типа "Binax::Mes
+hImporter" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(50,7):
+       см. объявление "Binax::MeshImporter"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2740,24): error C3861: LoadFromFile: идентификатор не найден [C:\User
+s\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2752,31): error C2664: "int Binax::EditorUI::AddClipsToAnimator(entt:
+:entity,Binax::ImportedModel &,const std::string &)": невозможно преобразовать аргумент 2 из "<error type>" в "Binax::I
+mportedModel &" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Editor\EditorUI.h(167,9):
+       см. объявление "Binax::EditorUI::AddClipsToAnimator"
+      C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2752,31):
+      при попытке сопоставить список аргументов "(entt::entity, <error type>, const std::string)"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2791,23): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2791,16): error C2530: clip: ссылки должны быть инициализированы [C:\
+Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2791,16): error C3531: clip: символ, тип которого содержит спецификат
+ор 'auto' должен иметь инициализатор [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2791,21): error C2143: синтаксическая ошибка: отсутствие ";" перед ":
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2791,39): error C2143: синтаксическая ошибка: отсутствие ";" перед ")
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,39): error C2664: "Binax::AnimationHandle Binax::AnimationLibrar
+y::Add(const std::string &,Binax::AnimationClip)": невозможно преобразовать аргумент 2 из "<error type>" в "Binax::Anim
+ationClip" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,49):
+      "Binax::AnimationClip::AnimationClip": ни одна перегруженная функция не может преобразовать все типы аргументов
+          C:\Users\User\BinaxEngine\src\Renderer\AnimationClip.h(44,1):
+          может быть "Binax::AnimationClip::AnimationClip(Binax::AnimationClip &&)"
+              C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,49):
+              "Binax::AnimationClip::AnimationClip(Binax::AnimationClip &&)": невозможно преобразовать аргумент 1 из "<
+  error type>" в "Binax::AnimationClip &&"
+                  C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,49):
+                  Причина: невозможно преобразовать "<error type>" в "Binax::AnimationClip"
+                  C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,49):
+                  Для преобразования требуется второй оператор пользовательского преобразования или конструктор
+          C:\Users\User\BinaxEngine\src\Renderer\AnimationClip.h(44,1):
+          или       "Binax::AnimationClip::AnimationClip(const Binax::AnimationClip &)"
+              C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,49):
+              "Binax::AnimationClip::AnimationClip(const Binax::AnimationClip &)": невозможно преобразовать аргумент 1
+  из "<error type>" в "const Binax::AnimationClip &"
+                  C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,49):
+                  Причина: невозможно преобразовать "<error type>" в "const Binax::AnimationClip"
+                  C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,49):
+                  Для преобразования требуется второй оператор пользовательского преобразования или конструктор
+          C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,49):
+          при попытке сопоставить список аргументов "(<error type>)"
+      C:\Users\User\BinaxEngine\src\Renderer\AnimationClip.h(56,21):
+       см. объявление "Binax::AnimationLibrary::Add"
+      C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2801,39):
+      при попытке сопоставить список аргументов "(std::string, <error type>)"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2808,9): error C7595: "fmt::v12::fstring<std::string &,uint32_t>::fst
+ring": вызов немедленно вызываемой функции не является константным выражением [C:\Users\User\BinaxEngine\build\BinaxEng
+ine.vcxproj]
+      C:\Users\User\BinaxEngine\thirdparty\spdlog\spdlog\fmt\bundled\base.h(2469,48):
+      сбой был вызван неопределенной функцией или функцией, не объявленной как "constexpr"
+      C:\Users\User\BinaxEngine\thirdparty\spdlog\spdlog\fmt\bundled\base.h(2469,48):
+      см. использование "fmt::v12::report_error"
+      C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2808,9):
+      стек вызовов вычисления (сначала самый давний) —
+          C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2808,9):
+          при вычислении функции "fmt::v12::fstring<std::string &,uint32_t>::fstring<49>(const char (&)[49])"
+          C:\Users\User\BinaxEngine\thirdparty\spdlog\spdlog\fmt\bundled\base.h(2759,53):
+          при вычислении функции "void fmt::v12::detail::parse_format_string<char,fmt::v12::detail::format_string_check
+  er<char,2,0,false>>(fmt::v12::basic_string_view<char>,Handler &&)"
+          with
+          [
+              Handler=fmt::v12::detail::format_string_checker<char,2,0,false>
+          ]
+          C:\Users\User\BinaxEngine\thirdparty\spdlog\spdlog\fmt\bundled\base.h(1664,42):
+          при вычислении функции "const Char *fmt::v12::detail::parse_replacement_field<Char,Handler&>(const Char *,con
+  st Char *,fmt::v12::detail::format_string_checker<Char,2,0,false>&)"
+          with
+          [
+              Char=char,
+              Handler=fmt::v12::detail::format_string_checker<char,2,0,false>
+          ]
+          C:\Users\User\BinaxEngine\thirdparty\spdlog\spdlog\fmt\bundled\base.h(1624,39):
+          при вычислении функции "int fmt::v12::detail::format_string_checker<char,2,0,false>::on_arg_id(void)"
+          C:\Users\User\BinaxEngine\thirdparty\spdlog\spdlog\fmt\bundled\base.h(1731,70):
+          при вычислении функции "int fmt::v12::detail::compile_parse_context<Char>::next_arg_id(void)"
+          with
+          [
+              Char=char
+          ]
+          C:\Users\User\BinaxEngine\thirdparty\spdlog\spdlog\fmt\bundled\base.h(1270,31):
+          при вычислении функции "int fmt::v12::parse_context<char>::next_arg_id(void)"
+          C:\Users\User\BinaxEngine\thirdparty\spdlog\spdlog\fmt\bundled\base.h(894,20):
+          при вычислении функции "void fmt::v12::parse_context<char>::do_check_arg_id(int)"
+          C:\Users\User\BinaxEngine\thirdparty\spdlog\spdlog\fmt\bundled\base.h(2469,48):
+          при вычислении функции "void fmt::v12::report_error(const char *)"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2826,19): error C2079: "model" использует не имеющую определения стру
+ктуру struct "Binax::ImportedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2827,24): error C2027: использование неопределенного типа "Binax::Mes
+hImporter" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(50,7):
+       см. объявление "Binax::MeshImporter"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2827,24): error C3861: LoadFromFile: идентификатор не найден [C:\User
+s\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2838,23): error C2664: "int Binax::EditorUI::AddClipsToAnimator(entt:
+:entity,Binax::ImportedModel &,const std::string &)": невозможно преобразовать аргумент 2 из "<error type>" в "Binax::I
+mportedModel &" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2780,15):
+       см. объявление "Binax::EditorUI::AddClipsToAnimator"
+      C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2838,23):
+      при попытке сопоставить список аргументов "(const entt::entity, <error type>, const std::string)"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2881,35): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2882,35): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2883,9): error C2027: использование неопределенного типа "Binax::Impo
+rtedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2884,45): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2885,10): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2886,39): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2891,17): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2891,33): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2891,49): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2892,43): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2894,9): error C2027: использование неопределенного типа "Binax::Impo
+rtedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2897,14): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2959,25): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2960,45): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2970,25): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2971,25): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2972,25): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(2994,9): error C2027: использование неопределенного типа "Binax::Impo
+rtedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3005,18): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3006,45): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3023,25): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3023,20): error C2530: im: ссылки должны быть инициализированы [C:\Us
+ers\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3023,20): error C3531: im: символ, тип которого содержит спецификатор
+ 'auto' должен иметь инициализатор [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3023,23): error C2143: синтаксическая ошибка: отсутствие ";" перед ":
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3023,37): error C2143: синтаксическая ошибка: отсутствие ";" перед ")
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3024,24): error C2530: v: ссылки должны быть инициализированы [C:\Use
+rs\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3024,24): error C3531: v: символ, тип которого содержит спецификатор
+'auto' должен иметь инициализатор [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3024,26): error C2143: синтаксическая ошибка: отсутствие ";" перед ":
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3024,44): error C2143: синтаксическая ошибка: отсутствие ";" перед ")
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3037,38): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3040,13): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3041,13): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3042,13): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3045,25): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3045,20): error C2530: im: ссылки должны быть инициализированы [C:\Us
+ers\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3045,20): error C3531: im: символ, тип которого содержит спецификатор
+ 'auto' должен иметь инициализатор [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3045,23): error C2143: синтаксическая ошибка: отсутствие ";" перед ":
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3045,37): error C2143: синтаксическая ошибка: отсутствие ";" перед ")
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3046,24): error C2530: v: ссылки должны быть инициализированы [C:\Use
+rs\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3046,24): error C3531: v: символ, тип которого содержит спецификатор
+'auto' должен иметь инициализатор [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3046,26): error C2143: синтаксическая ошибка: отсутствие ";" перед ":
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3046,44): error C2143: синтаксическая ошибка: отсутствие ";" перед ")
+" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3050,9): error C2027: использование неопределенного типа "Binax::Impo
+rtedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3051,9): error C2027: использование неопределенного типа "Binax::Impo
+rtedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3052,9): error C2027: использование неопределенного типа "Binax::Impo
+rtedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3084,24): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3086,28): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3088,38): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3088,36): error C2530: im: ссылки должны быть инициализированы [C:\Us
+ers\User\BinaxEngine\build\BinaxEngine.vcxproj]
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3091,41): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3091,55): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3091,69): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3092,41): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3093,41): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3093,60): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3093,40): error C2440: <function-style-cast>: невозможно преобразоват
+ь "initializer list" в "glm::vec4" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3093,40):
+      glm::vec<4,float,glm::packed_highp>::vec: функция не принимает 2 аргументов
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(200,17):
+          может быть "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<4,U,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(196,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<2,A,P> &,const glm::vec<2,B,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(193,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,P> &,const glm::vec<3,B,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(190,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(A,const glm::vec<3,B,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(187,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<3,A,P> &,const glm::vec<1,B,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(184,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<3,A,P> &,B)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(181,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,P> &,const glm::vec<1,B,P> &,const glm
+  ::vec<2,C,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(178,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(A,const glm::vec<1,B,P> &,const glm::vec<2,C,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(175,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,P> &,B,const glm::vec<2,C,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(172,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(A,B,const glm::vec<2,C,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(169,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,P> &,const glm::vec<2,B,P> &,const glm
+  ::vec<1,C,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(166,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(A,const glm::vec<2,B,P> &,const glm::vec<1,C,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(163,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,P> &,const glm::vec<2,B,P> &,C)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(160,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(A,const glm::vec<2,B,P> &,C)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(157,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<2,A,P> &,const glm::vec<1,B,P> &,const glm
+  ::vec<1,C,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(154,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<2,A,P> &,B,const glm::vec<1,C,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(151,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<2,A,P> &,const glm::vec<1,B,P> &,C)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(148,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<2,A,P> &,B,C)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(142,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,glm::packed_highp> &,const glm::vec<1,
+  B,glm::packed_highp> &,const glm::vec<1,Z,glm::packed_highp> &,const glm::vec<1,W,glm::packed_highp> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(140,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(X,const glm::vec<1,B,glm::packed_highp> &,const glm::vec<
+  1,Z,glm::packed_highp> &,const glm::vec<1,W,glm::packed_highp> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(138,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,glm::packed_highp> &,Y,const glm::vec<
+  1,Z,glm::packed_highp> &,const glm::vec<1,W,glm::packed_highp> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(136,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(X,Y,const glm::vec<1,Z,glm::packed_highp> &,const glm::ve
+  c<1,W,glm::packed_highp> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(134,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,glm::packed_highp> &,const glm::vec<1,
+  B,glm::packed_highp> &,Z,const glm::vec<1,W,glm::packed_highp> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(132,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(X,const glm::vec<1,B,glm::packed_highp> &,Z,const glm::ve
+  c<1,W,glm::packed_highp> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(130,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,glm::packed_highp> &,Y,Z,const glm::ve
+  c<1,W,glm::packed_highp> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(128,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,glm::packed_highp> &,const glm::vec<1,
+  B,glm::packed_highp> &,const glm::vec<1,Z,glm::packed_highp> &,W)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(126,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(X,const glm::vec<1,B,glm::packed_highp> &,const glm::vec<
+  1,Z,glm::packed_highp> &,W)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(124,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,glm::packed_highp> &,Y,const glm::vec<
+  1,Z,glm::packed_highp> &,W)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(122,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(X,Y,const glm::vec<1,Z,glm::packed_highp> &,W)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(120,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,glm::packed_highp> &,const glm::vec<1,
+  B,glm::packed_highp> &,Z,W)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(118,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(X,const glm::vec<1,B,glm::packed_highp> &,Z,W)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(116,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,A,glm::packed_highp> &,Y,Z,W)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(114,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(X,Y,Z,W)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(110,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<1,U,P> &)"
+          C:\Users\User\BinaxEngine\thirdparty\glm\glm\detail\type_vec4.hpp(100,17):
+          или       "glm::vec<4,float,glm::packed_highp>::vec(const glm::vec<4,T,P> &)"
+          with
+          [
+              T=float
+          ]
+          C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3093,40):
+          при попытке сопоставить список аргументов "(float, float)"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3098,38): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3099,16): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3100,15): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3109,51): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3111,51): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3113,51): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3115,51): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3117,51): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3119,51): error C2027: использование неопределенного типа "Binax::Imp
+ortedMaterial" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(20,8):
+       см. объявление "Binax::ImportedMaterial"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3129,25): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3130,29): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3134,9): error C2027: использование неопределенного типа "Binax::Impo
+rtedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3134,31): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3136,24): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3136,71): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3140,28): error C2027: использование неопределенного типа "Binax::Imp
+ortedModel" [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]
+      C:\Users\User\BinaxEngine\src\Renderer\MeshImporter.h(35,8):
+       см. объявление "Binax::ImportedModel"
+
+C:\Users\User\BinaxEngine\src\Editor\EditorUI.cpp(3140,28): error C1003: число ошибок превышает 100; остановка компиляц
+ии [C:\Users\User\BinaxEngine\build\BinaxEngine.vcxproj]

@@ -190,6 +190,18 @@ public:
     }
     bool IsTAAEnabled() const { return m_TAAEnabled; }
     void ReloadShaders();
+    // Редакторский wireframe-overlay. Вызывать ПОСЛЕ LightingPass
+    // (кадр уже тонмапнут) и ДО editorUI.Draw().
+    // instanceCount — число opaque-инстансов, загруженных в InstanceBuffer
+    // до ForwardTransparentPass.
+    void RenderWireframeOverlay(const FrameRenderData &frame,
+                                const glm::mat4 &viewMatrix,
+                                const glm::mat4 &projectionMatrix,
+                                uint32_t targetFBO,
+                                uint32_t width,
+                                uint32_t height,
+                                const glm::vec3 &wireColor,
+                                float opacity);
     // Вызывать ПОСЛЕ GeometryPass: ForwardTransparentPass перезаписывает
     // InstanceBuffer отсортированными прозрачными инстансами.
     void RebakeProbeAmbient(uint32_t probeIdx,
@@ -323,6 +335,7 @@ private:
     void EnsureQuad();
     void EnsureDrawBuffers(uint32_t drawCount);
     void DrawFullscreenQuad();
+    void BindBonePalette();
 
     void EnsurePostTargets(uint32_t width, uint32_t height);
 
@@ -410,6 +423,7 @@ private:
                            const PostProcessSettings& post,
                            float timeSeconds);
     std::unique_ptr<Shader> m_ProbeSkyboxShader;
+    std::unique_ptr<Shader> m_WireframeShader;
     glm::vec3 m_LastAmbientColor{0.0f};
     float m_LastAmbientIntensity = 1.0f;
 };

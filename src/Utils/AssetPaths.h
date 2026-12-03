@@ -7,7 +7,10 @@ inline constexpr const char* kPostProcessFile = "postprocessing.bxdata";
 inline constexpr const char* kMaterialsDir    = "resources/materials";
 inline constexpr const char* kMaterialExt     = ".bxmat";
 inline constexpr const char *kLightingFile = "lighting.bxdata";
-inline constexpr const char *kLegacyShadowsFile = "shadows.bxdata"; // миграция v1
-
+inline constexpr const char *kLegacyShadowsFile = "shadows.bxdata";
 inline constexpr const char* kDefaultMaterialName = "__Default";
+inline constexpr const char *kSkeletonsDir = "resources/skeletons";
+inline constexpr const char *kSkeletonExt = ".bxskel";
+inline constexpr const char *kAnimationsDir = "resources/animations";
+inline constexpr const char *kAnimationExt = ".bxanim";
 }

@@ -4,6 +4,7 @@
 #include "Renderer/MeshLibrary.h"
 #include "Renderer/InstanceBuffer.h"
 #include "Renderer/ReflectionProbeLibrary.h"
+#include "Renderer/BonePaletteBuffer.h"
 #include "Utils/Log.h"
 #include "Utils/Paths.h"
 #include "Utils/Frustum.h"
@@ -121,6 +122,13 @@ void DeferredRenderer::EnsureQuad()
         m_QuadHandle = MeshLibrary::Get().Add("FullscreenQuad", data.Vertices, data.Indices);
         MeshLibrary::Get().Flush();
     }
+}
+
+void DeferredRenderer::BindBonePalette()
+{
+    const GLuint ssbo = BonePaletteBuffer::Get().GetSSBO();
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3,
+                     ssbo != 0 ? ssbo : m_BonesDummySSBO);
 }
 
 void DeferredRenderer::Resize(uint32_t width, uint32_t height)
@@ -324,6 +332,18 @@ void DeferredRenderer::InitShaders()
         m_ProbeSkyboxShader = Shader::FromFiles(
         Paths::Resolve(dir + "lighting.vert"),
         Paths::Resolve(dir + "probe_skybox.frag"));
+        try
+        {
+            m_WireframeShader = Shader::FromFiles(
+                Paths::Resolve(dir + "wireframe.vert"),
+                Paths::Resolve(dir + "wireframe.frag"));
+            BINAX_LOG_INFO("Wireframe shader loaded");
+        }
+        catch (const std::exception &e)
+        {
+            m_WireframeShader.reset();
+            BINAX_LOG_ERROR("Wireframe shader failed to load: {0}", e.what());
+        }
 
     const std::string cullPath = Paths::Resolve(dir + "frustum_cull.comp");
     try
@@ -408,7 +428,7 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, MaterialLibrary::Get().GetMaterialSSBO());
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_BonesDummySSBO);
+    BindBonePalette();
 
     m_GBuffer->Bind();
     glViewport(0, 0, (GLsizei)m_GBuffer->GetWidth(), (GLsizei)m_GBuffer->GetHeight());
@@ -849,7 +869,7 @@ void DeferredRenderer::RenderShadowPass(
     glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_BonesDummySSBO);
+    BindBonePalette();
 
     // ---- Common state -----------------------------------------------------
     glEnable(GL_DEPTH_TEST);
@@ -1531,7 +1551,7 @@ void DeferredRenderer::BakeReflectionProbe(
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, MaterialLibrary::Get().GetMaterialSSBO());
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_BonesDummySSBO);
+    BindBonePalette();
 
     // Save GL state
     GLfloat prevClear[4]; glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
@@ -2126,7 +2146,7 @@ void DeferredRenderer::ForwardTransparentPass(
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, MaterialLibrary::Get().GetMaterialSSBO());
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_BonesDummySSBO);
+    BindBonePalette();
 
     m_ForwardShader->Bind();
     m_ForwardShader->SetMat4("u_View",       viewMatrix);
@@ -2245,6 +2265,8 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData& frame,
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(-1.0f, -1.0f);
 
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
+    BindBonePalette();
     m_OutlineShader->Bind();
     m_OutlineShader->SetMat4("u_View",       viewMatrix);
     m_OutlineShader->SetMat4("u_Projection", projectionMatrix);
@@ -2273,7 +2295,7 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData& frame,
         const MeshGPU& mesh = MeshLibrary::Get().Get(inst.MeshId);
         if (mesh.IndexCount == 0) continue;
 
-        m_OutlineShader->SetMat4("u_Model", inst.Model);
+        m_OutlineShader->SetUInt("u_InstanceIndex", (uint32_t)selectedIdx);
 
         const void* indexOffset =
             (const void*)(uintptr_t)(mesh.BaseIndex * sizeof(uint32_t));
@@ -2335,6 +2357,7 @@ void DeferredRenderer::ReloadShaders()
     reloadSafe(m_VolumetricFogCompositeShader);
     reloadSafe(m_ForwardShader);
     reloadSafe(m_ProbeSkyboxShader);
+    reloadSafe(m_WireframeShader);
 
     BINAX_LOG_INFO("Shaders reloaded from disk");
 }
@@ -2356,7 +2379,7 @@ void DeferredRenderer::RebakeProbeAmbient(uint32_t probeIdx,
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, MaterialLibrary::Get().GetMaterialSSBO());
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_BonesDummySSBO);
+    BindBonePalette();
 
     GLfloat prevClear[4];
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
@@ -2447,4 +2470,87 @@ void DeferredRenderer::RebakeProbeAmbient(uint32_t probeIdx,
     glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
+
+void DeferredRenderer::RenderWireframeOverlay(const FrameRenderData &frame,
+                                              const glm::mat4 &viewMatrix,
+                                              const glm::mat4 &projectionMatrix,
+                                              uint32_t targetFBO,
+                                              uint32_t width,
+                                              uint32_t height,
+                                              const glm::vec3 &wireColor,
+                                              float opacity)
+{
+    if (!m_WireframeShader)
+        return;
+    if (frame.Instances.empty())
+        return;
+
+    const uint32_t w = width ? width : m_GBuffer->GetWidth();
+    const uint32_t h = height ? height : m_GBuffer->GetHeight();
+    if (w == 0 || h == 0)
+        return;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, targetFBO);
+    glViewport(0, 0, (GLsizei)w, (GLsizei)h);
+
+    // Тестируем глубину против плотного GBuffer -> скрытые линии не видны.
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+
+    // Прижимаем линии к камере, чтобы не было z-fighting с поверхностью.
+    glEnable(GL_POLYGON_OFFSET_LINE);
+    glPolygonOffset(-1.0f, -1.0f);
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
+    BindBonePalette();
+
+    m_WireframeShader->Bind();
+    m_WireframeShader->SetMat4("u_View", viewMatrix);
+    m_WireframeShader->SetMat4("u_Projection", projectionMatrix);
+    m_WireframeShader->SetVec3("u_WireColor", glm::max(wireColor, glm::vec3(0.0f)));
+    m_WireframeShader->SetFloat("u_Opacity", glm::clamp(opacity, 0.0f, 1.0f));
+
+    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    glLineWidth(1.0f);
+
+    MeshLibrary::Get().BindVAO();
+    for (size_t i = 0; i < frame.Instances.size(); ++i)
+    {
+        const InstanceGPU &inst = frame.Instances[i];
+        if (!MeshLibrary::Get().IsValid(inst.MeshId))
+            continue;
+        const MeshGPU &mesh = MeshLibrary::Get().Get(inst.MeshId);
+        if (mesh.IndexCount == 0)
+            continue;
+
+        m_WireframeShader->SetUInt("u_InstanceIndex", (uint32_t)i);
+        const void *indexOffset =
+            (const void *)(uintptr_t)(mesh.BaseIndex * sizeof(uint32_t));
+        glDrawElementsBaseVertex(GL_TRIANGLES,
+                                 (GLsizei)mesh.IndexCount,
+                                 GL_UNSIGNED_INT,
+                                 indexOffset,
+                                 (GLint)mesh.BaseVertex);
+    }
+    glBindVertexArray(0);
+
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glDisable(GL_POLYGON_OFFSET_LINE);
+
+    m_WireframeShader->Unbind();
+
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 }

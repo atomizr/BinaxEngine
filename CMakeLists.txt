@@ -29,6 +29,7 @@ set(SOURCES
     src/Core/Input.cpp
     src/Core/Timer.cpp
     src/Core/Window.cpp
+    src/Core/JobSystem.cpp
     src/Utils/Log.cpp
 
     src/Renderer/DeferredRenderer.cpp
@@ -48,6 +49,9 @@ set(SOURCES
     src/Renderer/ShadowMap.cpp
     src/Renderer/ShadowCubemap.cpp
     src/Renderer/ReflectionProbeLibrary.cpp
+    src/Renderer/Skeleton.cpp
+    src/Renderer/AnimationClip.cpp
+    src/Renderer/BonePaletteBuffer.cpp
 
     src/Editor/EditorUI.cpp
     src/Editor/EditorCamera.cpp

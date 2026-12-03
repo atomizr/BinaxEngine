@@ -12,55 +12,50 @@ MeshLibrary& MeshLibrary::Get()
     return instance;
 }
 
-MeshHandle MeshLibrary::Add(const std::string& name,
-                            const std::vector<Vertex>& vertices,
-                            const std::vector<uint32_t>& indices)
+MeshHandle MeshLibrary::Add(const std::string &name,
+                            const std::vector<Vertex> &vertices,
+                            const std::vector<uint32_t> &indices,
+                            const MeshSkinData &skin)
 {
     auto it = m_ByName.find(name);
     if (it != m_ByName.end())
         return it->second;
-
     if (vertices.empty() || indices.empty())
     {
         BINAX_LOG_WARN("MeshLibrary::Add('{}') — empty mesh", name);
         return kInvalidMesh;
     }
-
     MeshGPU gpu;
-    gpu.BaseVertex  = (uint32_t)m_CPUVertices.size();
+    gpu.BaseVertex = (uint32_t)m_CPUVertices.size();
     gpu.VertexCount = (uint32_t)vertices.size();
-    gpu.BaseIndex   = (uint32_t)m_CPUIndices.size();
-    gpu.IndexCount  = (uint32_t)indices.size();
-
+    gpu.BaseIndex = (uint32_t)m_CPUIndices.size();
+    gpu.IndexCount = (uint32_t)indices.size();
     glm::vec3 mn = vertices[0].Position;
     glm::vec3 mx = vertices[0].Position;
-    for (const auto& v : vertices)
+    for (const auto &v : vertices)
     {
         mn = glm::min(mn, v.Position);
         mx = glm::max(mx, v.Position);
     }
     gpu.AABBMin = mn;
     gpu.AABBMax = mx;
-
-    
-    
-    
-    
-    
-    
-    
-    
     m_CPUVertices.insert(m_CPUVertices.end(), vertices.begin(), vertices.end());
     m_CPUIndices.insert(m_CPUIndices.end(), indices.begin(), indices.end());
-
     MeshHandle h = (MeshHandle)m_Meshes.size();
     m_Meshes.push_back(gpu);
     m_Names.push_back(name);
     m_ByName[name] = h;
     m_Dirty = true;
-
-    BINAX_LOG_INFO("MeshLibrary: added '{}' (verts={}, idx={})",
-                   name, gpu.VertexCount, gpu.IndexCount);
+    if (skin.HasSkin && !skin.BoneRemap.empty())
+    {
+        MeshSkinData s = skin;
+        if (!SkeletonLibrary::Get().IsValid(s.Skeleton))
+            s.Skeleton = SkeletonLibrary::Get().Find(s.SkeletonName);
+        m_Skin[h] = std::move(s);
+    }
+    BINAX_LOG_INFO("MeshLibrary: added '{}' (verts={}, idx={}{})",
+                   name, gpu.VertexCount, gpu.IndexCount,
+                   skin.HasSkin ? ", skinned" : "");
     return h;
 }
 
@@ -155,6 +150,7 @@ void MeshLibrary::Clear()
     m_Meshes.clear();
     m_Names.clear();
     m_ByName.clear();
+    m_Skin.clear();
     m_Dirty = true;
 
     if (m_VAO)      { glDeleteVertexArrays(1, &m_VAO);      m_VAO = 0; }

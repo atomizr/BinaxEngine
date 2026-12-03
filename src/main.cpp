@@ -19,6 +19,7 @@
 #include "Core/Window.h"
 #include "Core/Input.h"
 #include "Core/Timer.h"
+#include "Core/JobSystem.h"
 #include "Utils/Log.h"
 #include "Utils/Paths.h"
 #include "Renderer/DeferredRenderer.h"
@@ -51,6 +52,10 @@
 #include "Reflect/EngineReflection.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
 #include "Renderer/ReflectionProbeLibrary.h"
+#include "ECS/Systems/AnimationSystem.h"
+#include "Renderer/Skeleton.h"
+#include "Renderer/AnimationClip.h"
+#include "Renderer/BonePaletteBuffer.h"
 
 #ifdef _WIN32
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -237,6 +242,7 @@ int main()
     Binax::Log::Init();
     Binax::Reflect::RegisterEngineComponents();
     BINAX_LOG_INFO("Binax Engine Starting...");
+    Binax::JobSystem::Get().Init();
 
     int exitCode = 0;
 
@@ -323,6 +329,10 @@ int main()
         Binax::MaterialSerializer::LoadAll(
             Binax::MaterialLibrary::Get(),
             Binax::Paths::Resolve(Binax::AssetFiles::kMaterialsDir));
+        Binax::SkeletonLibrary::Get().LoadAll(
+            Binax::Paths::Resolve(Binax::AssetFiles::kSkeletonsDir));
+        Binax::AnimationLibrary::Get().LoadAll(
+            Binax::Paths::Resolve(Binax::AssetFiles::kAnimationsDir));
 
         entt::registry registry;
 
@@ -544,6 +554,20 @@ int main()
             ImGui::Text("Vertices:   %u", s.Vertices);
             ImGui::Text("Triangles:  %u", s.Triangles);
 
+            {
+                auto &jobs = Binax::JobSystem::Get();
+                static int s_AnimWorkers = -1;
+                if (s_AnimWorkers < 0)
+                    s_AnimWorkers = (int)jobs.GetWorkerCount();
+                ImGui::SetNextItemWidth(140.0f);
+                ImGui::SliderInt("Anim Workers", &s_AnimWorkers, 0, (int)jobs.GetMaxWorkers());
+                if (ImGui::IsItemDeactivatedAfterEdit())
+                    jobs.SetWorkerCount((uint32_t)s_AnimWorkers);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Worker threads for skeletal animation\n"
+                                      "0 = single-threaded (main only)");
+            }
+
             if (s.GpuCulling)
             {
                 const uint32_t total = Binax::InstanceBuffer::Get().GetCount();
@@ -673,6 +697,7 @@ int main()
             renderer.ClearGBuffer();
 
             Binax::TransformSystem::UpdateWorldTransforms(registry);
+            Binax::AnimationSystem::Update(registry, delta);
 
             Binax::RenderSystem::BuildFrameData(registry, frameData);
 
@@ -812,6 +837,20 @@ int main()
                                   postSettings,
                                   timer.GetElapsed(),
                                   frameData);
+            if (editorUI.IsWireframeMode())
+            {
+                if (!frameData.TransparentInstances.empty())
+                    Binax::InstanceBuffer::Get().Upload(frameData.Instances);
+                renderer.RenderWireframeOverlay(
+                    frameData,
+                    editorCamera.GetViewMatrix(),
+                    editorCamera.GetProjectionMatrix(),
+                    viewport.GetFBO(),
+                    (uint32_t)viewport.GetSize().x,
+                    (uint32_t)viewport.GetSize().y,
+                    editorUI.GetWireframeColor(),
+                    editorUI.GetWireframeOpacity());
+            }
 
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glViewport(0, 0, window.GetWidth(), window.GetHeight());
@@ -832,6 +871,9 @@ int main()
         BINAX_LOG_INFO("Shutting down...");
 
         Binax::InstanceBuffer::Get().Clear();
+        Binax::BonePaletteBuffer::Get().Clear();
+        Binax::SkeletonLibrary::Get().Clear();
+        Binax::AnimationLibrary::Get().Clear();
         Binax::AssetRegistry::Get().Clear();
         Binax::MaterialLibrary::Get().Clear();
 
@@ -857,6 +899,7 @@ int main()
         exitCode = 1;
     }
 
+    Binax::JobSystem::Get().Shutdown();
     glfwTerminate();
     return exitCode;
 }

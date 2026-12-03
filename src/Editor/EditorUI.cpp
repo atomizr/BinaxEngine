@@ -19,6 +19,9 @@
 #include "ECS/Components/ParentComponent.h"
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Systems/TransformSystem.h"
+#include "ECS/Components/AnimatorComponent.h"
+#include "Renderer/Skeleton.h"
+#include "Renderer/AnimationClip.h"
 #include "Renderer/Mesh.h"
 #include "Renderer/MeshLibrary.h"
 #include "Renderer/MaterialLibrary.h"
@@ -275,6 +278,9 @@ void EditorUI::LoadScene()
         Notify(ImGuiToastType_Error, 3500, "Failed to load level");
         return;
     }
+
+    SkeletonLibrary::Get().LoadAll(Paths::Resolve(AssetFiles::kSkeletonsDir));
+    AnimationLibrary::Get().LoadAll(Paths::Resolve(AssetFiles::kAnimationsDir));
 
     if (std::filesystem::exists(Paths::FromUtf8(ppPath), ec) && !ec)
         PostProcessSerializer::Load(m_Registry, ppPath);
@@ -548,6 +554,13 @@ void EditorUI::HandleShortcuts()
     else if (!ctrl && Input::IsKeyJustPressed(GLFW_KEY_F))
     {
         FocusOnSelection();
+    }
+
+    if (Input::IsKeyJustPressed(GLFW_KEY_Z) && !ctrl)
+    {
+        m_ViewMode = (m_ViewMode == ViewMode::Base)
+                         ? ViewMode::Wireframe
+                         : ViewMode::Base;
     }
 
     if (Input::IsKeyJustPressed(GLFW_KEY_F4))
@@ -875,6 +888,40 @@ void EditorUI::DrawViewport()
         ImGui::Checkbox("Lights", &m_ShowLightGizmos);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Show debug wireframes for point / spot / directional lights");
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
+        // ---- View Mode: Base / Wireframe (editor-only) ----------
+        ImGui::SetNextItemWidth(110.0f);
+        {
+            const char *viewModeItems[] = {"Base", "Wireframe"};
+            int viewModeIdx = static_cast<int>(m_ViewMode);
+            if (ImGui::Combo("##ViewMode", &viewModeIdx, viewModeItems, 2))
+                m_ViewMode = static_cast<ViewMode>(viewModeIdx);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip(
+                    "Base: full shaded render\n"
+                    "Wireframe: mesh edges over the shaded image\n"
+                    "Editor-only, not saved into the scene");
+        }
+
+        if (m_ViewMode == ViewMode::Wireframe)
+        {
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(70.0f);
+            ImGui::SliderFloat("##WireOpacity", &m_WireframeOpacity,
+                               0.05f, 1.0f, "%.2f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Wireframe brightness");
+
+            ImGui::SameLine();
+            ImGui::ColorEdit3("##WireColor", &m_WireframeColor.x,
+                              ImGuiColorEditFlags_NoInputs |
+                                  ImGuiColorEditFlags_NoLabel);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Wireframe color");
+        }
 
         if (m_SnapEnabled)
         {
@@ -1606,6 +1653,17 @@ void EditorUI::DrawEntityRow(
             {
                 if (ImGui::MenuItem("Unparent")) SetParent(entity, entt::null);
             }
+            if (m_Registry.any_of<AnimatorComponent>(entity))
+            {
+                if (ImGui::MenuItem("Import Animation..."))
+                {
+                    SelectOnly(entity);
+                    PropertyWidgets::OpenFileBrowser("Import Animation",
+                                                     MeshImporter::GetSupportedExtensions(),
+                                                     [this](const std::string &p)
+                                                     { ImportAnimationFromFile(p); });
+                }
+            }
         }
         else
         {
@@ -1803,6 +1861,91 @@ void EditorUI::DrawInspector()
                     Notify(ImGuiToastType_Warning, 2500, "No baked file or invalid");
                 }
             }
+        }
+
+        if (entry.Name == "Animator" &&
+            m_Registry.any_of<AnimatorComponent>(m_SelectedEntity))
+        {
+            auto &ac = m_Registry.get<AnimatorComponent>(m_SelectedEntity);
+            auto &animLib = AnimationLibrary::Get();
+            auto &skelLib = SkeletonLibrary::Get();
+            ImGui::Separator();
+            if (skelLib.IsValid(ac.Skeleton))
+                ImGui::Text("Skeleton: %u bones",
+                            (uint32_t)skelLib.Get(ac.Skeleton).Bones.size());
+            else if (!ac.SkeletonName.empty())
+                ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f),
+                                   "Skeleton '%s' not found", ac.SkeletonName.c_str());
+            else
+                ImGui::TextDisabled("No skeleton — import a skinned model");
+
+            float duration = 0.0f;
+            if (ac.CurrentClip >= 0 && ac.CurrentClip < (int)ac.ClipNames.size())
+            {
+                const AnimationHandle h = animLib.Find(ac.ClipNames[ac.CurrentClip]);
+                if (animLib.IsValid(h))
+                    duration = animLib.Get(h).Duration;
+            }
+            const char *preview =
+                (ac.CurrentClip >= 0 && ac.CurrentClip < (int)ac.ClipNames.size())
+                    ? ac.ClipNames[ac.CurrentClip].c_str()
+                    : "(none)";
+            ImGui::SetNextItemWidth(220.0f);
+            if (ImGui::BeginCombo("Clip", preview))
+            {
+                for (int i = 0; i < (int)ac.ClipNames.size(); ++i)
+                {
+                    const bool sel = (ac.CurrentClip == i);
+                    if (ImGui::Selectable(ac.ClipNames[i].c_str(), sel))
+                    {
+                        ac.CurrentClip = i;
+                        ac.Time = 0.0f;
+                        ac.Playing = true;
+                        m_InspectorPendingRec = true;
+                    }
+                    if (sel)
+                        ImGui::SetItemDefaultFocus();
+                }
+                if (ac.ClipNames.empty())
+                    ImGui::TextDisabled("No clips — import animation");
+                ImGui::EndCombo();
+            }
+            if (ImGui::Button(ac.Playing ? "Pause" : "Play", ImVec2(80, 0)))
+            {
+                if (!ac.Playing && duration > 0.0f && ac.Time >= duration - 1e-4f)
+                    ac.Time = 0.0f;
+                ac.Playing = !ac.Playing;
+                m_InspectorPendingRec = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Restart", ImVec2(80, 0)))
+            {
+                ac.Time = 0.0f;
+                ac.Playing = true;
+                m_InspectorPendingRec = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Loop", &ac.Looping))
+                m_InspectorPendingRec = true;
+            ImGui::SetNextItemWidth(-1.0f);
+            float t = ac.Time;
+            const float maxT = (duration > 1e-4f) ? duration : 1.0f;
+            if (ImGui::SliderFloat("##AnimTime", &t, 0.0f, maxT, "%.2f s"))
+            {
+                ac.Time = t;
+                m_InspectorPendingRec = true;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Scrub timeline");
+            if (ImGui::Button("Import Animation...", ImVec2(200, 0)))
+            {
+                PropertyWidgets::OpenFileBrowser("Import Animation",
+                                                 MeshImporter::GetSupportedExtensions(),
+                                                 [this](const std::string &p)
+                                                 { ImportAnimationFromFile(p); });
+            }
+            ImGui::TextDisabled("%u clip(s)  |  %.2f s",
+                                (uint32_t)ac.ClipNames.size(), duration);
         }
 
         if (entry.Name == "Material" &&
@@ -2390,6 +2533,18 @@ entt::entity EditorUI::DuplicateSingle(entt::entity src)
         m_Registry.get_or_emplace<MaterialComponent>(dst).MaterialId = srcH;
     }
 
+    if (m_Registry.any_of<AnimatorComponent>(src))
+    {
+        const auto &srcA = m_Registry.get<AnimatorComponent>(src);
+        auto &dstA = m_Registry.get_or_emplace<AnimatorComponent>(dst);
+        dstA.SkeletonName = srcA.SkeletonName;
+        dstA.Skeleton = srcA.Skeleton;
+        dstA.ClipNames = srcA.ClipNames;
+        dstA.Clips = srcA.Clips;
+        dstA.CurrentClip = srcA.CurrentClip;
+        dstA.Time = 0.0f;
+    }
+
     if (m_Registry.any_of<CameraComponent>(dst))
         m_Registry.get<CameraComponent>(dst).Primary = false;
 
@@ -2589,6 +2744,30 @@ void EditorUI::ImportMeshFromFile(const std::string& path)
                std::filesystem::path(path).filename().string().c_str());
         return;
     }
+    if (model.Meshes.empty() && !model.Animations.empty())
+    {
+        if (m_SelectedEntity != entt::null && m_Registry.valid(m_SelectedEntity) &&
+            m_Registry.any_of<AnimatorComponent>(m_SelectedEntity))
+        {
+            const int added = AddClipsToAnimator(m_SelectedEntity, model, path);
+            if (added > 0)
+            {
+                Notify(ImGuiToastType_Success, 2500,
+                       "Imported %d animation clip(s)", added);
+                RecordUndo();
+            }
+            else
+            {
+                Notify(ImGuiToastType_Warning, 2500, "No clips imported");
+            }
+        }
+        else
+        {
+            Notify(ImGuiToastType_Warning, 3500,
+                   "Animation-only file: select a character with Animator first");
+        }
+        return;
+    }
 
     // Не создаём сущности сразу — открываем диалог настроек.
     m_PendingImport            = {};   // сброс
@@ -2596,6 +2775,96 @@ void EditorUI::ImportMeshFromFile(const std::string& path)
     m_PendingImport.Path       = path;
     m_PendingImport.Model      = std::move(model);
     m_PendingImport.OpenPopupRequested = true;
+}
+
+int EditorUI::AddClipsToAnimator(entt::entity target, ImportedModel &model,
+                                 const std::string &sourcePath)
+{
+    if (target == entt::null || !m_Registry.valid(target) ||
+        !m_Registry.any_of<AnimatorComponent>(target))
+        return 0;
+    auto &ac = m_Registry.get<AnimatorComponent>(target);
+    auto &lib = AnimationLibrary::Get();
+    const std::string stem =
+        std::filesystem::path(sourcePath).stem().string();
+    int added = 0;
+    for (auto &clip : model.Animations)
+    {
+        std::string base = clip.Name.empty() ? stem : clip.Name;
+        if (base == "mixamo.com" || base == "Take 001")
+            base = stem;
+        std::string name = base;
+        for (int suffix = 1; lib.Find(name) != kInvalidAnimation; ++suffix)
+            name = base + "_" + std::to_string(suffix);
+        clip.Name = name;
+        clip.Rebuild();
+        if (SkeletonLibrary::Get().IsValid(ac.Skeleton))
+        {
+            const auto &skel = SkeletonLibrary::Get().Get(ac.Skeleton);
+            size_t matched = 0;
+            for (const auto &ch : clip.Channels)
+                if (skel.NodeByName.count(ch.NodeName) != 0)
+                    ++matched;
+            if (matched == 0)
+                BINAX_LOG_WARN("Animation '{}': 0/{} channels match skeleton '{}' "
+                               "(rig node names differ — clip will not deform the mesh)",
+                               name, clip.Channels.size(), ac.SkeletonName);
+            else
+                BINAX_LOG_INFO("Animation '{}': {}/{} channels match skeleton '{}'",
+                               name, matched, clip.Channels.size(), ac.SkeletonName);
+        }
+        const AnimationHandle h = lib.Add(name, clip);
+        lib.Save(h, Paths::Resolve(
+                        std::string(AssetFiles::kAnimationsDir) + "/" +
+                        SanitizeFileName(name) + AssetFiles::kAnimationExt));
+        ac.ClipNames.push_back(name);
+        ac.Clips.push_back(h);
+        ++added;
+        BINAX_LOG_INFO("Animation clip '{}' added to entity {} ({:.2f}s)",
+                       name, (uint32_t)target, clip.Duration);
+    }
+    if (ac.CurrentClip < 0)
+        ac.CurrentClip = 0;
+    return added;
+}
+
+void EditorUI::ImportAnimationFromFile(const std::string &path)
+{
+    const entt::entity target = m_SelectedEntity;
+    if (target == entt::null || !m_Registry.valid(target) ||
+        !m_Registry.any_of<AnimatorComponent>(target))
+    {
+        Notify(ImGuiToastType_Warning, 3000,
+               "Select an entity with Animator component");
+        return;
+    }
+    ImportedModel model;
+    if (!MeshImporter::LoadFromFile(path, model))
+    {
+        Notify(ImGuiToastType_Error, 3500, "Failed to open '%s'",
+               std::filesystem::path(path).filename().string().c_str());
+        return;
+    }
+    if (model.Animations.empty())
+    {
+        Notify(ImGuiToastType_Warning, 3000, "No animations in file");
+        return;
+    }
+    const int added = AddClipsToAnimator(target, model, path);
+    if (added > 0)
+    {
+        auto &ac = m_Registry.get<AnimatorComponent>(target);
+        if ((int)ac.ClipNames.size() == added)
+        {
+            ac.CurrentClip = 0;
+            ac.Time = 0.0f;
+            ac.Playing = true;
+        }
+        Notify(ImGuiToastType_Success, 2500,
+               "Imported %d animation clip(s)", added);
+        InvalidateHierarchyCache();
+        RecordUndo();
+    }
 }
 
 void EditorUI::DrawImportDialog()
@@ -2626,6 +2895,10 @@ void EditorUI::DrawImportDialog()
     ImGui::Text("File:      %s", fileName.c_str());
     ImGui::Text("Meshes:    %zu", m.Meshes.size());
     ImGui::Text("Materials: %zu", m.Materials.size());
+    if (m.HasSkeleton)
+        ImGui::Text("Skeleton:  %zu bones", m.Skeleton.Bones.size());
+    if (!m.Animations.empty())
+        ImGui::Text("Clips:     %zu", m.Animations.size());
     ImGui::Separator();
 
     ImGui::Text("Bounds (local units):");
@@ -2671,8 +2944,13 @@ void EditorUI::DrawImportDialog()
         ImGui::Unindent();
     }
 
+    ImGui::BeginDisabled(m_PendingImport.Model.HasSkeleton);
     ImGui::Checkbox("Place on floor (recenter)", &m_PendingImport.Recenter);
-        // ---- UV / normal post-processing --------------------------------------
+    ImGui::EndDisabled();
+    if (m_PendingImport.Model.HasSkeleton &&
+        ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Skinned model: recenter would break the bind pose");
+    // ---- UV / normal post-processing --------------------------------------
     ImGui::Separator();
     ImGui::TextUnformatted("UV / Normal fix-ups (if model looks wrong):");
 
@@ -2771,7 +3049,7 @@ void EditorUI::ExecutePendingImport()
     // (0,0,0) локального пространства. Тогда entity.position = spawnPos,
     // entity.scale = scale, и скейл/поворот через гизмо крутятся вокруг
     // пола — модель не улетает.
-    if (m_PendingImport.Recenter)
+    if (m_PendingImport.Recenter && !model.HasSkeleton)
     {
         const glm::vec3 anchor(
             model.BoundsCenter.x,
@@ -2866,16 +3144,34 @@ void EditorUI::ExecutePendingImport()
     meshHandles.reserve(model.Meshes.size());
     meshSourcePaths.reserve(model.Meshes.size());
 
+    SkeletonHandle skelH = kInvalidSkeleton;
+    std::string skeletonName;
+    if (model.HasSkeleton && !model.Skeleton.Bones.empty())
+    {
+        skeletonName = model.Name.empty() ? std::string("Skeleton") : model.Name;
+        for (int suffix = 1;
+             SkeletonLibrary::Get().Find(skeletonName) != kInvalidSkeleton;
+             ++suffix)
+            skeletonName = model.Name + "_" + std::to_string(suffix);
+        model.Skeleton.Name = skeletonName;
+        model.Skeleton.Rebuild();
+        skelH = SkeletonLibrary::Get().Add(skeletonName, model.Skeleton);
+        SkeletonLibrary::Get().Save(skelH, Paths::Resolve(
+                                               std::string(AssetFiles::kSkeletonsDir) + "/" +
+                                               SanitizeFileName(skeletonName) + AssetFiles::kSkeletonExt));
+        BINAX_LOG_INFO("Import: skeleton '{}' ({} bones, {} nodes)",
+                       skeletonName, model.Skeleton.Bones.size(), model.Skeleton.Nodes.size());
+    }
+
     for (size_t i = 0; i < model.Meshes.size(); ++i)
     {
-        const ImportedMesh& im = model.Meshes[i];
+        const ImportedMesh &im = model.Meshes[i];
         if (im.Data.Vertices.empty() || im.Data.Indices.empty())
         {
             meshHandles.push_back(kInvalidMesh);
             meshSourcePaths.push_back({});
             continue;
         }
-
         const std::string baseName = model.Name + "_" + im.Name;
         std::string meshName = baseName;
         for (int suffix = 1;
@@ -2883,17 +3179,24 @@ void EditorUI::ExecutePendingImport()
              ++suffix)
             meshName = baseName + "_" + std::to_string(suffix);
 
+        MeshSkinData skin;
+        if (im.HasSkin && skelH != kInvalidSkeleton)
+        {
+            skin.HasSkin = true;
+            skin.SkeletonName = skeletonName;
+            skin.Skeleton = skelH;
+            skin.BoneRemap = im.BoneRemap;
+        }
+
         const MeshHandle h = MeshLibrary::Get().Add(meshName,
-                                                    im.Data.Vertices,
-                                                    im.Data.Indices);
+                                                    im.Data.Vertices, im.Data.Indices, skin);
         meshHandles.push_back(h);
 
-        // Сохраняем бинарный кэш на диск — чтобы загрузка сцены после
-        // рестарта не требовала повторного импорта через assimp.
         const std::string relPath =
             "resources/imported/" + SanitizeFileName(meshName) + ".bxmesh";
         if (!MeshCache::Save(Paths::Resolve(relPath),
-                             im.Data.Vertices, im.Data.Indices))
+                             im.Data.Vertices, im.Data.Indices,
+                             skin.HasSkin ? &skin : nullptr))
         {
             BINAX_LOG_WARN("Import '{}': mesh cache not written for '{}'",
                            m_PendingImport.Path, meshName);
@@ -2906,43 +3209,65 @@ void EditorUI::ExecutePendingImport()
     }
     MeshLibrary::Get().Flush();
 
-    // ---- 8. Сущности ------------------------------------------------------
     MaterialHandle fallbackMat = MaterialLibrary::Get().GetOrCreateDefault();
+    const bool skinned = (skelH != kInvalidSkeleton);
+    entt::entity animatorRoot = entt::null;
+    if (skinned)
+    {
+        animatorRoot = m_Registry.create();
+        m_Registry.emplace<Transform>(animatorRoot,
+                                      spawnPos,
+                                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                      glm::vec3(scale));
+        m_Registry.emplace<EntityFlags>(animatorRoot);
+        m_Registry.emplace<NameComponent>(animatorRoot, MakeUniqueName(model.Name));
+        AnimatorComponent ac;
+        ac.SkeletonName = skeletonName;
+        ac.Skeleton = skelH;
+        m_Registry.emplace<AnimatorComponent>(animatorRoot, std::move(ac));
+        const int clips = AddClipsToAnimator(animatorRoot, model, m_PendingImport.Path);
+        auto &acRef = m_Registry.get<AnimatorComponent>(animatorRoot);
+        acRef.CurrentClip = 0;
+        acRef.Time = 0.0f;
+        acRef.Playing = clips > 0;
+    }
 
     uint32_t created = 0;
-    entt::entity firstEntity = entt::null;
-
+    entt::entity firstEntity = animatorRoot;
     for (size_t i = 0; i < meshHandles.size(); ++i)
     {
         const MeshHandle mh = meshHandles[i];
         if (mh == kInvalidMesh)
             continue;
-
         MaterialHandle mat = fallbackMat;
         const uint32_t matIdx = model.Meshes[i].MaterialIndex;
         if (matIdx < matHandles.size() && matHandles[matIdx] != kInvalidMaterial)
             mat = matHandles[matIdx];
-
         const entt::entity entity = m_Registry.create();
-
-        // Pivot уже запечён в вершины — Transform выставляем напрямую.
-        m_Registry.emplace<Transform>(entity,
-                                      spawnPos,
-                                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
-                                      glm::vec3(scale));
-
+        if (skinned)
+        {
+            m_Registry.emplace<Transform>(entity,
+                                          glm::vec3(0.0f),
+                                          glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                          glm::vec3(1.0f));
+            m_Registry.emplace<ParentComponent>(entity, ParentComponent{animatorRoot});
+        }
+        else
+        {
+            m_Registry.emplace<Transform>(entity,
+                                          spawnPos,
+                                          glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                          glm::vec3(scale));
+        }
         MeshComponent mc;
-        mc.MeshId     = mh;
+        mc.MeshId = mh;
         mc.SourcePath = meshSourcePaths[i];
         m_Registry.emplace<MeshComponent>(entity, mc);
-        m_Registry.emplace<MaterialComponent>(entity, MaterialComponent{ mat });
-
+        m_Registry.emplace<MaterialComponent>(entity, MaterialComponent{mat});
         const std::string baseName = model.Name + "_" + model.Meshes[i].Name;
         m_Registry.emplace<NameComponent>(entity, MakeUniqueName(baseName));
-
         if (firstEntity == entt::null)
             firstEntity = entity;
-
         ++created;
     }
 
@@ -2950,19 +3275,19 @@ void EditorUI::ExecutePendingImport()
     {
         BINAX_LOG_WARN("Import '{}': no valid meshes", m_PendingImport.Path);
         Notify(ImGuiToastType_Warning, 3000, "No valid meshes in '%s'", model.Name.c_str());
+        if (animatorRoot != entt::null && m_Registry.valid(animatorRoot))
+            m_Registry.destroy(animatorRoot);
         m_PendingImport = {};
         return;
     }
 
-    BINAX_LOG_INFO("Imported '{}' — {} meshes (scale {:.3f}x), {} materials",
-                   m_PendingImport.Path, created, scale, matHandles.size());
-    Notify(ImGuiToastType_Success, 3000,
-           "Imported '%s' (%u meshes, scale %.2fx)",
-           model.Name.c_str(), created, scale);
-
+    BINAX_LOG_INFO("Imported '{}' — {} meshes (scale {:.3f}x), {} materials, skeleton: {}",
+                   m_PendingImport.Path, created, scale, matHandles.size(),
+                   skinned ? skeletonName : std::string("none"));
+    Notify(ImGuiToastType_Success, 3000, "Imported '%s' (%u meshes%s)",
+           model.Name.c_str(), created, skinned ? ", skinned" : "");
     SelectOnly(firstEntity);
     FocusOnSelection();
-
     InvalidateHierarchyCache();
     RecordUndo();
     m_PendingImport = {};

@@ -25,6 +25,7 @@
 #include "ECS/Components/LightComponent.h"
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
+#include "ECS/Components/SkinnedBoneOffset.h"
 
 namespace Binax {
 
@@ -172,9 +173,20 @@ public:
                 g.PrevModel    = prevModel;
                 g.NormalMatrix = glm::inverseTranspose(model);
                 g.MaterialId   = mat;
-                g.MeshId       = mc.MeshId;
-                g.BoneOffset   = 0;
-                g.Flags        = InstanceFlags::None | (probeId << 16);
+                g.MeshId = mc.MeshId;
+                uint32_t boneOffset = 0;
+                uint32_t skinFlag = InstanceFlags::None;
+                if (const auto *skin = MeshLibrary::Get().GetSkin(mc.MeshId);
+                    skin && skin->HasSkin)
+                {
+                    if (const auto *bo = registry.try_get<SkinnedBoneOffset>(e))
+                    {
+                        boneOffset = bo->Offset;
+                        skinFlag = InstanceFlags::Skinned;
+                    }
+                }
+                g.BoneOffset = boneOffset;
+                g.Flags = skinFlag | (probeId << 16);
 
                 FrameRenderData::TransparentInstance ti;
                 ti.Entity = e;
@@ -210,9 +222,20 @@ public:
                 g.PrevModel    = cands[k].PrevModel;
                 g.NormalMatrix = glm::inverseTranspose(cands[k].Model);
                 g.MaterialId   = cands[k].Material;
-                g.MeshId       = meshId;
-                g.BoneOffset   = 0;
-                g.Flags        = InstanceFlags::None | (probeId << 16);
+                g.MeshId = meshId;
+                uint32_t boneOffset = 0;
+                uint32_t skinFlag = InstanceFlags::None;
+                if (const auto *skin = MeshLibrary::Get().GetSkin(meshId);
+                    skin && skin->HasSkin)
+                {
+                    if (const auto *bo = registry.try_get<SkinnedBoneOffset>(cands[k].Entity))
+                    {
+                        boneOffset = bo->Offset;
+                        skinFlag = InstanceFlags::Skinned;
+                    }
+                }
+                g.BoneOffset = boneOffset;
+                g.Flags = skinFlag | (probeId << 16);
                 out.Instances.push_back(g);
                 out.InstanceEntities.push_back(cands[k].Entity);
             }

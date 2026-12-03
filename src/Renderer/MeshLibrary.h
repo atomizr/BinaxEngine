@@ -7,13 +7,20 @@
 #include <vector>
 
 #include "Renderer/Vertex.h"
+#include "Renderer/Skeleton.h"
 
 namespace Binax {
 
 using MeshHandle = uint32_t;
 constexpr MeshHandle kInvalidMesh = 0xFFFFFFFFu;
 
-
+struct MeshSkinData
+{
+    bool HasSkin = false;
+    std::string SkeletonName;
+    SkeletonHandle Skeleton = kInvalidSkeleton;
+    std::vector<uint32_t> BoneRemap;
+};
 
 struct MeshGPU
 {
@@ -33,9 +40,10 @@ class MeshLibrary
 public:
     static MeshLibrary& Get();
 
-    MeshHandle Add(const std::string& name,
-                   const std::vector<Vertex>& vertices,
-                   const std::vector<uint32_t>& indices);
+    MeshHandle Add(const std::string &name,
+                   const std::vector<Vertex> &vertices,
+                   const std::vector<uint32_t> &indices,
+                   const MeshSkinData &skin = {});
     MeshHandle Find(const std::string& name) const;
 
     bool IsValid(MeshHandle h) const { return h < m_Meshes.size(); }
@@ -49,6 +57,11 @@ public:
     void Clear();
 
     uint32_t GetMeshSSBO() const { return m_MeshSSBO; }
+    const MeshSkinData *GetSkin(MeshHandle h) const
+    {
+        auto it = m_Skin.find(h);
+        return it == m_Skin.end() ? nullptr : &it->second;
+    }
 
 private:
     MeshLibrary() = default;
@@ -58,6 +71,7 @@ private:
     std::vector<MeshGPU>        m_Meshes;
     std::vector<std::string>    m_Names;
     std::unordered_map<std::string, MeshHandle> m_ByName;
+    std::unordered_map<MeshHandle, MeshSkinData> m_Skin;
 
     uint32_t m_VAO = 0;
     uint32_t m_VBO = 0;
