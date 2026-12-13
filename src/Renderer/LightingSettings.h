@@ -4,10 +4,10 @@
 
 namespace Binax {
 
-// Бывший ShadowSettings: теперь тени + общее освещение сцены.
+
 struct LightingSettings
 {
-    // ---- Shadows -----------------------------------------------------
+    
     bool  Enabled            = true;
     int   CascadeCount       = 3;
     int   GlobalResolution   = 2048;
@@ -18,9 +18,9 @@ struct LightingSettings
     float ShadowSoftness     = 1.0f;
     float FadeOutDistance    = 10.0f;
 
-    // ---- Global Ambient ----------------------------------------------
-    // Чёрный = только реальные источники света (реализм).
-    // Белый  = вся геометрия видима даже в полной тени.
+    
+    
+    
     glm::vec3 AmbientColor     = glm::vec3(0.0f);
     float     AmbientIntensity = 1.0f;
 
@@ -34,7 +34,7 @@ public:
     static bool Load(LightingSettings& s, const std::string& filepath);
 };
 
-// Алиасы для совместимости — можно удалить после полного grep'а проекта.
+
 using ShadowSettings           = LightingSettings;
 using ShadowSettingsSerializer = LightingSettingsSerializer;
 

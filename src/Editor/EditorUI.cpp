@@ -20,6 +20,13 @@
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Systems/TransformSystem.h"
 #include "ECS/Components/AnimatorComponent.h"
+#include "ECS/Components/BoxColliderComponent.h"
+#include "ECS/Components/SphereColliderComponent.h"
+#include "ECS/Components/CapsuleColliderComponent.h"
+#include "ECS/Components/RigidbodyComponent.h"
+#include "ECS/Components/RagdollComponent.h"
+#include "Physics/RagdollSystem.h"
+#include "Physics/PhysicsWorld.h"
 #include "Renderer/Skeleton.h"
 #include "Renderer/AnimationClip.h"
 #include "Renderer/Mesh.h"
@@ -225,6 +232,7 @@ void EditorUI::SaveScene()
 
 void EditorUI::LoadScene()
 {
+    PhysicsWorld::Get().StopSimulation(m_Registry);
     m_SelectedEntity = entt::null;
     m_SelectedEntities.clear();          // ← FIX #2
 
@@ -319,10 +327,6 @@ void EditorUI::LoadScene()
     ResetUndo();
     Notify(ImGuiToastType_Success, 3000, "Level loaded");
 }
-
-
-
-
 
 void EditorUI::DeleteEntity(entt::entity entity)
 {
@@ -982,11 +986,9 @@ void EditorUI::DrawViewport()
 
 
         ViewportFocusGlow();
-
-        // Debug-сетки светов рисуем ДО ImGuizmo, чтобы ручки гизмо
-        // оказались сверху и не перекрывались конусами/окружностями.
         DrawLightGizmos();
         DrawReflectionProbeGizmos();
+        DrawColliderGizmos();
 
         if (m_ViewportHovered || ImGuizmo::IsUsing())
             DrawGizmo();
@@ -1448,9 +1450,26 @@ void EditorUI::DrawHierarchy()
 
     ImGui::SameLine();
     ImGui::BeginDisabled(!CanRedo());
-    if (AnimatedButton("Redo", ImVec2(64, 28), false)) Redo();
+    if (AnimatedButton("Redo", ImVec2(64, 28), false))
+        Redo();
     ImGui::EndDisabled();
-
+    ImGui::SameLine();
+    ImGui::TextDisabled("|");
+    ImGui::SameLine();
+    {
+        const bool sim = PhysicsWorld::Get().IsSimulating();
+        if (AnimatedButton(sim ? "Stop" : "Play", ImVec2(70, 28), sim))
+        {
+            if (sim)
+                PhysicsWorld::Get().StopSimulation(m_Registry);
+            else
+                PhysicsWorld::Get().StartSimulation(m_Registry);
+            MarkCameraTeleported();
+            InvalidateHierarchyCache();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Play / Stop physics simulation (F5)\nStop restores original transforms");
+    }
     ImGui::Separator();
 
     // ======================= Search =====================================
@@ -1769,7 +1788,104 @@ void EditorUI::DrawInspector()
                     m_InspectorPendingRec = true;
             }
         }
-
+        if (entry.Name == "Rigidbody" &&
+            m_Registry.any_of<RigidbodyComponent>(m_SelectedEntity))
+        {
+            glm::vec3 vel(0.0f);
+            if (PhysicsWorld::Get().GetBodyVelocity(m_SelectedEntity, vel))
+            {
+                const bool awake = PhysicsWorld::Get().IsBodyAwake(m_SelectedEntity);
+                ImGui::Separator();
+                ImGui::Text("Velocity: %.2f, %.2f, %.2f  (%.2f m/s)",
+                            vel.x, vel.y, vel.z, glm::length(vel));
+                ImGui::TextDisabled("Body: %s", awake ? "awake" : "sleeping");
+            }
+            else
+            {
+                ImGui::TextDisabled("Press F5 (Play) to simulate");
+            }
+        }
+        if (entry.Name == "Box Collider" ||
+            entry.Name == "Sphere Collider" ||
+            entry.Name == "Capsule Collider")
+        {
+            if (!m_Registry.any_of<RigidbodyComponent>(m_SelectedEntity))
+                ImGui::TextDisabled("No Rigidbody - acts as a STATIC collider");
+        }
+        if (entry.Name == "Ragdoll" &&
+            m_Registry.any_of<RagdollComponent>(m_SelectedEntity))
+        {
+            auto &rc = m_Registry.get<RagdollComponent>(m_SelectedEntity);
+            ImGui::Separator();
+            if (!m_Registry.any_of<AnimatorComponent>(m_SelectedEntity))
+            {
+                ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f),
+                                   "Needs Animator with a skeleton on this entity");
+            }
+            else if (!PhysicsWorld::Get().IsSimulating())
+            {
+                ImGui::TextDisabled("Press F5 (Play) - ragdoll builds in simulation");
+            }
+            else
+            {
+                const int bodies = RagdollSystem::GetBodyCount(m_SelectedEntity);
+                if (bodies == 0)
+                {
+                    ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f),
+                                       "No bones matched - fill Bone Filter (e.g. Hips,Spine,Head)");
+                }
+                else
+                {
+                    ImGui::Text("Bodies: %d   Physics: %.0f%%", bodies,
+                                RagdollSystem::GetPhysicsWeight(m_SelectedEntity) * 100.0f);
+                    ImGui::TextDisabled("Phase: %s",
+                                        RagdollSystem::GetPhaseName(m_SelectedEntity));
+                }
+                if (ImGui::Button(rc.Active ? "Get Up" : "Activate Ragdoll", ImVec2(170, 0)))
+                {
+                    rc.Active = !rc.Active;
+                    m_InspectorPendingRec = true;
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Rebuild", ImVec2(90, 0)))
+                    RagdollSystem::Invalidate(m_SelectedEntity);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Rebuild bodies after changing shape/mass parameters");
+                ImGui::Separator();
+                static float s_HitPower = 60.0f;
+                ImGui::SetNextItemWidth(150.0f);
+                ImGui::DragFloat("Hit Power", &s_HitPower, 1.0f, 1.0f, 500.0f, "%.0f N.s");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Impulse magnitude applied to the body (kg*m/s)");
+                const glm::vec3 camFwd = -glm::normalize(glm::vec3(
+                    m_ViewMatrix[0][2], m_ViewMatrix[1][2], m_ViewMatrix[2][2]));
+                if (ImGui::Button("Test Hit", ImVec2(110, 0)))
+                {
+                    rc.Active = true;
+                    if (!RagdollSystem::ApplyImpulseToBone(m_SelectedEntity, "spine",
+                                                           camFwd * s_HitPower))
+                        RagdollSystem::ApplyImpulseToBone(m_SelectedEntity, "hips",
+                                                          camFwd * s_HitPower);
+                    m_InspectorPendingRec = true;
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Push the chest along the camera direction");
+                ImGui::SameLine();
+                if (ImGui::Button("Explosion", ImVec2(110, 0)))
+                {
+                    rc.Active = true;
+                    const glm::vec3 rootPos = glm::vec3(
+                        TransformSystem::GetWorldMatrix(m_Registry, m_SelectedEntity)[3]);
+                    RagdollSystem::ApplyExplosion(m_SelectedEntity,
+                                                  rootPos + glm::vec3(0.0f, 0.3f, 1.0f), 3.0f, s_HitPower * 2.0f);
+                    m_InspectorPendingRec = true;
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Radial impulse from a point in front of the character");
+                ImGui::TextDisabled("Sleeping: %s",
+                                    RagdollSystem::IsSleeping(m_SelectedEntity) ? "yes" : "no");
+            }
+        }
         if (entry.Name == "Reflection Probe" &&
             m_Registry.any_of<ReflectionProbeComponent>(m_SelectedEntity))
         {
@@ -2676,6 +2792,207 @@ void EditorUI::DrawReflectionProbeGizmos()
 
         for (int i = 0; i < 12; ++i)
             drawLine3D(corners[edges[i][0]], corners[edges[i][1]], col, thick);
+    }
+}
+
+void EditorUI::DrawColliderGizmos()
+{
+    if (!m_Viewport)
+        return;
+    if (m_SelectedEntity == entt::null && m_SelectedEntities.empty())
+        return;
+
+    const ImVec2 vpPos(m_ViewportScreenX, m_ViewportScreenY);
+    const ImVec2 vpSize(m_ViewportScreenW, m_ViewportScreenH);
+    if (vpSize.x <= 0.0f || vpSize.y <= 0.0f)
+        return;
+
+    const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+
+    auto worldToScreen = [&](const glm::vec3 &p, ImVec2 &out) -> bool
+    {
+        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
+        if (clip.w <= 1e-4f)
+            return false;
+        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+        if (ndc.x < -1.5f || ndc.x > 1.5f ||
+            ndc.y < -1.5f || ndc.y > 1.5f)
+            return false;
+        out.x = vpPos.x + (ndc.x * 0.5f + 0.5f) * vpSize.x;
+        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        return true;
+    };
+
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+
+    auto drawLine3D = [&](const glm::vec3 &a, const glm::vec3 &b,
+                          ImU32 col, float thick)
+    {
+        ImVec2 sa, sb;
+        if (worldToScreen(a, sa) && worldToScreen(b, sb))
+            dl->AddLine(sa, sb, col, thick);
+    };
+
+    auto drawArc3D = [&](const glm::vec3 &center,
+                         const glm::vec3 &axisA, const glm::vec3 &axisB,
+                         float t0, float t1,
+                         ImU32 col, float thick, int seg)
+    {
+        ImVec2 prev;
+        bool prevOk = false;
+        for (int i = 0; i <= seg; ++i)
+        {
+            const float t = t0 + (t1 - t0) * (float(i) / float(seg));
+            const glm::vec3 p = center + axisA * std::cos(t) + axisB * std::sin(t);
+            ImVec2 sp;
+            if (worldToScreen(p, sp))
+            {
+                if (prevOk)
+                    dl->AddLine(prev, sp, col, thick);
+                prev = sp;
+                prevOk = true;
+            }
+            else
+                prevOk = false;
+        }
+    };
+
+    const float kPi = 3.14159265358979f;
+    const ImU32 kSolid = IM_COL32(90, 230, 120, 255);
+    const ImU32 kTrigger = IM_COL32(90, 230, 120, 110);
+
+    std::unordered_set<entt::entity> targets = m_SelectedEntities;
+    if (m_SelectedEntity != entt::null)
+        targets.insert(m_SelectedEntity);
+
+    for (entt::entity e : targets)
+    {
+        if (!m_Registry.valid(e) || !m_Registry.any_of<Transform>(e))
+            continue;
+        if (m_Registry.any_of<EntityFlags>(e) &&
+            !m_Registry.get<EntityFlags>(e).Enabled)
+            continue;
+
+        const glm::mat4 world = TransformSystem::GetWorldMatrix(m_Registry, e);
+
+        const glm::vec3 ax(world[0]);
+        const glm::vec3 ay(world[1]);
+        const glm::vec3 az(world[2]);
+        const float sx = glm::length(ax);
+        const float sy = glm::length(ay);
+        const float sz = glm::length(az);
+        if (sx < 1e-6f || sy < 1e-6f || sz < 1e-6f)
+            continue;
+        const glm::vec3 ux = ax / sx;
+        const glm::vec3 uy = ay / sy;
+        const glm::vec3 uz = az / sz;
+
+        auto toWorld = [&](const glm::vec3 &local) -> glm::vec3
+        {
+            return glm::vec3(world * glm::vec4(local, 1.0f));
+        };
+
+        if (const auto *box = m_Registry.try_get<BoxColliderComponent>(e))
+        {
+            const glm::vec3 h = box->HalfExtents;
+            const glm::vec3 c = box->Offset;
+            const ImU32 col = box->IsTrigger ? kTrigger : kSolid;
+
+            glm::vec3 corners[8];
+            for (int i = 0; i < 8; ++i)
+            {
+                const glm::vec3 local = c + glm::vec3(
+                                                (i & 1) ? h.x : -h.x,
+                                                (i & 2) ? h.y : -h.y,
+                                                (i & 4) ? h.z : -h.z);
+                corners[i] = toWorld(local);
+            }
+
+            const int edges[12][2] = {
+                {0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7}, {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+            for (int i = 0; i < 12; ++i)
+                drawLine3D(corners[edges[i][0]], corners[edges[i][1]], col, 2.0f);
+        }
+        else if (const auto *cap = m_Registry.try_get<CapsuleColliderComponent>(e))
+        {
+            const ImU32 col = cap->IsTrigger ? kTrigger : kSolid;
+            const float r = cap->Radius;
+            const float hh = cap->HalfHeight;
+            const glm::vec3 c = cap->Offset;
+
+            const float rx = r * sx;
+            const float ry = r * sy;
+            const float rz = r * sz;
+
+            const glm::vec3 top = toWorld(c + glm::vec3(0.0f, hh, 0.0f));
+            const glm::vec3 bot = toWorld(c + glm::vec3(0.0f, -hh, 0.0f));
+
+            const glm::vec3 exX = ux * rx;
+            const glm::vec3 exY = uy * ry;
+            const glm::vec3 exZ = uz * rz;
+
+            drawArc3D(top, exX, exZ, 0.0f, 2.0f * kPi, col, 2.0f, 48);
+            drawArc3D(bot, exX, exZ, 0.0f, 2.0f * kPi, col, 2.0f, 48);
+
+            drawLine3D(top + exX, bot + exX, col, 2.0f);
+            drawLine3D(top - exX, bot - exX, col, 2.0f);
+            drawLine3D(top + exZ, bot + exZ, col, 2.0f);
+            drawLine3D(top - exZ, bot - exZ, col, 2.0f);
+
+            drawArc3D(top, exX, exY, 0.0f, kPi, col, 2.0f, 24);
+            drawArc3D(top, exZ, exY, 0.0f, kPi, col, 2.0f, 24);
+            drawArc3D(bot, exX, exY, kPi, 2.0f * kPi, col, 2.0f, 24);
+            drawArc3D(bot, exZ, exY, kPi, 2.0f * kPi, col, 2.0f, 24);
+        }
+        else if (const auto *sph = m_Registry.try_get<SphereColliderComponent>(e))
+        {
+            const ImU32 col = sph->IsTrigger ? kTrigger : kSolid;
+            const float r = sph->Radius;
+            const glm::vec3 c = toWorld(sph->Offset);
+
+            const glm::vec3 exX = ux * (r * sx);
+            const glm::vec3 exY = uy * (r * sy);
+            const glm::vec3 exZ = uz * (r * sz);
+
+            drawArc3D(c, exX, exY, 0.0f, 2.0f * kPi, col, 2.0f, 48);
+            drawArc3D(c, exY, exZ, 0.0f, 2.0f * kPi, col, 2.0f, 48);
+            drawArc3D(c, exX, exZ, 0.0f, 2.0f * kPi, col, 2.0f, 48);
+        }
+        {
+            std::vector<RagdollDebugCapsule> caps;
+            if (RagdollSystem::GetDebugCapsules(e, caps))
+            {
+                for (const auto &c : caps)
+                {
+                    const ImU32 rc = c.Asleep
+                                         ? IM_COL32(110, 150, 210, 170)
+                                         : IM_COL32(255, 150, 60, 255);
+                    const glm::vec3 upRef = (std::abs(c.Axis.y) < 0.99f)
+                                                ? glm::vec3(0.0f, 1.0f, 0.0f)
+                                                : glm::vec3(1.0f, 0.0f, 0.0f);
+                    const glm::vec3 u = glm::normalize(glm::cross(c.Axis, upRef));
+                    const glm::vec3 v = glm::normalize(glm::cross(c.Axis, u));
+                    const glm::vec3 exU = u * c.Radius;
+                    const glm::vec3 exV = v * c.Radius;
+                    const glm::vec3 exA = c.Axis * c.Radius;
+                    const glm::vec3 top = c.Center + c.Axis * c.HalfHeight;
+                    const glm::vec3 bot = c.Center - c.Axis * c.HalfHeight;
+                    drawArc3D(top, exU, exV, 0.0f, 2.0f * kPi, rc, 1.5f, 24);
+                    drawArc3D(bot, exU, exV, 0.0f, 2.0f * kPi, rc, 1.5f, 24);
+                    drawLine3D(top + exU, bot + exU, rc, 1.5f);
+                    drawLine3D(top - exU, bot - exU, rc, 1.5f);
+                    drawLine3D(top + exV, bot + exV, rc, 1.5f);
+                    drawLine3D(top - exV, bot - exV, rc, 1.5f);
+                    drawArc3D(top, exU, exA, 0.0f, kPi, rc, 1.0f, 16);
+                    drawArc3D(top, exV, exA, 0.0f, kPi, rc, 1.0f, 16);
+                    drawArc3D(bot, exU, exA, kPi, 2.0f * kPi, rc, 1.0f, 16);
+                    drawArc3D(bot, exV, exA, kPi, 2.0f * kPi, rc, 1.0f, 16);
+                    drawLine3D(c.Center,
+                               c.Center + c.Axis * (c.HalfHeight + c.Radius),
+                               IM_COL32(255, 255, 255, 90), 1.0f);
+                }
+            }
+        }
     }
 }
 

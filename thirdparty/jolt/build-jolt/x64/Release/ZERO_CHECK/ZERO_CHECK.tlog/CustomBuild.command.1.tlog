@@ -1,0 +1,10 @@
+^C:\USERS\USER\DESKTOP\JOLTPHYSICS-5.5.0\BUILD-JOLT\CMAKEFILES\28F319C032F3B857ABBF5A9883590A8E\GENERATE.STAMP.RULE
+setlocal
+"D:\Softs\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -SC:/Users/User/Desktop/JoltPhysics-5.5.0/Build -BC:/Users/User/Desktop/JoltPhysics-5.5.0/build-jolt --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Users/User/Desktop/JoltPhysics-5.5.0/build-jolt/JoltPhysics.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

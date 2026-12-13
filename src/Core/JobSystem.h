@@ -24,8 +24,8 @@ public:
     uint32_t GetWorkerCount() const { return (uint32_t)m_Workers.size(); }
     uint32_t GetMaxWorkers() const;
 
-    // Вызывать ТОЛЬКО с main-потока, не изнутри job'ы.
-    // fn(begin, end) — полуинтервал [begin, end), без исключений.
+    
+    
     void ParallelFor(uint32_t count, uint32_t grainSize,
                      const std::function<void(uint32_t begin, uint32_t end)>& fn);
 

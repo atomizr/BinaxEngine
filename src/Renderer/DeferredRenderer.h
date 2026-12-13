@@ -65,7 +65,7 @@ struct PostProcessSettings
     float BloomThreshold = 1.0f;
     float BloomIntensity = 0.15f;
 
-        // SSAO
+        
     bool  SSAOEnabled   = true;
     float SSAORadius    = 0.5f;
     float SSAOIntensity = 1.0f;
@@ -73,7 +73,7 @@ struct PostProcessSettings
     float SSAOPower     = 1.5f;
     int   SSAOSamples   = 16;
 
-        // Volumetric Fog (God Rays)
+        
     bool      VolumetricFogEnabled        = false;
     glm::vec3 VolumetricFogColor          {1.0f, 0.95f, 0.85f};
     float     VolumetricFogIntensity      = 1.0f;
@@ -84,7 +84,7 @@ struct PostProcessSettings
     int       VolumetricFogSteps          =  64;
     int       VolumetricFogBlurIterations =  2;
     float     VolumetricFogScattering     =  0.5f;
-        // Volumetric Fog Noise
+        
     bool      VolumetricFogNoiseEnabled   = false;
     float     VolumetricFogNoiseSpeed     = 0.5f;
     float     VolumetricFogNoiseScale     = 0.1f;
@@ -114,7 +114,7 @@ struct PostProcessSettings
     float FogStart   = 5.0f;
     float FogEnd = 60.0f;
 
-    // Global ambient — заполняется из LightingSettings в main.cpp.
+    
     glm::vec3 AmbientColor{0.0f};
     float AmbientIntensity = 1.0f;
 };
@@ -171,9 +171,9 @@ public:
 
         void ResetTAAHistory()
     {
-        // FIX #5: сброс всей TAA-цепочки, включая PrevViewProj и PrevJitter.
-        // Без сброса m_HasPrevViewProj velocity-буфер даёт огромные значения
-        // (телепорт), что ведёт к motion blur / TAA «шлейфу» на 1–2 кадра.
+        
+        
+        
         m_TAAHistoryValid = false;
         m_HasPrevViewProj = false;
         m_PrevJitter      = glm::vec2(0.0f);
@@ -190,10 +190,10 @@ public:
     }
     bool IsTAAEnabled() const { return m_TAAEnabled; }
     void ReloadShaders();
-    // Редакторский wireframe-overlay. Вызывать ПОСЛЕ LightingPass
-    // (кадр уже тонмапнут) и ДО editorUI.Draw().
-    // instanceCount — число opaque-инстансов, загруженных в InstanceBuffer
-    // до ForwardTransparentPass.
+    
+    
+    
+    
     void RenderWireframeOverlay(const FrameRenderData &frame,
                                 const glm::mat4 &viewMatrix,
                                 const glm::mat4 &projectionMatrix,
@@ -202,8 +202,8 @@ public:
                                 uint32_t height,
                                 const glm::vec3 &wireColor,
                                 float opacity);
-    // Вызывать ПОСЛЕ GeometryPass: ForwardTransparentPass перезаписывает
-    // InstanceBuffer отсортированными прозрачными инстансами.
+    
+    
     void RebakeProbeAmbient(uint32_t probeIdx,
                             const glm::vec3 &probePos,
                             const FrameRenderData &frame,
@@ -295,13 +295,13 @@ private:
 
     FrameStats m_FrameStats;
 
-    // ---- Shadow state (Directional CSM + Spot + Point) --------------------
+    
     std::unique_ptr<Shader> m_ShadowDepthShader;
     std::unique_ptr<Shader> m_ShadowDepthPointShader;
 
-    ShadowMap     m_ShadowMap;         // Directional CSM (2D array)
-    ShadowMap     m_SpotShadowMap;     // 2D array, по 1 слою на spot
-    ShadowCubemap m_PointShadowMap;    // cubemap array, по 1 кубу на point
+    ShadowMap     m_ShadowMap;         
+    ShadowMap     m_SpotShadowMap;     
+    ShadowCubemap m_PointShadowMap;    
 
     glm::mat4 m_SpotLightSpaceMatrix[kMaxSpotShadows]{};
     float     m_PointShadowNear[kMaxPointShadows]{};
@@ -329,7 +329,7 @@ private:
     };
     ShadowCasterInfo m_ShadowCaster;
 
-    // ---- Helpers ---------------------------------------------------------
+    
     void InitShaders();
     void InitCullResources();
     void EnsureQuad();
@@ -375,7 +375,7 @@ private:
                    uint32_t width, uint32_t height,
                    const FXAAParams& params);
 
-    // ---- Shadow helpers --------------------------------------------------
+    
     void EnsureShadowMap(uint32_t size, uint32_t layers);
     void EnsureSpotShadowMap(uint32_t size);
     void EnsurePointShadowMap(uint32_t size);
@@ -409,7 +409,7 @@ private:
                   const glm::mat4& projectionMatrix,
                   const PostProcessSettings& post);
 
-    // ---- Volumetric Fog (God Rays) --------------------------------------
+    
     std::unique_ptr<Shader>      m_VolumetricFogShader;
     std::unique_ptr<Shader>      m_VolumetricFogBlurShader;
     std::unique_ptr<Shader>      m_VolumetricFogCompositeShader;

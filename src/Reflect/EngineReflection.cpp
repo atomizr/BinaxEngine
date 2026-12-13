@@ -13,6 +13,11 @@
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
 #include "ECS/Components/AnimatorComponent.h"
+#include "ECS/Components/RigidbodyComponent.h"
+#include "ECS/Components/BoxColliderComponent.h"
+#include "ECS/Components/SphereColliderComponent.h"
+#include "ECS/Components/CapsuleColliderComponent.h"
+#include "ECS/Components/RagdollComponent.h"
 
 using namespace Binax;
 
@@ -72,8 +77,8 @@ BINAX_REFLECT(Binax::LightComponent)
     info.Add(&LightComponent::InnerCutoff, "Inner Cutoff", PropertyKind::Float).SetRange(0.0f, 1.0f);
     info.Add(&LightComponent::OuterCutoff, "Outer Cutoff", PropertyKind::Float).SetRange(0.0f, 1.0f);
 
-    // ---- Shadow fields (Directional / Spot / Point) -------------------
-    // VisibleWhen НЕ ставим — поля нужны для всех трёх типов.
+    
+    
     info.Add(&LightComponent::Mode, "Shadow Mode", PropertyKind::Enum)
         .SetEnums({
             { (int)ShadowMode::None, "None" },
@@ -203,7 +208,7 @@ BINAX_REFLECT(Binax::PostProcessComponent)
     info.Add(&PostProcessComponent::BloomIntensity, "Bloom Intensity", PropertyKind::Float)
         .SetRange(0.0f, 2.0f).SetSpeed(0.005f);
 
-        // ---- SSAO ---------------------------------------------------------
+        
     info.Add(&PostProcessComponent::SSAOEnabled,   "SSAO",           PropertyKind::Bool);
     info.Add(&PostProcessComponent::SSAORadius,    "SSAO Radius",    PropertyKind::Float)
         .SetRange(0.01f, 5.0f).SetSpeed(0.01f);
@@ -216,7 +221,7 @@ BINAX_REFLECT(Binax::PostProcessComponent)
     info.Add(&PostProcessComponent::SSAOSamples,   "SSAO Samples",   PropertyKind::Int)
         .SetRange(4.0f, 32.0f);
 
-        // ---- Volumetric Fog ------------------------------------------------
+        
     info.Add(&PostProcessComponent::VolumetricFogEnabled, "Volumetric Fog", PropertyKind::Bool);
     info.Add(&PostProcessComponent::VolumetricFogColor,   "Fog Ray Color",  PropertyKind::Color3);
     info.Add(&PostProcessComponent::VolumetricFogIntensity, "Ray Brightness", PropertyKind::Float)
@@ -235,7 +240,7 @@ BINAX_REFLECT(Binax::PostProcessComponent)
         .SetRange(0.0f, 8.0f);
     info.Add(&PostProcessComponent::VolumetricFogScattering, "Scattering",  PropertyKind::Float)
         .SetRange(0.0f, 0.95f).SetSpeed(0.01f);
-        // ---- Volumetric Fog — Noise ---------------------------------------
+        
     info.Add(&PostProcessComponent::VolumetricFogNoiseEnabled, "Noise", PropertyKind::Bool);
     info.Add(&PostProcessComponent::VolumetricFogNoiseSpeed, "Noise Speed", PropertyKind::Float)
         .SetRange(0.0f, 20.0f).SetSpeed(0.05f);
@@ -288,28 +293,142 @@ BINAX_REFLECT(Binax::PostProcessComponent)
     info.Add(&PostProcessComponent::FogEnd,     "Fog End",     PropertyKind::Float)
         .SetRange(0.0f, 2000.0f).SetSpeed(0.5f);
 }
-
-namespace Binax::Reflect {
-
-void RegisterEngineComponents()
+BINAX_REFLECT(Binax::RigidbodyComponent)
 {
-    static bool done = false;
-    if (done) return;
-    done = true;
-
-    auto& cr = ComponentRegistry::Get();
-    cr.Register<Transform>             ("Transform");
-    cr.Register<MeshComponent>         ("Mesh Component");
-    cr.Register<MaterialComponent>     ("Material");
-    cr.Register<LightComponent>        ("Light Component");
-    cr.Register<CameraComponent>       ("Camera Component");
-    cr.Register<NameComponent>         ("Name",                  true,  false);
-    cr.Register<EntityFlags>("EntityFlags", /*hidden=*/true, /*transient=*/false);
-    cr.Register<EditorCameraComponent> ("EditorCameraComponent", true,  true);
-    cr.Register<SkyboxComponent>       ("Skybox");
-    cr.Register<PostProcessComponent>  ("Post Processing");
-    cr.Register<ReflectionProbeComponent>("Reflection Probe");
-    cr.Register<AnimatorComponent>("Animator");
+    const auto isDynamic = [](const void *obj) -> bool
+    {
+        return static_cast<const RigidbodyComponent *>(obj)->Motion == RigidbodyMotionType::Dynamic;
+    };
+    info.Add(&RigidbodyComponent::Motion, "Motion", PropertyKind::Enum).SetEnums({{static_cast<int>(RigidbodyMotionType::Static), "Static"}, {static_cast<int>(RigidbodyMotionType::Kinematic), "Kinematic"}, {static_cast<int>(RigidbodyMotionType::Dynamic), "Dynamic"}});
+    info.Add(&RigidbodyComponent::Mass, "Mass", PropertyKind::Float)
+        .SetRange(0.001f, 10000.0f)
+        .SetSpeed(0.1f)
+        .SetVisibleWhen(isDynamic);
+    info.Add(&RigidbodyComponent::LinearDamping, "Linear Damping", PropertyKind::Float)
+        .SetRange(0.0f, 10.0f)
+        .SetSpeed(0.01f)
+        .SetVisibleWhen(isDynamic);
+    info.Add(&RigidbodyComponent::AngularDamping, "Angular Damping", PropertyKind::Float)
+        .SetRange(0.0f, 10.0f)
+        .SetSpeed(0.01f)
+        .SetVisibleWhen(isDynamic);
+    info.Add(&RigidbodyComponent::UseGravity, "Use Gravity", PropertyKind::Bool)
+        .SetVisibleWhen(isDynamic);
+    info.Add(&RigidbodyComponent::LockPositionX, "Lock Position X", PropertyKind::Bool)
+        .SetVisibleWhen(isDynamic);
+    info.Add(&RigidbodyComponent::LockPositionY, "Lock Position Y", PropertyKind::Bool)
+        .SetVisibleWhen(isDynamic);
+    info.Add(&RigidbodyComponent::LockPositionZ, "Lock Position Z", PropertyKind::Bool)
+        .SetVisibleWhen(isDynamic);
+    info.Add(&RigidbodyComponent::LockRotationX, "Lock Rotation X", PropertyKind::Bool)
+        .SetVisibleWhen(isDynamic);
+    info.Add(&RigidbodyComponent::LockRotationY, "Lock Rotation Y", PropertyKind::Bool)
+        .SetVisibleWhen(isDynamic);
+    info.Add(&RigidbodyComponent::LockRotationZ, "Lock Rotation Z", PropertyKind::Bool)
+        .SetVisibleWhen(isDynamic);
 }
 
+BINAX_REFLECT(Binax::BoxColliderComponent)
+{
+    info.Add(&BoxColliderComponent::HalfExtents, "Half Extents", PropertyKind::Vec3).SetSpeed(0.05f);
+    info.Add(&BoxColliderComponent::Offset, "Offset", PropertyKind::Vec3).SetSpeed(0.05f);
+    info.Add(&BoxColliderComponent::IsTrigger, "Is Trigger", PropertyKind::Bool);
+    info.Add(&BoxColliderComponent::Friction, "Friction", PropertyKind::Float).SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+    info.Add(&BoxColliderComponent::Restitution, "Restitution", PropertyKind::Float).SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+}
+
+BINAX_REFLECT(Binax::SphereColliderComponent)
+{
+    info.Add(&SphereColliderComponent::Radius, "Radius", PropertyKind::Float).SetRange(0.001f, 1000.0f).SetSpeed(0.01f);
+    info.Add(&SphereColliderComponent::Offset, "Offset", PropertyKind::Vec3).SetSpeed(0.05f);
+    info.Add(&SphereColliderComponent::IsTrigger, "Is Trigger", PropertyKind::Bool);
+    info.Add(&SphereColliderComponent::Friction, "Friction", PropertyKind::Float).SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+    info.Add(&SphereColliderComponent::Restitution, "Restitution", PropertyKind::Float).SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+}
+
+BINAX_REFLECT(Binax::CapsuleColliderComponent)
+{
+    info.Add(&CapsuleColliderComponent::Radius, "Radius", PropertyKind::Float).SetRange(0.001f, 1000.0f).SetSpeed(0.01f);
+    info.Add(&CapsuleColliderComponent::HalfHeight, "Half Height", PropertyKind::Float).SetRange(0.0f, 1000.0f).SetSpeed(0.01f);
+    info.Add(&CapsuleColliderComponent::Offset, "Offset", PropertyKind::Vec3).SetSpeed(0.05f);
+    info.Add(&CapsuleColliderComponent::IsTrigger, "Is Trigger", PropertyKind::Bool);
+    info.Add(&CapsuleColliderComponent::Friction, "Friction", PropertyKind::Float).SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+    info.Add(&CapsuleColliderComponent::Restitution, "Restitution", PropertyKind::Float).SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+}
+BINAX_REFLECT(Binax::RagdollComponent)
+{
+    info.Add(&RagdollComponent::Enabled, "Enabled", PropertyKind::Bool);
+    info.Add(&RagdollComponent::Active, "Active", PropertyKind::Bool)
+        .SetVisibleWhen([](const void *)
+                        { return false; });
+    info.Add(&RagdollComponent::BlendInTime, "Blend In Time", PropertyKind::Float)
+        .SetRange(0.0f, 2.0f)
+        .SetSpeed(0.01f);
+    info.Add(&RagdollComponent::GetUpTime, "Get Up Time", PropertyKind::Float)
+        .SetRange(0.05f, 5.0f)
+        .SetSpeed(0.05f);
+    info.Add(&RagdollComponent::RadiusScale, "Radius Scale", PropertyKind::Float)
+        .SetRange(0.05f, 0.34f)
+        .SetSpeed(0.01f);
+    info.Add(&RagdollComponent::MinRadius, "Min Radius", PropertyKind::Float)
+        .SetRange(0.005f, 0.5f)
+        .SetSpeed(0.005f);
+    info.Add(&RagdollComponent::TotalMass, "Total Mass", PropertyKind::Float)
+        .SetRange(1.0f, 500.0f)
+        .SetSpeed(1.0f);
+    info.Add(&RagdollComponent::LinearDamping, "Linear Damping", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f)
+        .SetSpeed(0.01f);
+    info.Add(&RagdollComponent::AngularDamping, "Angular Damping", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f)
+        .SetSpeed(0.01f);
+    info.Add(&RagdollComponent::Friction, "Friction", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f)
+        .SetSpeed(0.01f);
+    info.Add(&RagdollComponent::JointLimitScale, "Joint Limit Scale", PropertyKind::Float)
+        .SetRange(0.1f, 1.5f)
+        .SetSpeed(0.05f);
+    info.Add(&RagdollComponent::JointFriction, "Joint Friction", PropertyKind::Float)
+        .SetRange(0.0f, 30.0f)
+        .SetSpeed(0.5f);
+    info.Add(&RagdollComponent::SelfCollision, "Self Collision", PropertyKind::Bool);
+    info.Add(&RagdollComponent::CapsuleFill, "Capsule Fill", PropertyKind::Float)
+        .SetRange(0.4f, 1.0f)
+        .SetSpeed(0.01f);
+    info.Add(&RagdollComponent::InheritVelocity, "Inherit Velocity", PropertyKind::Bool);
+    info.Add(&RagdollComponent::MaxInheritSpeed, "Max Inherit Speed", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f)
+        .SetSpeed(0.25f);
+    info.Add(&RagdollComponent::MaxBodies, "Max Bodies", PropertyKind::Int)
+        .SetRange(1.0f, 64.0f);
+    info.Add(&RagdollComponent::BoneFilter, "Bone Filter", PropertyKind::String);
+}
+namespace Binax::Reflect
+{
+    void RegisterEngineComponents()
+    {
+        static bool done = false;
+        if (done)
+            return;
+        done = true;
+
+        auto &cr = ComponentRegistry::Get();
+        cr.Register<Transform>("Transform");
+        cr.Register<MeshComponent>("Mesh Component");
+        cr.Register<MaterialComponent>("Material");
+        cr.Register<LightComponent>("Light Component");
+        cr.Register<CameraComponent>("Camera Component");
+        cr.Register<NameComponent>("Name", true, false);
+        cr.Register<EntityFlags>("EntityFlags", true, false);
+        cr.Register<EditorCameraComponent>("EditorCameraComponent", true, true);
+        cr.Register<SkyboxComponent>("Skybox");
+        cr.Register<PostProcessComponent>("Post Processing");
+        cr.Register<ReflectionProbeComponent>("Reflection Probe");
+        cr.Register<AnimatorComponent>("Animator");
+        cr.Register<RigidbodyComponent>("Rigidbody");
+        cr.Register<BoxColliderComponent>("Box Collider");
+        cr.Register<SphereColliderComponent>("Sphere Collider");
+        cr.Register<CapsuleColliderComponent>("Capsule Collider");
+        cr.Register<RagdollComponent>("Ragdoll");
+    }
 }

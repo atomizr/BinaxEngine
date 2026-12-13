@@ -84,7 +84,7 @@ MaterialHandle MaterialLibrary::Copy(const std::string& newName, MaterialHandle 
 
     MaterialEditData ed = m_Edit[src];
     ed.Name = newName;
-    // ShaderType уже скопирован через ed.ShaderType и через SkyReflParams.z
+    
     m_Edit[h] = std::move(ed);
     m_Dirty = true;
     return h;
@@ -220,7 +220,7 @@ void MaterialLibrary::RestoreSnapshot(Snapshot&& s)
     m_Edit   = std::move(s.Edit);
     m_ByName = std::move(s.ByName);
     m_Dirty  = true;
-    // SSBO перезальётся на следующем Flush() — handle'ы не изменились.
+    
 }
 
 } 

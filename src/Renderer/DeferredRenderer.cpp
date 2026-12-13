@@ -102,7 +102,7 @@ void DeferredRenderer::InitCullResources()
     glBufferData(GL_SHADER_STORAGE_BUFFER, 4 * sizeof(uint32_t), nullptr, GL_DYNAMIC_DRAW);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
-    // dummy bones — нужен и shadow pass, и geometry pass
+    
     if (m_BonesDummySSBO == 0)
     {
         glGenBuffers(1, &m_BonesDummySSBO);
@@ -400,7 +400,7 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
     if (frame.Draws.empty()) return;
 
     MaterialLibrary::Get().Flush();
-    // FIX #57: instances уже загружены main.cpp.
+    
 
     const uint32_t groupCount = (uint32_t)frame.Draws.size();   
     const bool gpuCull = m_FrustumCullingEnabled && m_CullShader != nullptr &&
@@ -448,10 +448,10 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
     if (!m_HasPrevViewProj)
     {
         m_PrevViewProj    = projectionJittered * viewMatrix;
-        // FIX(TAA): синхронизируем PrevJitter с тем jitter'ом, который
-        // реально использован для m_PrevViewProj. Без этого на первом
-        // кадре после включения TAA motion blur видит delta = (0 - jitter)/2
-        // и накладывает фантомную скорость на статичную сцену.
+        
+        
+        
+        
         m_PrevJitter      = m_Jitter;
         m_HasPrevViewProj = true;
     }
@@ -747,7 +747,7 @@ void DeferredRenderer::ComputeCascades(
     float* splits,
     glm::mat4* outMatrices)
 {
-    // 1. Cascade splits (practical split scheme)
+    
     for (int i = 1; i <= cascadeCount; ++i)
     {
         float p = float(i) / float(cascadeCount);
@@ -757,7 +757,7 @@ void DeferredRenderer::ComputeCascades(
                       + (1.0f - settings.CascadeSplitLambda) * uniSplit;
     }
 
-    // 2. Frustum corners in view space for given Z
+    
     const float tanHalfFovY = std::tan(fovY * 0.5f);
     const float tanHalfFovX = tanHalfFovY * aspect;
     const float ndcX[4] = { -1.0f,  1.0f,  1.0f, -1.0f };
@@ -784,7 +784,7 @@ void DeferredRenderer::ComputeCascades(
             farC[i]  = glm::vec3(invView * glm::vec4(fv, 1.0f));
         }
 
-        // 3. Frustum slice center + bounding sphere radius
+        
         glm::vec3 center(0.0f);
         for (int i = 0; i < 4; ++i) center += nearC[i] + farC[i];
         center *= 0.125f;
@@ -796,20 +796,20 @@ void DeferredRenderer::ComputeCascades(
             radius = std::max(radius, glm::length(farC[i]  - center));
         }
 
-        // 4. Snap radius up to whole texels
+        
         const uint32_t res = (settings.GlobalResolution > 0)
                              ? (uint32_t)settings.GlobalResolution : 2048u;
         float texelWorld = (2.0f * radius) / float(res);
         radius = std::ceil(radius / texelWorld) * texelWorld;
 
-        // 5. Light view — looking from center - dir*radius to center
+        
         glm::vec3 up = glm::vec3(0.0f, 1.0f, 0.0f);
         if (std::abs(glm::dot(lightDirN, up)) > 0.99f)
             up = glm::vec3(0.0f, 0.0f, 1.0f);
 
         glm::mat4 lightView = glm::lookAt(center - lightDirN * radius, center, up);
 
-        // 6. Texel snapping — сдвигаем frustum center к целому текселю в light space
+        
         glm::vec4 cLS = lightView * glm::vec4(center, 1.0f);
         cLS.x = std::floor(cLS.x / texelWorld) * texelWorld;
         cLS.y = std::floor(cLS.y / texelWorld) * texelWorld;
@@ -817,7 +817,7 @@ void DeferredRenderer::ComputeCascades(
 
         lightView = glm::lookAt(snappedCenter - lightDirN * radius, snappedCenter, up);
 
-        // 7. Ortho projection
+        
         glm::mat4 lightProj = glm::ortho(-radius, radius,
                                          -radius, radius,
                                           0.0f, 2.0f * radius);
@@ -842,7 +842,7 @@ void DeferredRenderer::RenderShadowPass(
     if (!settings.Enabled || frame.Draws.empty())
         return;
 
-    // ---- Разбор кастеров ---------------------------------------------------
+    
     int directionalIdx = -1;
     std::vector<int> spotIdxs, pointIdxs;
 
@@ -871,7 +871,7 @@ void DeferredRenderer::RenderShadowPass(
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
     BindBonePalette();
 
-    // ---- Common state -----------------------------------------------------
+    
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
@@ -882,7 +882,7 @@ void DeferredRenderer::RenderShadowPass(
 
     MeshLibrary::Get().BindVAO();
 
-    // ---- Directional CSM --------------------------------------------------
+    
     if (directionalIdx >= 0)
     {
         const GPULight& light = lights[directionalIdx];
@@ -938,7 +938,7 @@ void DeferredRenderer::RenderShadowPass(
         }
     }
 
-    // ---- Spot shadows -----------------------------------------------------
+    
     if (!spotIdxs.empty())
     {
         EnsureSpotShadowMap((uint32_t)settings.GlobalResolution);
@@ -952,7 +952,7 @@ void DeferredRenderer::RenderShadowPass(
         m_SpotShadowCount = (uint32_t)spotIdxs.size();
     }
 
-    // ---- Point shadows ----------------------------------------------------
+    
     if (!pointIdxs.empty())
     {
         const uint32_t pointRes = std::max<uint32_t>(256u,
@@ -968,7 +968,7 @@ void DeferredRenderer::RenderShadowPass(
         m_PointShadowCount = (uint32_t)pointIdxs.size();
     }
 
-    // ---- Restore ----------------------------------------------------------
+    
     glDisable(GL_POLYGON_OFFSET_FILL);
     glBindVertexArray(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1000,7 +1000,7 @@ void DeferredRenderer::LightingPass(
     const glm::mat4 viewProj     = projJittered * viewMatrix;
     const glm::mat4 invViewProj  = glm::inverse(viewProj);
 
-        // ---- SSAO pre-pass ------------------------------------------------
+        
     if (post.Enabled && post.SSAOEnabled)
         SSAOPass(viewMatrix, projectionMatrix, post);
     else
@@ -1100,7 +1100,7 @@ void DeferredRenderer::LightingPass(
         m_LightingShader->SetInt  (n.ShadowSlot,      L.ShadowSlot);
     }
 
-    // ---- Directional CSM ------------------------------------------------
+    
     {
         const bool shadowsActive = m_ShadowCaster.LightIndex >= 0 &&
                                    m_ShadowCaster.ShadowMode > 0;
@@ -1133,7 +1133,7 @@ void DeferredRenderer::LightingPass(
         }
     }
 
-    // ---- Spot shadows ---------------------------------------------------
+    
     if (m_SpotShadowCount > 0)
     {
         m_SpotShadowMap.Bind(7);
@@ -1147,7 +1147,7 @@ void DeferredRenderer::LightingPass(
         m_LightingShader->SetInt("u_SpotShadowMap", 7);
     }
 
-    // ---- Point shadows --------------------------------------------------
+    
     if (m_PointShadowCount > 0)
     {
         m_PointShadowMap.Bind(8);
@@ -1164,7 +1164,7 @@ void DeferredRenderer::LightingPass(
         m_LightingShader->SetInt("u_PointShadowMap", 8);
     }
 
-    // ---- Reflection probes (MUST be set BEFORE DrawFullscreenQuad) ----
+    
     {
         auto& lib = ReflectionProbeLibrary::Get();
         if (lib.GetCount() > 0)
@@ -1192,10 +1192,10 @@ void DeferredRenderer::LightingPass(
         }
     }
 
-    // Debug: 0=off, 1=probeIdx, 2=raw probe, 3=reflections contribution.
-    m_LightingShader->SetInt("u_DebugReflections", 0);   // ← временно 1 для теста
+    
+    m_LightingShader->SetInt("u_DebugReflections", 0);   
 
-    // ---- THE DRAW — все uniform'ы применены ---------------------------
+    
     DrawFullscreenQuad();
 
     if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
@@ -1204,12 +1204,12 @@ void DeferredRenderer::LightingPass(
     m_LightingShader->Unbind();
     m_HDRFBO->Unbind();
 
-    // ---- Transparent forward pass -------------------------------------
+    
     ForwardTransparentPass(frameData, cameraPosition,
                            viewMatrix, projectionMatrix,
                            lights, skybox);
 
-    // ---- Volumetric Fog / God Rays ------------------------------------
+    
     if (post.Enabled && post.VolumetricFogEnabled)
         VolumetricFogPass(viewMatrix, projectionMatrix, cameraPosition,
                           lights, post, timeSeconds);
@@ -1308,10 +1308,10 @@ void DeferredRenderer::ApplyTAA(uint32_t width, uint32_t height,
     m_TAAShader->SetFloat("u_HistoryWeight",
                           glm::clamp(params.HistoryWeight, 0.0f, 0.98f));
     m_TAAShader->SetInt  ("u_HistoryValid", m_TAAHistoryValid ? 1 : 0);
-        // FIX(TAA): 1.25 слишком агрессивно — history клампится к дисперсии
-    // 3×3 neighborhood, и на статике «новый» jittered-кадр успевает
-    // пролезть вместо накопленной истории → видимый sub-pixel jitter на
-    // резких краях. 1.5 — стандарт (UE/Unity), история живёт дольше.
+        
+    
+    
+    
     m_TAAShader->SetFloat("u_ClampGamma", 1.5f);
     m_TAAShader->SetMat4 ("u_ViewProj",     viewProj);
     m_TAAShader->SetMat4 ("u_PrevViewProj", m_PrevViewProj);
@@ -1546,14 +1546,14 @@ void DeferredRenderer::BakeReflectionProbe(
                    probeExtents.x, probeExtents.y, probeExtents.z,
                    frame.Instances.size(), reflectSkybox);
 
-    // FIX #57: instances уже загружены main.cpp.
+    
     MaterialLibrary::Get().Flush();
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, MaterialLibrary::Get().GetMaterialSSBO());
     BindBonePalette();
 
-    // Save GL state
+    
     GLfloat prevClear[4]; glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
 
     glDisable(GL_BLEND);
@@ -1561,8 +1561,8 @@ void DeferredRenderer::BakeReflectionProbe(
     glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
 
-    // ВАЖНО: culling ON — иначе проба внутри геометрии видит
-    // backfaces (сплошной цвет) вместо того, что снаружи
+    
+    
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
@@ -1597,7 +1597,7 @@ void DeferredRenderer::BakeReflectionProbe(
 
         const glm::mat4 view = glm::lookAt(probePos, probePos + kDirs[f], kUps[f]);
 
-        // ---- Skybox background -----------------------------------------
+        
         if (reflectSkybox && skybox.CubemapPtr && skybox.CubemapPtr->GetID())
         {
             glDisable(GL_DEPTH_TEST);
@@ -1619,7 +1619,7 @@ void DeferredRenderer::BakeReflectionProbe(
             glDepthMask(GL_TRUE);
         }
 
-        // ---- Geometry (forward PBR) ------------------------------------
+        
         m_ForwardShader->Bind();
         m_ForwardShader->SetMat4("u_View",          view);
         m_ForwardShader->SetMat4("u_Projection",    proj);
@@ -1727,7 +1727,7 @@ void DeferredRenderer::VolumetricFogPass(
     if (!m_VolumetricFogShader || !m_VolumetricFogBlurShader ||
         !m_VolumetricFogCompositeShader) return;
 
-    // ---- Find sun (first directional with shadows, fallback to first directional)
+    
     int sunIdx = -1;
     for (size_t i = 0; i < lights.size(); ++i)
     {
@@ -1762,10 +1762,10 @@ void DeferredRenderer::VolumetricFogPass(
     const uint32_t halfW = std::max(1u, fullW / 2u);
     const uint32_t halfH = std::max(1u, fullH / 2u);
 
-    // Use non-jittered projection — fog не должен джиттерить
+    
     const glm::mat4 invViewProj = glm::inverse(projectionMatrix * viewMatrix);
 
-    // ---- Pass 1: raymarch ---------------------------------------------
+    
     m_VolumetricFogFBO[0]->Bind();
     glViewport(0, 0, (GLsizei)halfW, (GLsizei)halfH);
     glDisable(GL_DEPTH_TEST);
@@ -1776,11 +1776,11 @@ void DeferredRenderer::VolumetricFogPass(
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    // Bind G-Buffer depth
+    
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_GBuffer->GetDepthAttachment());
 
-    // Bind CSM
+    
     if (m_ShadowCaster.LightIndex >= 0 && m_ShadowCaster.ShadowMode > 0)
         m_ShadowMap.Bind(1);
 
@@ -1791,7 +1791,7 @@ void DeferredRenderer::VolumetricFogPass(
     m_VolumetricFogShader->SetMat4 ("u_ViewMatrix",   viewMatrix);
     m_VolumetricFogShader->SetVec3 ("u_CameraPosition", cameraPosition);
 
-    // CSM
+    
     const bool shadowsActive = m_ShadowCaster.LightIndex >= 0 &&
                                m_ShadowCaster.ShadowMode > 0;
     m_VolumetricFogShader->SetInt  ("u_ShadowMode",
@@ -1808,12 +1808,12 @@ void DeferredRenderer::VolumetricFogPass(
             m_ShadowCaster.MaxShadowDistance);
     }
 
-    // Sun
+    
     m_VolumetricFogShader->SetVec3 ("u_SunDirection",  glm::normalize(sun.Direction));
     m_VolumetricFogShader->SetVec3 ("u_SunColor",      sun.Color);
     m_VolumetricFogShader->SetFloat("u_SunIntensity",  sun.Intensity);
 
-    // Fog params
+    
     m_VolumetricFogShader->SetVec3 ("u_FogColor",     post.VolumetricFogColor);
     m_VolumetricFogShader->SetFloat("u_FogIntensity", post.VolumetricFogIntensity);
     m_VolumetricFogShader->SetFloat("u_FogDensity",   post.VolumetricFogDensity);
@@ -1831,7 +1831,7 @@ void DeferredRenderer::VolumetricFogPass(
     DrawFullscreenQuad();
     m_VolumetricFogShader->Unbind();
 
-    // ---- Pass 2: separable blur, N iterations -------------------------
+    
     const glm::vec2 halfTexel(1.0f / (float)halfW, 1.0f / (float)halfH);
     const int iterations = std::clamp(post.VolumetricFogBlurIterations, 0, 8);
 
@@ -1840,7 +1840,7 @@ void DeferredRenderer::VolumetricFogPass(
 
     for (int iter = 0; iter < iterations; ++iter)
     {
-        // H: FBO[0] → FBO[1]
+        
         m_VolumetricFogFBO[1]->Bind();
         glViewport(0, 0, (GLsizei)halfW, (GLsizei)halfH);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -1851,7 +1851,7 @@ void DeferredRenderer::VolumetricFogPass(
         m_VolumetricFogBlurShader->SetVec2("u_Direction", glm::vec2(1.0f, 0.0f));
         DrawFullscreenQuad();
 
-        // V: FBO[1] → FBO[0]
+        
         m_VolumetricFogFBO[0]->Bind();
         glClear(GL_COLOR_BUFFER_BIT);
 
@@ -1864,13 +1864,13 @@ void DeferredRenderer::VolumetricFogPass(
 
     m_VolumetricFogBlurShader->Unbind();
 
-    // ---- Pass 3: composite (additive) into HDR ------------------------
+    
     m_HDRFBO->Bind();
     glViewport(0, 0, (GLsizei)fullW, (GLsizei)fullH);
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);   // не трогаем alpha
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);   
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
 
@@ -1933,7 +1933,7 @@ void DeferredRenderer::GenerateSSAOKernel()
         s = glm::normalize(s);
         s *= rand01(rng);
 
-        // Больше сэмплов ближе к центру (лучшая детализация)
+        
         float scale = static_cast<float>(i) / 32.0f;
         scale = glm::mix(0.1f, 1.0f, scale * scale);
         s *= scale;
@@ -1950,7 +1950,7 @@ void DeferredRenderer::EnsureSSAOTargets(uint32_t width, uint32_t height)
     const uint32_t halfW = std::max(1u, width  / 2u);
     const uint32_t halfH = std::max(1u, height / 2u);
 
-    // m_SSAOFBO: raw AO → после V-blur содержит финальный результат
+    
     if (!m_SSAOFBO)
     {
         m_SSAOFBO = std::make_unique<Framebuffer>(halfW, halfH);
@@ -1968,7 +1968,7 @@ void DeferredRenderer::EnsureSSAOTargets(uint32_t width, uint32_t height)
     }
     else m_SSAOFBO->Resize(halfW, halfH);
 
-    // m_SSAOBlurFBO: промежуточный H-проход (потом читается в V-проходе)
+    
     if (!m_SSAOBlurFBO)
     {
         m_SSAOBlurFBO = std::make_unique<Framebuffer>(halfW, halfH);
@@ -2014,7 +2014,7 @@ void DeferredRenderer::SSAOPass(const glm::mat4& viewMatrix,
     glDepthMask(GL_FALSE);
     glDisable(GL_BLEND);
 
-    // ---- 1. Raw AO at half-res --------------------------------------
+    
     m_SSAOFBO->Bind();
     glViewport(0, 0, (GLsizei)halfW, (GLsizei)halfH);
     glClearColor(1.0f, 0.0f, 0.0f, 0.0f);
@@ -2045,10 +2045,10 @@ void DeferredRenderer::SSAOPass(const glm::mat4& viewMatrix,
     DrawFullscreenQuad();
     m_SSAOShader->Unbind();
 
-    // ---- 2. Bilateral blur — separable, 2 passes --------------------
+    
     const glm::vec2 halfTexel(1.0f / (float)halfW, 1.0f / (float)halfH);
 
-    // Pass H: m_SSAOFBO → m_SSAOBlurFBO
+    
     m_SSAOBlurFBO->Bind();
     glViewport(0, 0, (GLsizei)halfW, (GLsizei)halfH);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -2069,14 +2069,14 @@ void DeferredRenderer::SSAOPass(const glm::mat4& viewMatrix,
     DrawFullscreenQuad();
     m_SSAOBlurShader->Unbind();
 
-    // Pass V: m_SSAOBlurFBO → m_SSAOFBO (final result back in m_SSAOFBO)
+    
     m_SSAOFBO->Bind();
     glViewport(0, 0, (GLsizei)halfW, (GLsizei)halfH);
     glClear(GL_COLOR_BUFFER_BIT);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_SSAOBlurFBO->GetColorAttachment(0));
-    // depth уже на unit 1 — не перепривязываем
+    
 
     m_SSAOBlurShader->Bind();
     m_SSAOBlurShader->SetInt  ("u_AOTexture",    0);
@@ -2110,7 +2110,7 @@ void DeferredRenderer::ForwardTransparentPass(
     if (frame.TransparentInstances.empty())
         return;
 
-    // ---- Sort back-to-front ------------------------------------------
+    
     std::vector<size_t> order(frame.TransparentInstances.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
 
@@ -2122,10 +2122,10 @@ void DeferredRenderer::ForwardTransparentPass(
             const glm::vec3 pb(frame.TransparentInstances[b].GPU.Model[3]);
             const float da = glm::dot(pa - camPos, pa - camPos);
             const float db = glm::dot(pb - camPos, pb - camPos);
-            return da > db;   // дальние первыми
+            return da > db;   
         });
 
-    // ---- Upload instances в тот же SSBO ------------------------------
+    
     std::vector<InstanceGPU> sortedGPU;
     sortedGPU.reserve(order.size());
     for (size_t idx : order)
@@ -2133,13 +2133,13 @@ void DeferredRenderer::ForwardTransparentPass(
 
     InstanceBuffer::Get().Upload(sortedGPU);
 
-    // ---- Render into HDR FBO (opaque уже там) ------------------------
+    
     m_HDRFBO->Bind();
     glViewport(0, 0, (GLsizei)m_GBuffer->GetWidth(), (GLsizei)m_GBuffer->GetHeight());
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
-    glDepthMask(GL_FALSE);                        // не пишем depth
+    glDepthMask(GL_FALSE);                        
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_CULL_FACE);
@@ -2188,7 +2188,7 @@ void DeferredRenderer::ForwardTransparentPass(
 
     MeshLibrary::Get().BindVAO();
 
-    // Индивидуальные draw (без MDI — сортировка важна)
+    
     for (size_t i = 0; i < sortedGPU.size(); ++i)
     {
         const InstanceGPU& inst = sortedGPU[i];
@@ -2235,7 +2235,7 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData& frame,
     if (selectedEntities.empty())
         return;
 
-    // Резолвим размеры ОДИН раз и используем везде
+    
     const uint32_t targetW = width  ? width  : m_GBuffer->GetWidth();
     const uint32_t targetH = height ? height : m_GBuffer->GetHeight();
     if (targetW == 0 || targetH == 0)
@@ -2243,7 +2243,7 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData& frame,
 
     EnsurePostTargets(targetW, targetH);
 
-    // Сохраняем глобальный clear-color — мы его временно меняем
+    
     GLfloat prevClearColor[4];
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
 
@@ -2315,8 +2315,8 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData& frame,
     glDepthMask(GL_TRUE);
     m_OutlineFBO->Unbind();
 
-    // Возвращаем глобальный clear-color — иначе главный framebuffer
-    // будет очищаться прозрачным чёрным, а не 0.08/0.08/0.10 из main.cpp
+    
+    
         glDisable(GL_CULL_FACE);
     glClearColor(prevClearColor[0], prevClearColor[1],
                  prevClearColor[2], prevClearColor[3]);
@@ -2413,8 +2413,8 @@ void DeferredRenderer::RebakeProbeAmbient(uint32_t probeIdx,
 
         const glm::mat4 view = glm::lookAt(probePos, probePos + kDirs[f], kUps[f]);
 
-        // Скайбокс НЕ перерисовываем: он не зависит от ambient,
-        // и его повторная запись только сбросила бы глубину.
+        
+        
         m_ForwardShader->Bind();
         m_ForwardShader->SetMat4("u_View", view);
         m_ForwardShader->SetMat4("u_Projection", proj);
@@ -2493,13 +2493,13 @@ void DeferredRenderer::RenderWireframeOverlay(const FrameRenderData &frame,
     glBindFramebuffer(GL_FRAMEBUFFER, targetFBO);
     glViewport(0, 0, (GLsizei)w, (GLsizei)h);
 
-    // Тестируем глубину против плотного GBuffer -> скрытые линии не видны.
+    
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE);
 
-    // Прижимаем линии к камере, чтобы не было z-fighting с поверхностью.
+    
     glEnable(GL_POLYGON_OFFSET_LINE);
     glPolygonOffset(-1.0f, -1.0f);
 

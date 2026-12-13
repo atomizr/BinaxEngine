@@ -113,9 +113,9 @@ vec3 TonemapAgX(vec3 x)
     return clamp(x, 0.0, 1.0);
 }
 
-// FIX #8w: последний барьер — NaN/Inf из HDR и bloom не должны
-// попадать в tonemap curve (там они превращаются в чёрные/белые
-// артефакты, которые потом нельзя убрать пост-обработкой).
+
+
+
 vec3 SanitizeHDR(vec3 c)
 {
     const bvec3 isNan = notEqual(c, c);

@@ -12,7 +12,7 @@ struct ReflectionProbeComponent
     bool      Realtime      = false;
     bool      BoxProjection = true;
     bool      ReflectSkybox = true;
-    uint32_t  Resolution    = 256;     // 128/256/512/1024 — первая задаёт для всех
+    uint32_t  Resolution    = 256;     
 
     uint32_t  ProbeIndex    = 0;
     bool      NeedsBake     = true;

@@ -181,11 +181,11 @@ bool SceneSerializer::DeserializeFromString(entt::registry& registry,
         return false;
     }
 
-    // Снимаем бэкап ДО каких-либо разрушений. Это гарантирует,
-    // что при любом сбое ниже мы восстановим ровно то, что было.
+    
+    
     const std::string backup = SerializeToString(registry);
 
-    // Уничтожаем все non-system сущности
+    
     std::vector<entt::entity> toDestroy;
     for (auto e : registry.storage<entt::entity>())
     {
@@ -229,7 +229,7 @@ bool SceneSerializer::DeserializeFromString(entt::registry& registry,
 
     if (!applyOk)
     {
-        // Защита от бесконечной рекурсии, если бэкап окажется невалидным
+        
         static thread_local bool s_IsRestoring = false;
         if (s_IsRestoring)
         {
@@ -247,7 +247,7 @@ bool SceneSerializer::DeserializeFromString(entt::registry& registry,
         return false;
     }
 
-    // Привязка родителей
+    
     for (auto& [entity, entityJson] : created)
     {
         const int parentId = Int(*entityJson, "parent", -1);
@@ -262,9 +262,9 @@ bool SceneSerializer::DeserializeFromString(entt::registry& registry,
             ParentComponent{ it->second });
     }
 
-    // Один общий Flush() на всю загрузку. MeshLibrary::Flush() имеет
-    // early-out `if (!m_Dirty && m_VAOReady) return;`, поэтому вызов
-    // безопасен, даже если ни один меш из кэша не грузился.
+    
+    
+    
     MeshLibrary::Get().Flush();
 
     return true;
@@ -334,11 +334,11 @@ void SceneSerializer::ApplyEntityData(entt::registry& registry,
             {
                 MeshHandle h = MeshLibrary::Get().Find(name);
 
-                // Меш не зарегистрирован (рестарт движка) — пробуем кэш.
-                // Меш не зарегистрирован (рестарт движка) — пробуем кэш.
-                // Flush() НЕ вызываем здесь: он O(N) по всем мешам, а нам
-                // нужно загрузить их пачкой. Один общий Flush() — в конце
-                // DeserializeFromString.
+                
+                
+                
+                
+                
                 if (h == kInvalidMesh && !srcPath.empty())
                 {
                     std::vector<Vertex> verts;

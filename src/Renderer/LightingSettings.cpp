@@ -99,7 +99,7 @@ bool LightingSettingsSerializer::Load(LightingSettings& s, const std::string& fi
     s.ShadowSoftness     = N(j, "shadowSoftness", 1.0f);
     s.FadeOutDistance    = N(j, "fadeOutDistance", 10.0f);
 
-    // v1 (старый shadows.bxdata) этих полей не содержит -> дефолты.
+    
     s.AmbientColor     = V3(j, "ambientColor", glm::vec3(0.0f));
     s.AmbientIntensity = N(j, "ambientIntensity", 1.0f);
 

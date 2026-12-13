@@ -55,13 +55,13 @@ void EditorCamera::Update(float deltaTime)
         m_LastMouseY = Input::GetMouseY();
         m_IsRotating   = true;
         m_JustCaptured = true;
-        m_MotionStarted = true;    // ← FIX(TAA)
+        m_MotionStarted = true;    
     }
     else if (!pressed && m_WasRightPressed)
     {
         Input::SetCursorMode(GLFW_CURSOR_NORMAL);
         m_IsRotating = false;
-        m_MotionStopped = true;    // ← FIX(TAA)
+        m_MotionStopped = true;    
     }
     m_WasRightPressed = pressed;
 
@@ -88,7 +88,7 @@ void EditorCamera::Update(float deltaTime)
 
     if (Input::GetCursorMode() == GLFW_CURSOR_DISABLED)
     {
-        if (focusRegained || m_JustCaptured)   // ← FIX #9: + m_JustCaptured
+        if (focusRegained || m_JustCaptured)   
         {
             m_LastMouseX = Input::GetMouseX();
             m_LastMouseY = Input::GetMouseY();

@@ -1,0 +1,4 @@
+C:/Users/User/Desktop/JoltPhysics-5.5.0/build-jolt/CMakeFiles/Jolt.dir
+C:/Users/User/Desktop/JoltPhysics-5.5.0/build-jolt/CMakeFiles/INSTALL.dir
+C:/Users/User/Desktop/JoltPhysics-5.5.0/build-jolt/CMakeFiles/ALL_BUILD.dir
+C:/Users/User/Desktop/JoltPhysics-5.5.0/build-jolt/CMakeFiles/ZERO_CHECK.dir

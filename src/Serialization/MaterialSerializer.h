@@ -22,9 +22,9 @@ public:
     static bool Load(MaterialLibrary& lib, const std::string& filepath);
 
     
-        // FIX #35: возвращаем количество успешно загруженных материалов
-    // (не считая авто-созданный __Default), чтобы вызывающая сторона
-    // могла предупредить пользователя.
+        
+    
+    
     static uint32_t LoadAll(MaterialLibrary& lib, const std::string& directory);
 
 private:

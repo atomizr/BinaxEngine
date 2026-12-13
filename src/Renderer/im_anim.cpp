@@ -1,6 +1,6 @@
-// im_anim.cpp — Dear ImGui animation helpers implementation.
-// Author: Soufiane KHIAT
-// License: MIT
+
+
+
 
 #include "im_anim.h"
 #include "imgui.h"
@@ -11,13 +11,13 @@
 #include <windows.h>
 #endif
 
-#define IMGUI_VERSION_BAKEDFONT 19200 //The version number where ImFontBaked and global ImGuiStoragePair were introduced
+#define IMGUI_VERSION_BAKEDFONT 19200 
 #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= IMGUI_VERSION_BAKEDFONT
-	// ImGuiStoragePair is in the global namespace since ImGui version 1.92.0 (19200)
+	
 #define IMGUI_STORAGE_PAIR ImGuiStoragePair
 typedef ImFontBaked FontType;
 #else
-	// ImGuiStoragePair is nested in ImGuiStorage in Pre-1.92.0 versions
+	
 #define IMGUI_STORAGE_PAIR ImGuiStorage::ImGuiStoragePair
 typedef ImFont FontType;
 #endif
@@ -26,7 +26,7 @@ static FontType* GetBakedFont(ImFont* font, float font_size) {
 #if defined(IMGUI_VERSION_NUM) && IMGUI_VERSION_NUM >= IMGUI_VERSION_BAKEDFONT
 	return font->GetFontBaked(font_size);
 #else
-	(void)font_size; // suppress unused warning
+	(void)font_size; 
 	return font;
 #endif
 }
@@ -34,34 +34,34 @@ static FontType* GetBakedFont(ImFont* font, float font_size) {
 ImU32 const ZimaBlue = IM_COL32( 91, 194, 231, 255 );
 ImU32 const AgedCopper = IM_COL32( 204, 120, 88, 255 );
 
-// ----------------------------------------------------
-// Internal: parameterized easing LUT cache (ImPool)
-// ----------------------------------------------------
+
+
+
 namespace iam_detail {
 
-// ----------------------------------------------------
-// Easing constants - named values for clarity
-// ----------------------------------------------------
 
-// Bounce easing constants (derived from Robert Penner's equations)
-static float const BOUNCE_N1 = 7.5625f;       // Bounce amplitude multiplier
-static float const BOUNCE_D1 = 2.75f;         // Bounce timing divisor
 
-// Back easing constants
-static float const BACK_OVERSHOOT = 1.70158f;           // Default overshoot amount (~10% overshoot)
-static float const BACK_OVERSHOOT_INOUT = 1.70158f * 1.525f;  // Scaled overshoot for in-out
 
-// Elastic easing defaults
-static float const ELASTIC_AMPLITUDE = 1.0f;  // Default amplitude
-static float const ELASTIC_PERIOD = 0.3f;     // Default period for in/out
-static float const ELASTIC_PERIOD_INOUT = 0.45f;  // Period for in-out variant
 
-// Spring physics defaults
-static float const SPRING_MASS = 1.0f;        // Default mass
-static float const SPRING_STIFFNESS = 120.0f; // Default stiffness (k)
-static float const SPRING_DAMPING = 20.0f;    // Default damping (c)
 
-// Floating point comparison epsilon
+static float const BOUNCE_N1 = 7.5625f;       
+static float const BOUNCE_D1 = 2.75f;         
+
+
+static float const BACK_OVERSHOOT = 1.70158f;           
+static float const BACK_OVERSHOOT_INOUT = 1.70158f * 1.525f;  
+
+
+static float const ELASTIC_AMPLITUDE = 1.0f;  
+static float const ELASTIC_PERIOD = 0.3f;     
+static float const ELASTIC_PERIOD_INOUT = 0.45f;  
+
+
+static float const SPRING_MASS = 1.0f;        
+static float const SPRING_STIFFNESS = 120.0f; 
+static float const SPRING_DAMPING = 20.0f;    
+
+
 static float const EASE_EPSILON = 1e-6f;
 
 struct ease_lut {
@@ -196,7 +196,7 @@ struct ease_lut_pool {
 					break;
 				default: y = x; break;
 			}
-			//if (y < 0.f) y = 0.f; if (y > 1.f) y = 1.f;
+			
 			lut.samples[i] = y;
 		}
 	}
@@ -225,24 +225,24 @@ struct ease_lut_pool {
 
 static ease_lut_pool& ease_lut_pool_singleton() { static ease_lut_pool S; return S; }
 
-// Forward declaration for custom easing (defined later with other globals)
+
 static iam_ease_fn g_custom_ease[16];
 
-// ----------------------------------------------------
-// Easing implementation - base functions + transforms
-// ----------------------------------------------------
 
-// Easing families (groups of in/out/in_out)
+
+
+
+
 enum ease_family { ease_quad, ease_cubic, ease_quart, ease_quint, ease_sine, ease_expo, ease_circ, ease_back, ease_elastic, ease_bounce };
 enum ease_variant { ease_in, ease_out, ease_in_out };
 
-// Derived constants for standalone easing functions
-static float const EASE_PI = 3.1415926535f;
-static float const BACK_C1 = BACK_OVERSHOOT;  // Alias for back easing formula
-static float const BACK_C3 = BACK_C1 + 1.f;   // Back easing cubic coefficient
-static float const ELASTIC_C4 = (2.f * EASE_PI) / 3.f;  // Elastic angular frequency
 
-// Base "in" easing functions - all others derived via transforms
+static float const EASE_PI = 3.1415926535f;
+static float const BACK_C1 = BACK_OVERSHOOT;  
+static float const BACK_C3 = BACK_C1 + 1.f;   
+static float const ELASTIC_C4 = (2.f * EASE_PI) / 3.f;  
+
+
 static float ease_in_quad(float t)    { return t * t; }
 static float ease_in_cubic(float t)   { return t * t * t; }
 static float ease_in_quart(float t)   { return t * t * t * t; }
@@ -253,7 +253,7 @@ static float ease_in_circ(float t)    { return 1.f - ImSqrt(1.f - t * t); }
 static float ease_in_back(float t)    { return BACK_C3 * t * t * t - BACK_C1 * t * t; }
 static float ease_in_elastic(float t) { return (t == 0.f || t == 1.f) ? t : -ImPow(2.f, 10.f * t - 10.f) * ImSin((t * 10.f - 10.75f) * ELASTIC_C4); }
 
-// Bounce is naturally defined as "out" - special case
+
 static float ease_out_bounce(float t) {
 	if (t < 1.f / BOUNCE_D1)     return BOUNCE_N1 * t * t;
 	if (t < 2.f / BOUNCE_D1)     { t -= 1.5f / BOUNCE_D1;   return BOUNCE_N1 * t * t + 0.75f; }
@@ -261,7 +261,7 @@ static float ease_out_bounce(float t) {
 	t -= 2.625f / BOUNCE_D1; return BOUNCE_N1 * t * t + 0.984375f;
 }
 
-// Evaluate base "in" function by family
+
 static float eval_ease_in(int family, float t) {
 	switch (family) {
 		case ease_quad:    return ease_in_quad(t);
@@ -273,17 +273,17 @@ static float eval_ease_in(int family, float t) {
 		case ease_circ:    return ease_in_circ(t);
 		case ease_back:    return ease_in_back(t);
 		case ease_elastic: return ease_in_elastic(t);
-		case ease_bounce:  return 1.f - ease_out_bounce(1.f - t);  // bounce defined as out
+		case ease_bounce:  return 1.f - ease_out_bounce(1.f - t);  
 		default:           return t;
 	}
 }
 
-// Transform: in -> out  =>  out(t) = 1 - in(1 - t)
+
 static float transform_out(int family, float t) {
 	return 1.f - eval_ease_in(family, 1.f - t);
 }
 
-// Transform: in -> in_out  =>  in_out(t) = t < 0.5 ? in(2t)/2 : 1 - in(2-2t)/2
+
 static float transform_in_out(int family, float t) {
 	return (t < 0.5f)
 		? eval_ease_in(family, 2.f * t) / 2.f
@@ -294,9 +294,9 @@ static float eval_preset_internal(int type, float t) {
 	t = ImClamp(t, 0.f, 1.f);
 	if (type == iam_ease_linear) return t;
 
-	// Decompose type into family and variant
-	// Enum layout: linear=0, then groups of 3 (in, out, in_out) for each family
-	int idx = type - 1;  // 0-based index after linear
+	
+	
+	int idx = type - 1;  
 	int family = idx / 3;
 	int variant = idx % 3;
 
@@ -328,16 +328,16 @@ static float eval(iam_ease_desc const& d, float t) {
 				if (t < 0.f) t = 0.f; if (t > 1.f) t = 1.f;
 				return g_custom_ease[slot](t);
 			}
-			return t; // fallback to linear if no callback registered
+			return t; 
 		}
 		default:
 			return ease_lut_pool_singleton().eval_lut(d, t);
 	}
 }
 
-// ----------------------------------------------------
-// Color conversions & blending spaces
-// ----------------------------------------------------
+
+
+
 namespace color {
 
 static float srgb_to_linear1(float c) { return (c <= 0.04045f) ? (c / 12.92f) : ImPow((c + 0.055f) / 1.055f, 2.4f); }
@@ -405,18 +405,18 @@ static ImVec4 oklab_to_srgb(ImVec4 L) {
 	float R = +4.0767416621f*l3 - 3.3077115913f*m3 + 0.2309699292f*s3;
 	float G = -1.2684380046f*l3 + 2.6097574011f*m3 - 0.3413193965f*s3;
 	float B = -0.0041960863f*l3 - 0.7034186147f*m3 + 1.7076147010f*s3;
-	// Clamp to valid linear sRGB range to avoid NaN from ImPow with negative values
+	
 	R = ImClamp(R, 0.0f, 1.0f);
 	G = ImClamp(G, 0.0f, 1.0f);
 	B = ImClamp(B, 0.0f, 1.0f);
 	return linear_to_srgb(ImVec4(R,G,B,L.w));
 }
 
-// OKLCH: cylindrical form of OKLAB (L=lightness, C=chroma, H=hue)
+
 static ImVec4 oklab_to_oklch(ImVec4 lab) {
 	float L = lab.x, a = lab.y, b = lab.z;
 	float C = ImSqrt(a*a + b*b);
-	float H = atan2f(b, a) / (2.0f * 3.1415926535f);  // normalize to 0-1
+	float H = atan2f(b, a) / (2.0f * 3.1415926535f);  
 	if (H < 0.0f) H += 1.0f;
 	return ImVec4(L, C, H, lab.w);
 }
@@ -432,25 +432,25 @@ static ImVec4 oklch_to_oklab(ImVec4 lch) {
 static ImVec4 srgb_to_oklch(ImVec4 c) { return oklab_to_oklch(srgb_to_oklab(c)); }
 static ImVec4 oklch_to_srgb(ImVec4 c) { return oklab_to_srgb(oklch_to_oklab(c)); }
 
-// Convert sRGB to a target color space
+
 static ImVec4 to_space(ImVec4 srgb, int space) {
 	switch (space) {
 		case iam_col_srgb_linear: return srgb_to_linear(srgb);
 		case iam_col_hsv:         return srgb_to_hsv(srgb);
 		case iam_col_oklab:       return srgb_to_oklab(srgb);
 		case iam_col_oklch:       return srgb_to_oklch(srgb);
-		default:                  return srgb;  // iam_col_srgb
+		default:                  return srgb;  
 	}
 }
 
-// Convert from a color space back to sRGB
+
 static ImVec4 from_space(ImVec4 c, int space) {
 	switch (space) {
 		case iam_col_srgb_linear: return linear_to_srgb(c);
 		case iam_col_hsv:         return hsv_to_srgb(c);
 		case iam_col_oklab:       return oklab_to_srgb(c);
 		case iam_col_oklch:       return oklch_to_srgb(c);
-		default:                  return c;  // iam_col_srgb
+		default:                  return c;  
 	}
 }
 
@@ -476,7 +476,7 @@ static ImVec4 lerp_color(ImVec4 a_srgb, ImVec4 b_srgb, float t, int space) {
 		}
 		case iam_col_oklch: {
 			ImVec4 A = srgb_to_oklch(a_srgb), B = srgb_to_oklch(b_srgb);
-			// L,C interpolate linearly; H uses shortest arc
+			
 			float dh = ImFmod(B.z - A.z + 1.5f, 1.f) - 0.5f;
 			ImVec4 LCH = ImVec4(lerp1(A.x,B.x,t), lerp1(A.y,B.y,t), A.z + dh * t, lerp1(A.w,B.w,t));
 			if (LCH.z < 0.f) LCH.z += 1.f; if (LCH.z > 1.f) LCH.z -= 1.f;
@@ -487,26 +487,26 @@ static ImVec4 lerp_color(ImVec4 a_srgb, ImVec4 b_srgb, float t, int space) {
 	}
 }
 
-} // namespace color
+} 
 
-// ----------------------------------------------------
-// Channel state (per key) and pools (ImPool)
-// ----------------------------------------------------
+
+
+
 
 static ImGuiID make_key(ImGuiID id, ImGuiID ch) {
 	struct { ImGuiID a, b; } k = { id, ch };
 	return ImHashData(&k, sizeof(k));
 }
 
-// Forward declare global time for channels to use
+
 static double g_global_time = 0.0;
 
-// Minimum duration to avoid division by zero
+
 static float const MIN_DURATION = 1e-6f;
 
-// ----------------------------------------------------
-// Channel interpolation traits - define how each type lerps
-// ----------------------------------------------------
+
+
+
 template<typename T> struct chan_traits;
 
 template<> struct chan_traits<float> {
@@ -537,13 +537,13 @@ template<> struct chan_traits<int> {
 	}
 };
 
-// ----------------------------------------------------
-// Base channel template - shared logic for all channel types
-// ----------------------------------------------------
+
+
+
 template<typename T>
 struct base_chan {
 	T		current, start, target;
-	float	dur, t;  // t is cached progress for backward compatibility
+	float	dur, t;  
 	double	start_time;
 	iam_ease_desc ez;
 	int		policy;
@@ -598,13 +598,13 @@ struct base_chan {
 	void tick(float) { evaluate(); }
 };
 
-// Concrete channel types using the base template
+
 using float_chan = base_chan<float>;
 using vec2_chan = base_chan<ImVec2>;
 using vec4_chan = base_chan<ImVec4>;
 using int_chan = base_chan<int>;
 
-// Color channel needs special handling for color space blending
+
 struct color_chan {
 	ImVec4	current, start, target;
 	float	dur, t;
@@ -661,14 +661,14 @@ struct color_chan {
 	void tick(float) { evaluate(); }
 };
 
-// Per-type pools
+
 template<typename T>
 struct pool_t {
 	ImPool<T> pool;
 	unsigned frame = 0;
 	void begin() { ++frame; }
 	T* get(ImGuiID key) { T* c = pool.GetOrAddByKey(key); c->last_seen_frame = frame; return c; }
-	T* try_get(ImGuiID key) { return pool.GetByKey(key); }  // Returns nullptr if not found
+	T* try_get(ImGuiID key) { return pool.GetByKey(key); }  
 	bool exists(ImGuiID key) { return pool.GetByKey(key) != nullptr; }
 	void gc(unsigned max_age) {
 		for (int i = 0; i < pool.GetMapSize(); ++i) {
@@ -688,30 +688,30 @@ static pool_t<vec4_chan>  g_vec4;
 static pool_t<int_chan>   g_int;
 static pool_t<color_chan> g_color;
 
-// Global time scale for slow-motion / fast-forward
+
 static float g_time_scale = 1.0f;
 
-// Global frame counter for oscillators and procedural animations
+
 static unsigned g_frame = 0;
 
-// Lazy initialization - defer channel creation until animation is needed
+
 static bool g_lazy_init_enabled = true;
 
-// Note: g_custom_ease is forward-declared earlier and initialized to nullptr here
 
-// ----------------------------------------------------
-// Profiler data structures
-// ----------------------------------------------------
+
+
+
+
 static int const PROFILER_MAX_SECTIONS = 64;
 static int const PROFILER_MAX_STACK = 16;
-static int const PROFILER_HISTORY_SIZE = 120; // 2 seconds at 60fps
+static int const PROFILER_HISTORY_SIZE = 120; 
 
 struct profiler_section {
 	char name[64];
 	double start_time;
-	double accumulated_time;  // Total time this frame
-	int call_count;           // Number of calls this frame
-	float history[PROFILER_HISTORY_SIZE];  // History for graph
+	double accumulated_time;  
+	int call_count;           
+	float history[PROFILER_HISTORY_SIZE];  
 	int history_idx;
 	bool active;
 
@@ -729,7 +729,7 @@ struct profiler_state {
 	int frame_history_idx;
 	profiler_section sections[PROFILER_MAX_SECTIONS];
 	int section_count;
-	int stack[PROFILER_MAX_STACK];  // Stack of section indices
+	int stack[PROFILER_MAX_STACK];  
 	int stack_depth;
 
 	profiler_state() : enabled(false), frame_start_time(0), frame_total_time(0),
@@ -738,11 +738,11 @@ struct profiler_state {
 	}
 
 	int find_or_create_section(char const* name) {
-		// Find existing section
+		
 		for (int i = 0; i < section_count; i++) {
 			if (strcmp(sections[i].name, name) == 0) return i;
 		}
-		// Create new section
+		
 		if (section_count >= PROFILER_MAX_SECTIONS) return -1;
 		int idx = section_count++;
 		strncpy(sections[idx].name, name, 63);
@@ -772,14 +772,14 @@ static double get_time_ms() {
 #endif
 }
 
-} // namespace iam_detail
+} 
 
-// Forward declaration for scroll update
+
 static void iam_scroll_update_internal(float dt);
 
-// ----------------------------------------------------
-// Public API implementations
-// ----------------------------------------------------
+
+
+
 
 void iam_update_begin_frame() {
 	iam_detail::g_float.begin();
@@ -788,7 +788,7 @@ void iam_update_begin_frame() {
 	iam_detail::g_int.begin();
 	iam_detail::g_color.begin();
 	iam_detail::g_frame++;
-	// Accumulate global time (scaled)
+	
 	iam_detail::g_global_time += ImGui::GetIO().DeltaTime * iam_detail::g_time_scale;
 	iam_scroll_update_internal(ImGui::GetIO().DeltaTime);
 }
@@ -822,9 +822,9 @@ float iam_get_global_time_scale() {
 	return iam_detail::g_time_scale;
 }
 
-// ----------------------------------------------------
-// Lazy Initialization API implementations
-// ----------------------------------------------------
+
+
+
 
 void iam_set_lazy_init(bool enable) {
 	iam_detail::g_lazy_init_enabled = enable;
@@ -834,14 +834,14 @@ bool iam_is_lazy_init_enabled() {
 	return iam_detail::g_lazy_init_enabled;
 }
 
-// ----------------------------------------------------
-// Profiler API implementations
-// ----------------------------------------------------
+
+
+
 
 void iam_profiler_enable(bool enable) {
 	iam_detail::g_profiler.enabled = enable;
 	if (enable) {
-		// Reset all sections when enabling
+		
 		for (int i = 0; i < iam_detail::g_profiler.section_count; i++) {
 			iam_detail::g_profiler.sections[i].accumulated_time = 0;
 			iam_detail::g_profiler.sections[i].call_count = 0;
@@ -857,7 +857,7 @@ void iam_profiler_begin_frame() {
 	if (!iam_detail::g_profiler.enabled) return;
 	iam_detail::g_profiler.frame_start_time = iam_detail::get_time_ms();
 	iam_detail::g_profiler.stack_depth = 0;
-	// Reset per-frame accumulators
+	
 	for (int i = 0; i < iam_detail::g_profiler.section_count; i++) {
 		iam_detail::g_profiler.sections[i].accumulated_time = 0;
 		iam_detail::g_profiler.sections[i].call_count = 0;
@@ -869,12 +869,12 @@ void iam_profiler_end_frame() {
 	double end_time = iam_detail::get_time_ms();
 	iam_detail::g_profiler.frame_total_time = end_time - iam_detail::g_profiler.frame_start_time;
 
-	// Store frame time in history
+	
 	int& idx = iam_detail::g_profiler.frame_history_idx;
 	iam_detail::g_profiler.frame_history[idx] = (float)iam_detail::g_profiler.frame_total_time;
 	idx = (idx + 1) % iam_detail::PROFILER_HISTORY_SIZE;
 
-	// Store section times in history
+	
 	for (int i = 0; i < iam_detail::g_profiler.section_count; i++) {
 		auto& sec = iam_detail::g_profiler.sections[i];
 		sec.history[sec.history_idx] = (float)sec.accumulated_time;
@@ -891,7 +891,7 @@ void iam_profiler_begin(char const* name) {
 	sec.start_time = iam_detail::get_time_ms();
 	sec.call_count++;
 
-	// Push to stack
+	
 	if (iam_detail::g_profiler.stack_depth < iam_detail::PROFILER_MAX_STACK) {
 		iam_detail::g_profiler.stack[iam_detail::g_profiler.stack_depth++] = idx;
 	}
@@ -924,11 +924,11 @@ float iam_eval_preset(int type, float t) {
 	return iam_detail::eval_preset_internal(type, t);
 }
 
-float iam_tween_float(ImGuiID id, ImGuiID channel_id, float target, float dur, iam_ease_desc const& ez, int policy, float /*dt*/) {
+float iam_tween_float(ImGuiID id, ImGuiID channel_id, float target, float dur, iam_ease_desc const& ez, int policy, float ) {
 	using namespace iam_detail;
 	ImGuiID key = make_key(id, channel_id);
 
-	// Lazy init: if channel doesn't exist and target is default (0), skip channel creation
+	
 	if (g_lazy_init_enabled) {
 		float_chan* existing = g_float.try_get(key);
 		if (!existing && fabsf(target) <= 1e-6f) {
@@ -938,12 +938,12 @@ float iam_tween_float(ImGuiID id, ImGuiID channel_id, float target, float dur, i
 
 	float_chan* c = g_float.get(key);
 
-	// Fast path: sleeping and target unchanged
+	
 	if (c->sleeping && fabsf(c->target - target) <= 1e-6f && !c->has_pending) {
 		return c->current;
 	}
 
-	// Compute current progress
+	
 	float t_now = c->sleeping ? 1.0f : (float)((g_global_time - c->start_time) / c->dur);
 	bool anim_complete = t_now >= 1.0f;
 
@@ -958,7 +958,7 @@ float iam_tween_float(ImGuiID id, ImGuiID channel_id, float target, float dur, i
 			c->current = c->start = c->target = target; c->dur = 1e-6f; c->ez = ez; c->policy = policy; c->sleeping = 1;
 		}
 		else {
-			c->evaluate();  // Update current before setting new target
+			c->evaluate();  
 			c->set(target, dur, ez, policy);
 		}
 	}
@@ -966,7 +966,7 @@ float iam_tween_float(ImGuiID id, ImGuiID channel_id, float target, float dur, i
 	return c->evaluate();
 }
 
-ImVec2 iam_tween_vec2(ImGuiID id, ImGuiID channel_id, ImVec2 target, float dur, iam_ease_desc const& ez, int policy, float /*dt*/) {
+ImVec2 iam_tween_vec2(ImGuiID id, ImGuiID channel_id, ImVec2 target, float dur, iam_ease_desc const& ez, int policy, float ) {
 	using namespace iam_detail;
 	ImGuiID key = make_key(id, channel_id);
 
@@ -998,7 +998,7 @@ ImVec2 iam_tween_vec2(ImGuiID id, ImGuiID channel_id, ImVec2 target, float dur, 
 	return c->evaluate();
 }
 
-ImVec4 iam_tween_vec4(ImGuiID id, ImGuiID channel_id, ImVec4 target, float dur, iam_ease_desc const& ez, int policy, float /*dt*/) {
+ImVec4 iam_tween_vec4(ImGuiID id, ImGuiID channel_id, ImVec4 target, float dur, iam_ease_desc const& ez, int policy, float ) {
 	using namespace iam_detail;
 	ImGuiID key = make_key(id, channel_id);
 
@@ -1030,7 +1030,7 @@ ImVec4 iam_tween_vec4(ImGuiID id, ImGuiID channel_id, ImVec4 target, float dur, 
 	return c->evaluate();
 }
 
-int iam_tween_int(ImGuiID id, ImGuiID channel_id, int target, float dur, iam_ease_desc const& ez, int policy, float /*dt*/) {
+int iam_tween_int(ImGuiID id, ImGuiID channel_id, int target, float dur, iam_ease_desc const& ez, int policy, float ) {
 	using namespace iam_detail;
 	ImGuiID key = make_key(id, channel_id);
 
@@ -1060,7 +1060,7 @@ int iam_tween_int(ImGuiID id, ImGuiID channel_id, int target, float dur, iam_eas
 	return c->evaluate();
 }
 
-ImVec4 iam_tween_color(ImGuiID id, ImGuiID channel_id, ImVec4 target_srgb, float dur, iam_ease_desc const& ez, int policy, int color_space, float /*dt*/) {
+ImVec4 iam_tween_color(ImGuiID id, ImGuiID channel_id, ImVec4 target_srgb, float dur, iam_ease_desc const& ez, int policy, int color_space, float ) {
 	using namespace iam_detail;
 	ImGuiID key = make_key(id, channel_id);
 
@@ -1088,12 +1088,12 @@ ImVec4 iam_tween_color(ImGuiID id, ImGuiID channel_id, ImVec4 target_srgb, float
 	return c->evaluate();
 }
 
-// ============================================================
-// PER-AXIS EASING - Different easing per component
-// ============================================================
+
+
+
 
 ImVec2 iam_tween_vec2_per_axis(ImGuiID id, ImGuiID channel_id, ImVec2 target, float dur, iam_ease_per_axis const& ez, int policy, float dt) {
-	// Use separate float tweens for each axis with their own easing
+	
 	ImGuiID ch_x = ImHashData(&channel_id, sizeof(channel_id), ImHashStr("_pa_x"));
 	ImGuiID ch_y = ImHashData(&channel_id, sizeof(channel_id), ImHashStr("_pa_y"));
 
@@ -1104,7 +1104,7 @@ ImVec2 iam_tween_vec2_per_axis(ImGuiID id, ImGuiID channel_id, ImVec2 target, fl
 }
 
 ImVec4 iam_tween_vec4_per_axis(ImGuiID id, ImGuiID channel_id, ImVec4 target, float dur, iam_ease_per_axis const& ez, int policy, float dt) {
-	// Use separate float tweens for each axis with their own easing
+	
 	ImGuiID ch_x = ImHashData(&channel_id, sizeof(channel_id), ImHashStr("_pa_x"));
 	ImGuiID ch_y = ImHashData(&channel_id, sizeof(channel_id), ImHashStr("_pa_y"));
 	ImGuiID ch_z = ImHashData(&channel_id, sizeof(channel_id), ImHashStr("_pa_z"));
@@ -1119,17 +1119,17 @@ ImVec4 iam_tween_vec4_per_axis(ImGuiID id, ImGuiID channel_id, ImVec4 target, fl
 }
 
 ImVec4 iam_tween_color_per_axis(ImGuiID id, ImGuiID channel_id, ImVec4 target_srgb, float dur, iam_ease_per_axis const& ez, int policy, int color_space, float dt) {
-	// For colors, we apply per-axis easing in the target color space
-	// Convert target to working space
+	
+	
 	ImVec4 target_work = iam_detail::color::to_space(target_srgb, color_space);
 
-	// Use separate float tweens for each channel with their own easing
+	
 	ImGuiID ch_r = ImHashData(&channel_id, sizeof(channel_id), ImHashStr("_pa_r"));
 	ImGuiID ch_g = ImHashData(&channel_id, sizeof(channel_id), ImHashStr("_pa_g"));
 	ImGuiID ch_b = ImHashData(&channel_id, sizeof(channel_id), ImHashStr("_pa_b"));
 	ImGuiID ch_a = ImHashData(&channel_id, sizeof(channel_id), ImHashStr("_pa_a"));
 
-	// Get current values in working space for interpolation
+	
 	dt *= iam_detail::g_time_scale;
 	ImGuiID key_r = iam_detail::make_key(id, ch_r);
 	ImGuiID key_g = iam_detail::make_key(id, ch_g);
@@ -1141,13 +1141,13 @@ ImVec4 iam_tween_color_per_axis(ImGuiID id, ImGuiID channel_id, ImVec4 target_sr
 	iam_detail::float_chan* cb = iam_detail::g_float.get(key_b);
 	iam_detail::float_chan* ca = iam_detail::g_float.get(key_a);
 
-	// Check if this is a new animation (target changed)
+	
 	bool change_r = fabsf(cr->target - target_work.x) > 1e-6f || cr->t >= 1.0f;
 	bool change_g = fabsf(cg->target - target_work.y) > 1e-6f || cg->t >= 1.0f;
 	bool change_b = fabsf(cb->target - target_work.z) > 1e-6f || cb->t >= 1.0f;
 	bool change_a = fabsf(ca->target - target_work.w) > 1e-6f || ca->t >= 1.0f;
 
-	// Update each channel
+	
 	auto update_chan = [&](iam_detail::float_chan* c, float target_val, iam_ease_desc const& e, bool changed) {
 		if (changed) {
 			if (policy == iam_policy_cut) {
@@ -1169,7 +1169,7 @@ ImVec4 iam_tween_color_per_axis(ImGuiID id, ImGuiID channel_id, ImVec4 target_sr
 	float b = update_chan(cb, target_work.z, ez.z, change_b);
 	float a = update_chan(ca, target_work.w, ez.w, change_a);
 
-	// Convert back to sRGB
+	
 	return iam_detail::color::from_space(ImVec4(r, g, b, a), color_space);
 }
 
@@ -1215,7 +1215,7 @@ void iam_rebase_vec2(ImGuiID id, ImGuiID channel_id, ImVec2 new_target, float dt
 	c->dur = (remain <= 1e-6f ? 1e-6f : remain);
 }
 
-// Additional resolved/rel/rebase functions for all types
+
 
 float iam_tween_float_rel(ImGuiID id, ImGuiID channel_id, float percent, float px_bias, float dur, iam_ease_desc const& ez, int policy, int anchor_space, int axis, float dt) {
 	ImVec2 base = iam_anchor_size(anchor_space);
@@ -1230,8 +1230,8 @@ ImVec4 iam_tween_vec4_rel(ImGuiID id, ImGuiID channel_id, ImVec4 percent, ImVec4
 }
 
 ImVec4 iam_tween_color_rel(ImGuiID id, ImGuiID channel_id, ImVec4 percent, ImVec4 px_bias, float dur, iam_ease_desc const& ez, int policy, int color_space, int anchor_space, float dt) {
-	// For color, percent/px_bias represent color component modifiers (not spatial anchors)
-	(void)anchor_space; // Color doesn't use spatial anchors
+	
+	(void)anchor_space; 
 	ImVec4 target = ImVec4(percent.x + px_bias.x, percent.y + px_bias.y, percent.z + px_bias.z, percent.w + px_bias.w);
 	return iam_tween_color(id, channel_id, target, dur, ez, policy, color_space, dt);
 }
@@ -1312,27 +1312,27 @@ ImVec4 iam_get_blended_color(ImVec4 a_srgb, ImVec4 b_srgb, float t, int color_sp
 	return iam_detail::color::lerp_color(a_srgb, b_srgb, t, color_space);
 }
 
-// ============================================================
-// CLIP-BASED ANIMATION SYSTEM IMPLEMENTATION
-// ============================================================
+
+
+
 
 namespace iam_clip_detail {
 
-// keyframe data - using plain floats to avoid union constructor issues
+
 struct keyframe {
 	ImGuiID		channel;
 	float		time;
-	int			type;		// iam_channel_type
-	int			ease_type;	// iam_ease_type
-	int			color_space;// iam_color_space (for iam_chan_color)
+	int			type;		
+	int			ease_type;	
+	int			color_space;
 	float		bezier[4];
 	bool		has_bezier;
 	bool		is_spring;
 	iam_spring_params spring;
-	float		value[4];	// f=value[0], v2=(value[0],value[1]), v4=(value[0..3]), i=*(int*)&value[0], color=(value[0..3])
-	float		value_ext[4];// Extended storage for relative types (px_bias for vec4_rel/color_rel)
+	float		value[4];	
+	float		value_ext[4];
 
-	// Variation data for repeat with variation feature
+	
 	bool				has_variation;
 	iam_variation_float	var_float;
 	iam_variation_int	var_int;
@@ -1363,17 +1363,17 @@ struct keyframe {
 	void set_color(ImVec4 c) { value[0] = c.x; value[1] = c.y; value[2] = c.z; value[3] = c.w; }
 	ImVec4 get_color() const { return ImVec4(value[0], value[1], value[2], value[3]); }
 
-	// Relative (anchor) value accessors: float uses value[0]=percent, value[1]=px_bias
+	
 	void set_float_rel(float percent, float px_bias) { value[0] = percent; value[1] = px_bias; }
 	float get_float_rel_percent() const { return value[0]; }
 	float get_float_rel_px_bias() const { return value[1]; }
 
-	// Relative vec2: value[0,1]=percent.xy, value[2,3]=px_bias.xy
+	
 	void set_vec2_rel(ImVec2 percent, ImVec2 px_bias) { value[0] = percent.x; value[1] = percent.y; value[2] = px_bias.x; value[3] = px_bias.y; }
 	ImVec2 get_vec2_rel_percent() const { return ImVec2(value[0], value[1]); }
 	ImVec2 get_vec2_rel_px_bias() const { return ImVec2(value[2], value[3]); }
 
-	// Relative vec4: value[0..3]=percent.xyzw, value_ext[0..3]=px_bias.xyzw
+	
 	void set_vec4_rel(ImVec4 percent, ImVec4 px_bias) {
 		value[0] = percent.x; value[1] = percent.y; value[2] = percent.z; value[3] = percent.w;
 		value_ext[0] = px_bias.x; value_ext[1] = px_bias.y; value_ext[2] = px_bias.z; value_ext[3] = px_bias.w;
@@ -1381,7 +1381,7 @@ struct keyframe {
 	ImVec4 get_vec4_rel_percent() const { return ImVec4(value[0], value[1], value[2], value[3]); }
 	ImVec4 get_vec4_rel_px_bias() const { return ImVec4(value_ext[0], value_ext[1], value_ext[2], value_ext[3]); }
 
-	// Relative color: value[0..3]=percent.rgba, value_ext[0..3]=px_bias.rgba
+	
 	void set_color_rel(ImVec4 percent, ImVec4 px_bias) {
 		value[0] = percent.x; value[1] = percent.y; value[2] = percent.z; value[3] = percent.w;
 		value_ext[0] = px_bias.x; value_ext[1] = px_bias.y; value_ext[2] = px_bias.z; value_ext[3] = px_bias.w;
@@ -1390,22 +1390,22 @@ struct keyframe {
 	ImVec4 get_color_rel_px_bias() const { return ImVec4(value_ext[0], value_ext[1], value_ext[2], value_ext[3]); }
 };
 
-// iam_track: sorted keyframes for a single channel
+
 struct iam_track {
 	ImGuiID				channel;
 	int					type;
-	int					color_space;  // For iam_chan_color tracks
+	int					color_space;  
 	ImVector<keyframe>	keys;
 
-	// Anchor-relative support (for key_float_rel, key_vec2_rel)
-	bool				is_relative;	// If true, values are percent+px_bias, resolved at get time
-	int					anchor_space;	// iam_anchor_space (window_content, window, viewport, etc.)
-	int					anchor_axis;	// For float: 0=x, 1=y (ignored for vec2/vec4)
+	
+	bool				is_relative;	
+	int					anchor_space;	
+	int					anchor_axis;	
 
 	iam_track() : channel(0), type(0), color_space(iam_col_oklab), is_relative(false), anchor_space(0), anchor_axis(0) {}
 };
 
-// Timeline marker
+
 struct iam_marker {
 	float					time;
 	ImGuiID					marker_id;
@@ -1414,21 +1414,21 @@ struct iam_marker {
 	iam_marker() : time(0), marker_id(0), callback(nullptr), user_data(nullptr) {}
 };
 
-} // namespace iam_clip_detail
+} 
 
-// iam_clip_data definition
+
 struct iam_clip_data {
 	ImGuiID					id;
 	float					delay;
 	float					duration;
-	int						loop_count;		// -1 = infinite, 0 = no loop, >0 = repeat count
-	int						direction;		// iam_direction
+	int						loop_count;		
+	int						direction;		
 	ImVector<iam_clip_detail::iam_track>	iam_tracks;
 
-	// Timeline markers
+	
 	ImVector<iam_clip_detail::iam_marker>	markers;
 
-	// Callbacks
+	
 	iam_clip_callback		cb_begin;
 	iam_clip_callback		cb_update;
 	iam_clip_callback		cb_complete;
@@ -1436,24 +1436,24 @@ struct iam_clip_data {
 	void*					cb_update_user;
 	void*					cb_complete_user;
 
-	// Build-time state
+	
 	ImVector<iam_clip_detail::keyframe>	build_keys;
 
-	// Seq/par grouping state (build-time)
+	
 	struct group_state {
-		float	base_time;		// base time offset for this group
-		float	max_time;		// max time seen in this group (for seq_end)
-		bool	is_seq;			// true = sequential, false = parallel
+		float	base_time;		
+		float	max_time;		
+		bool	is_seq;			
 	};
 	ImVector<group_state>	group_stack;
-	float					build_time_offset;	// current time offset for keyframes
+	float					build_time_offset;	
 
-	// Stagger state
+	
 	int						stagger_count;
 	float					stagger_delay;
 	float					stagger_center_bias;
 
-	// Timing variation per loop iteration
+	
 	bool					has_duration_var;
 	bool					has_delay_var;
 	bool					has_timescale_var;
@@ -1472,29 +1472,29 @@ struct iam_clip_data {
 	}
 };
 
-// iam_instance_data definition
+
 struct iam_instance_data {
 	ImGuiID		inst_id;
-	ImGuiID		clip_id;		// Store clip ID instead of pointer to avoid invalidation
+	ImGuiID		clip_id;		
 	float		time;
 	float		time_scale;
 	float		weight;
 	float		delay_left;
 	bool		playing;
 	bool		paused;
-	bool		begin_called;	// iam_track whether on_begin has been called
+	bool		begin_called;	
 	int			dir_sign;
 	int			loops_left;
 	unsigned	last_seen_frame;
 
-	// Per-channel current values (cached after evaluation)
+	
 	ImGuiStorage	values_float;
 	ImGuiStorage	values_int;
-	// vec2/vec4/color stored as float pairs/quads in separate arrays
+	
 	struct vec2_entry { ImGuiID ch; ImVec2 v; };
 	struct vec4_entry { ImGuiID ch; ImVec4 v; };
 	struct color_entry { ImGuiID ch; ImVec4 v; int color_space; };
-	// Relative types need 8 floats: percent(4) + px_bias(4)
+	
 	struct vec4_rel_entry { ImGuiID ch; ImVec4 percent; ImVec4 px_bias; };
 	struct color_rel_entry { ImGuiID ch; ImVec4 percent; ImVec4 px_bias; int color_space; };
 	ImVector<vec2_entry> values_vec2;
@@ -1503,26 +1503,26 @@ struct iam_instance_data {
 	ImVector<vec4_rel_entry> values_vec4_rel;
 	ImVector<color_rel_entry> values_color_rel;
 
-	// Layered blending output (written by iam_layer_end)
+	
 	ImGuiStorage	blended_float;
 	ImGuiStorage	blended_int;
 	ImVector<vec2_entry> blended_vec2;
 	ImVector<vec4_entry> blended_vec4;
 	ImVector<color_entry> blended_color;
-	bool			has_blended;	// true if blended values are valid
+	bool			has_blended;	
 
-	// Marker tracking - bitset for triggered markers (reset on loop)
+	
 	ImVector<bool>	markers_triggered;
-	float			prev_time;		// Previous time for marker crossing detection
+	float			prev_time;		
 
-	// Animation chaining - next clip to play when this one completes
-	ImGuiID		chain_next_clip_id;		// Clip to play next (0 = none)
-	ImGuiID		chain_next_inst_id;		// Instance ID for next clip (0 = auto-generate)
-	float		chain_delay;			// Delay before starting chained clip
+	
+	ImGuiID		chain_next_clip_id;		
+	ImGuiID		chain_next_inst_id;		
+	float		chain_delay;			
 
-	// Loop variation tracking
-	int			current_loop;			// Current loop iteration (0-based), used for variation calculations
-	unsigned int var_rng_state;			// RNG state for deterministic variation random
+	
+	int			current_loop;			
+	unsigned int var_rng_state;			
 
 	iam_instance_data() : inst_id(0), clip_id(0), time(0), time_scale(1.0f), weight(1.0f),
 		delay_left(0), playing(false), paused(false), begin_called(false), dir_sign(1), loops_left(0), last_seen_frame(0),
@@ -1532,12 +1532,12 @@ struct iam_instance_data {
 
 namespace iam_clip_detail {
 
-// Global clip system state
+
 static struct iam_clip_system {
 	ImVector<iam_clip_data>		clips;
 	ImVector<iam_instance_data>	instances;
-	ImGuiStorage				clip_map;		// clip_id -> index+1
-	ImGuiStorage				inst_map;		// inst_id -> index+1
+	ImGuiStorage				clip_map;		
+	ImGuiStorage				inst_map;		
 	unsigned					frame_counter;
 	bool						initialized;
 
@@ -1556,7 +1556,7 @@ static iam_instance_data* find_instance(ImGuiID inst_id) {
 	return &g_clip_sys.instances[idx - 1];
 }
 
-// Evaluate easing for clip keyframes
+
 static float eval_clip_ease(int ease_type, float t, float const* bezier, bool has_bezier) {
 	if (has_bezier && ease_type == iam_ease_cubic_bezier) {
 		iam_ease_desc d = { ease_type, bezier[0], bezier[1], bezier[2], bezier[3] };
@@ -1565,16 +1565,16 @@ static float eval_clip_ease(int ease_type, float t, float const* bezier, bool ha
 	return iam_detail::eval_preset_internal(ease_type, t);
 }
 
-// Evaluate spring
+
 static float eval_clip_spring(float u, iam_spring_params const& sp) {
 	return iam_detail::ease_lut_pool_singleton().spring_unit(u, sp.mass, sp.stiffness, sp.damping, sp.initial_velocity);
 }
 
-// ----------------------------------------------------
-// Variation evaluation helpers
-// ----------------------------------------------------
 
-// Simple xorshift random for deterministic variation
+
+
+
+
 static unsigned int var_xorshift(unsigned int* state) {
 	unsigned int x = *state;
 	x ^= x << 13;
@@ -1584,17 +1584,17 @@ static unsigned int var_xorshift(unsigned int* state) {
 	return x;
 }
 
-// Get random float in [0, 1]
+
 static float var_rand_unit(unsigned int* state) {
 	return (float)(var_xorshift(state) & 0x7FFFFFFF) / (float)0x7FFFFFFF;
 }
 
-// Get random float in [-1, 1]
+
 static float var_rand_signed(unsigned int* state) {
 	return var_rand_unit(state) * 2.0f - 1.0f;
 }
 
-// Clamp helper
+
 static float var_clampf(float v, float mn, float mx) {
 	return v < mn ? mn : (v > mx ? mx : v);
 }
@@ -1602,11 +1602,11 @@ static int var_clampi(int v, int mn, int mx) {
 	return v < mn ? mn : (v > mx ? mx : v);
 }
 
-// Compute float variation delta for given loop index
+
 static float compute_var_float(iam_variation_float const& var, int loop_index, unsigned int* rng_state) {
 	if (var.mode == iam_var_none) return 0.0f;
 
-	// Use seed for deterministic random if provided
+	
 	unsigned int rng = var.seed != 0 ? (var.seed + (unsigned int)loop_index * 1664525u) : *rng_state;
 
 	float delta = 0.0f;
@@ -1621,7 +1621,7 @@ static float compute_var_float(iam_variation_float const& var, int loop_index, u
 			delta = -var.amount * (float)loop_index;
 			break;
 		case iam_var_multiply:
-			// For multiply, return the multiplier (to be applied differently)
+			
 			return ImPow(var.amount, (float)loop_index);
 		case iam_var_random:
 			delta = var_rand_signed(&rng) * var.amount;
@@ -1641,7 +1641,7 @@ static float compute_var_float(iam_variation_float const& var, int loop_index, u
 	return delta;
 }
 
-// Apply float variation to a base value
+
 static float apply_var_float(float base, iam_variation_float const& var, int loop_index, unsigned int* rng_state) {
 	if (var.mode == iam_var_none) return base;
 	if (var.mode == iam_var_callback && var.callback) {
@@ -1655,7 +1655,7 @@ static float apply_var_float(float base, iam_variation_float const& var, int loo
 	return var_clampf(base + delta, var.min_clamp, var.max_clamp);
 }
 
-// Apply int variation to a base value
+
 static int apply_var_int(int base, iam_variation_int const& var, int loop_index, unsigned int* rng_state) {
 	if (var.mode == iam_var_none) return base;
 	if (var.mode == iam_var_callback && var.callback) {
@@ -1691,9 +1691,9 @@ static int apply_var_int(int base, iam_variation_int const& var, int loop_index,
 	return var_clampi(base + delta, var.min_clamp, var.max_clamp);
 }
 
-// Apply vec2 variation (global or per-axis)
+
 static ImVec2 apply_var_vec2(ImVec2 base, iam_variation_vec2 const& var, int loop_index, unsigned int* rng_state) {
-	// Per-axis variation (when global mode is none but per-axis has modes)
+	
 	if (var.mode == iam_var_none) {
 		if (var.x.mode != iam_var_none || var.y.mode != iam_var_none) {
 			return ImVec2(
@@ -1704,7 +1704,7 @@ static ImVec2 apply_var_vec2(ImVec2 base, iam_variation_vec2 const& var, int loo
 		return base;
 	}
 
-	// Callback
+	
 	if (var.mode == iam_var_callback && var.callback) {
 		ImVec2 result = var.callback(loop_index, var.user);
 		return ImVec2(
@@ -1713,7 +1713,7 @@ static ImVec2 apply_var_vec2(ImVec2 base, iam_variation_vec2 const& var, int loo
 		);
 	}
 
-	// Global variation
+	
 	unsigned int rng = var.seed != 0 ? (var.seed + (unsigned int)loop_index * 1664525u) : *rng_state;
 	ImVec2 result = base;
 
@@ -1757,9 +1757,9 @@ static ImVec2 apply_var_vec2(ImVec2 base, iam_variation_vec2 const& var, int loo
 	);
 }
 
-// Apply vec4 variation (global or per-axis)
+
 static ImVec4 apply_var_vec4(ImVec4 base, iam_variation_vec4 const& var, int loop_index, unsigned int* rng_state) {
-	// Per-axis variation
+	
 	if (var.mode == iam_var_none) {
 		if (var.x.mode != iam_var_none || var.y.mode != iam_var_none ||
 		    var.z.mode != iam_var_none || var.w.mode != iam_var_none) {
@@ -1773,7 +1773,7 @@ static ImVec4 apply_var_vec4(ImVec4 base, iam_variation_vec4 const& var, int loo
 		return base;
 	}
 
-	// Callback
+	
 	if (var.mode == iam_var_callback && var.callback) {
 		ImVec4 result = var.callback(loop_index, var.user);
 		return ImVec4(
@@ -1784,7 +1784,7 @@ static ImVec4 apply_var_vec4(ImVec4 base, iam_variation_vec4 const& var, int loo
 		);
 	}
 
-	// Global variation
+	
 	unsigned int rng = var.seed != 0 ? (var.seed + (unsigned int)loop_index * 1664525u) : *rng_state;
 	ImVec4 result = base;
 
@@ -1840,15 +1840,15 @@ static ImVec4 apply_var_vec4(ImVec4 base, iam_variation_vec4 const& var, int loo
 	);
 }
 
-// Apply color variation (global or per-channel) in the specified color space
-// Input and output are in sRGB, variation is applied in the target color space
+
+
 static ImVec4 apply_var_color(ImVec4 base_srgb, iam_variation_color const& var, int loop_index, unsigned int* rng_state) {
 	int color_space = var.color_space;
 
-	// Convert sRGB to working color space
+	
 	ImVec4 base = iam_detail::color::to_space(base_srgb, color_space);
 
-	// Per-channel variation (in working color space)
+	
 	if (var.mode == iam_var_none) {
 		if (var.r.mode != iam_var_none || var.g.mode != iam_var_none ||
 		    var.b.mode != iam_var_none || var.a.mode != iam_var_none) {
@@ -1858,13 +1858,13 @@ static ImVec4 apply_var_color(ImVec4 base_srgb, iam_variation_color const& var, 
 				apply_var_float(base.z, var.b, loop_index, rng_state),
 				apply_var_float(base.w, var.a, loop_index, rng_state)
 			);
-			// Convert back to sRGB
+			
 			return iam_detail::color::from_space(result, color_space);
 		}
 		return base_srgb;
 	}
 
-	// Callback (assumed to return sRGB directly)
+	
 	if (var.mode == iam_var_callback && var.callback) {
 		ImVec4 result = var.callback(loop_index, var.user);
 		return ImVec4(
@@ -1875,7 +1875,7 @@ static ImVec4 apply_var_color(ImVec4 base_srgb, iam_variation_color const& var, 
 		);
 	}
 
-	// Global variation in working color space
+	
 	unsigned int rng = var.seed != 0 ? (var.seed + (unsigned int)loop_index * 1664525u) : *rng_state;
 	ImVec4 result = base;
 
@@ -1923,7 +1923,7 @@ static ImVec4 apply_var_color(ImVec4 base_srgb, iam_variation_color const& var, 
 		}
 	}
 
-	// Clamp in working space
+	
 	result = ImVec4(
 		var_clampf(result.x, var.min_clamp.x, var.max_clamp.x),
 		var_clampf(result.y, var.min_clamp.y, var.max_clamp.y),
@@ -1931,33 +1931,33 @@ static ImVec4 apply_var_color(ImVec4 base_srgb, iam_variation_color const& var, 
 		var_clampf(result.w, var.min_clamp.w, var.max_clamp.w)
 	);
 
-	// Convert back to sRGB
+	
 	return iam_detail::color::from_space(result, color_space);
 }
 
-// Find keyframes bracketing time t for a iam_track
+
 static bool find_keys(iam_track const& trk, float t, keyframe const** k0, keyframe const** k1) {
 	if (trk.keys.Size == 0) return false;
 
-	// Single keyframe case
+	
 	if (trk.keys.Size == 1) {
 		*k0 = *k1 = &trk.keys[0];
 		return true;
 	}
 
-	// Before first keyframe
+	
 	if (t <= trk.keys[0].time) {
 		*k0 = *k1 = &trk.keys[0];
 		return true;
 	}
 
-	// After last keyframe
+	
 	if (t >= trk.keys[trk.keys.Size - 1].time) {
 		*k0 = *k1 = &trk.keys[trk.keys.Size - 1];
 		return true;
 	}
 
-	// Find bracketing keyframes
+	
 	for (int i = 0; i < trk.keys.Size - 1; ++i) {
 		if (t >= trk.keys[i].time && t <= trk.keys[i + 1].time) {
 			*k0 = &trk.keys[i];
@@ -1966,17 +1966,17 @@ static bool find_keys(iam_track const& trk, float t, keyframe const** k0, keyfra
 		}
 	}
 
-	// Fallback (shouldn't reach here)
+	
 	*k0 = *k1 = &trk.keys[trk.keys.Size - 1];
 	return true;
 }
 
-// Evaluate a iam_track at time t
+
 static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* inst) {
 	if (!inst || trk.keys.Size == 0) return;
 	keyframe const* k0; keyframe const* k1;
 	if (!find_keys(trk, t, &k0, &k1)) return;
-	if (!k0 || !k1) return;  // Safety check
+	if (!k0 || !k1) return;  
 
 	float u = (k1->time == k0->time) ? 1.0f : (t - k0->time) / (k1->time - k0->time);
 	float w;
@@ -1986,13 +1986,13 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 		w = eval_clip_ease(k0->ease_type, u, k0->bezier, k0->has_bezier);
 	}
 
-	// Get current loop index for variation
+	
 	int loop_index = inst->current_loop;
 
 	switch (trk.type) {
 		case iam_chan_float: {
 			float a = k0->get_float(), b = k1->get_float();
-			// Apply variation if present
+			
 			if (k0->has_variation) {
 				a = apply_var_float(a, k0->var_float, loop_index, &inst->var_rng_state);
 			}
@@ -2005,7 +2005,7 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 		}
 		case iam_chan_vec2: {
 			ImVec2 a = k0->get_vec2(), b = k1->get_vec2();
-			// Apply variation if present
+			
 			if (k0->has_variation) {
 				a = apply_var_vec2(a, k0->var_vec2, loop_index, &inst->var_rng_state);
 			}
@@ -2013,7 +2013,7 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 				b = apply_var_vec2(b, k1->var_vec2, loop_index, &inst->var_rng_state);
 			}
 			ImVec2 v(a.x + (b.x - a.x) * w, a.y + (b.y - a.y) * w);
-			// Store in vec2 array
+			
 			bool found = false;
 			for (int i = 0; i < inst->values_vec2.Size; ++i) {
 				if (inst->values_vec2[i].ch == trk.channel) {
@@ -2030,7 +2030,7 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 		}
 		case iam_chan_vec4: {
 			ImVec4 a = k0->get_vec4(), b = k1->get_vec4();
-			// Apply variation if present
+			
 			if (k0->has_variation) {
 				a = apply_var_vec4(a, k0->var_vec4, loop_index, &inst->var_rng_state);
 			}
@@ -2054,7 +2054,7 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 		}
 		case iam_chan_int: {
 			int a = k0->get_int(), b = k1->get_int();
-			// Apply variation if present
+			
 			if (k0->has_variation) {
 				a = apply_var_int(a, k0->var_int, loop_index, &inst->var_rng_state);
 			}
@@ -2067,14 +2067,14 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 		}
 		case iam_chan_color: {
 			ImVec4 a = k0->get_color(), b = k1->get_color();
-			// Apply variation if present
+			
 			if (k0->has_variation) {
 				a = apply_var_color(a, k0->var_color, loop_index, &inst->var_rng_state);
 			}
 			if (k1->has_variation) {
 				b = apply_var_color(b, k1->var_color, loop_index, &inst->var_rng_state);
 			}
-			// Blend in the specified color space
+			
 			ImVec4 v = iam_detail::color::lerp_color(a, b, w, trk.color_space);
 			bool found = false;
 			for (int i = 0; i < inst->values_color.Size; ++i) {
@@ -2092,12 +2092,12 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 			break;
 		}
 		case iam_chan_float_rel: {
-			// Interpolate percent and px_bias separately, store as vec2 (percent, px_bias)
+			
 			float percent_a = k0->get_float_rel_percent(), percent_b = k1->get_float_rel_percent();
 			float px_bias_a = k0->get_float_rel_px_bias(), px_bias_b = k1->get_float_rel_px_bias();
 			float percent = percent_a + (percent_b - percent_a) * w;
 			float px_bias = px_bias_a + (px_bias_b - px_bias_a) * w;
-			// Store as vec2 for later resolution (percent in x, px_bias in y)
+			
 			ImVec2 v(percent, px_bias);
 			bool found = false;
 			for (int i = 0; i < inst->values_vec2.Size; ++i) {
@@ -2114,12 +2114,12 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 			break;
 		}
 		case iam_chan_vec2_rel: {
-			// Interpolate percent and px_bias separately, store as vec4 (percent.xy, px_bias.xy)
+			
 			ImVec2 percent_a = k0->get_vec2_rel_percent(), percent_b = k1->get_vec2_rel_percent();
 			ImVec2 px_bias_a = k0->get_vec2_rel_px_bias(), px_bias_b = k1->get_vec2_rel_px_bias();
 			ImVec2 percent(percent_a.x + (percent_b.x - percent_a.x) * w, percent_a.y + (percent_b.y - percent_a.y) * w);
 			ImVec2 px_bias(px_bias_a.x + (px_bias_b.x - px_bias_a.x) * w, px_bias_a.y + (px_bias_b.y - px_bias_a.y) * w);
-			// Store as vec4 (percent.x, percent.y, px_bias.x, px_bias.y)
+			
 			ImVec4 v(percent.x, percent.y, px_bias.x, px_bias.y);
 			bool found = false;
 			for (int i = 0; i < inst->values_vec4.Size; ++i) {
@@ -2136,7 +2136,7 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 			break;
 		}
 		case iam_chan_vec4_rel: {
-			// Interpolate percent and px_bias separately
+			
 			ImVec4 percent_a = k0->get_vec4_rel_percent(), percent_b = k1->get_vec4_rel_percent();
 			ImVec4 px_bias_a = k0->get_vec4_rel_px_bias(), px_bias_b = k1->get_vec4_rel_px_bias();
 			ImVec4 percent(
@@ -2170,7 +2170,7 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 			break;
 		}
 		case iam_chan_color_rel: {
-			// Interpolate percent and px_bias separately (color blending not applied to percent/bias)
+			
 			ImVec4 percent_a = k0->get_color_rel_percent(), percent_b = k1->get_color_rel_percent();
 			ImVec4 px_bias_a = k0->get_color_rel_px_bias(), px_bias_b = k1->get_color_rel_px_bias();
 			ImVec4 percent(
@@ -2208,7 +2208,7 @@ static void eval_iam_track(iam_track const& trk, float t, iam_instance_data* ins
 	}
 }
 
-// Sort keyframes by time
+
 static int cmp_keyframe(void const* a, void const* b) {
 	keyframe const* A = (keyframe const*)a;
 	keyframe const* B = (keyframe const*)b;
@@ -2217,13 +2217,13 @@ static int cmp_keyframe(void const* a, void const* b) {
 	return 0;
 }
 
-} // namespace iam_clip_detail
+} 
 
-// ----------------------------------------------------
-// iam_clip class implementation
-// ----------------------------------------------------
 
-// Helper to get clip data by ID (safe lookup)
+
+
+
+
 static iam_clip_data* get_clip_data(ImGuiID clip_id) {
 	using namespace iam_clip_detail;
 	return find_clip(clip_id);
@@ -2235,7 +2235,7 @@ iam_clip iam_clip::begin(ImGuiID clip_id) {
 		iam_clip_init();
 	}
 
-	// Find or create clip
+	
 	int idx = g_clip_sys.clip_map.GetInt(clip_id, 0);
 	iam_clip_data* clip;
 	if (idx == 0) {
@@ -2247,7 +2247,7 @@ iam_clip iam_clip::begin(ImGuiID clip_id) {
 		clip = &g_clip_sys.clips[idx - 1];
 	}
 
-	// Reset for building
+	
 	clip->build_keys.clear();
 	clip->iam_tracks.clear();
 	clip->group_stack.clear();
@@ -2260,7 +2260,7 @@ iam_clip iam_clip::begin(ImGuiID clip_id) {
 	clip->stagger_delay = 0;
 	clip->stagger_center_bias = 0;
 
-	// Reset timing variation
+	
 	clip->has_duration_var = false;
 	clip->has_delay_var = false;
 	clip->has_timescale_var = false;
@@ -2271,10 +2271,10 @@ iam_clip iam_clip::begin(ImGuiID clip_id) {
 	return iam_clip(clip_id);
 }
 
-// Helper to compute actual keyframe time and update group state
+
 static float compute_key_time(iam_clip_data* clip, float time) {
 	float actual_time = time + clip->build_time_offset;
-	// Update max_time in current group if any
+	
 	if (clip->group_stack.Size > 0) {
 		iam_clip_data::group_state& gs = clip->group_stack.back();
 		if (actual_time > gs.max_time) gs.max_time = actual_time;
@@ -2395,7 +2395,7 @@ iam_clip& iam_clip::key_float_spring(ImGuiID channel, float time, float target, 
 	return *this;
 }
 
-// Anchor-relative keyframes
+
 iam_clip& iam_clip::key_float_rel(ImGuiID channel, float time, float percent, float px_bias, int anchor_space, int axis, int ease_type, float const* bezier4) {
 	iam_clip_data* clip = get_clip_data(m_clip_id);
 	if (!clip) return *this;
@@ -2411,8 +2411,8 @@ iam_clip& iam_clip::key_float_rel(ImGuiID channel, float time, float percent, fl
 		k.bezier[0] = bezier4[0]; k.bezier[1] = bezier4[1];
 		k.bezier[2] = bezier4[2]; k.bezier[3] = bezier4[3];
 	}
-	// Store anchor info in the keyframe for track setup during end()
-	// We abuse color_space field temporarily to store anchor_space | (axis << 8)
+	
+	
 	k.color_space = anchor_space | (axis << 8);
 	clip->build_keys.push_back(k);
 	if (actual_time > clip->duration) clip->duration = actual_time;
@@ -2434,7 +2434,7 @@ iam_clip& iam_clip::key_vec2_rel(ImGuiID channel, float time, ImVec2 percent, Im
 		k.bezier[0] = bezier4[0]; k.bezier[1] = bezier4[1];
 		k.bezier[2] = bezier4[2]; k.bezier[3] = bezier4[3];
 	}
-	// Store anchor info
+	
 	k.color_space = anchor_space;
 	clip->build_keys.push_back(k);
 	if (actual_time > clip->duration) clip->duration = actual_time;
@@ -2456,7 +2456,7 @@ iam_clip& iam_clip::key_vec4_rel(ImGuiID channel, float time, ImVec4 percent, Im
 		k.bezier[0] = bezier4[0]; k.bezier[1] = bezier4[1];
 		k.bezier[2] = bezier4[2]; k.bezier[3] = bezier4[3];
 	}
-	// Store anchor info
+	
 	k.color_space = anchor_space;
 	clip->build_keys.push_back(k);
 	if (actual_time > clip->duration) clip->duration = actual_time;
@@ -2479,15 +2479,15 @@ iam_clip& iam_clip::key_color_rel(ImGuiID channel, float time, ImVec4 percent, I
 		k.bezier[0] = bezier4[0]; k.bezier[1] = bezier4[1];
 		k.bezier[2] = bezier4[2]; k.bezier[3] = bezier4[3];
 	}
-	// Store anchor_space in a different way - use high bits of color_space
-	// color_space uses low 8 bits, anchor_space in bits 8-15
+	
+	
 	k.color_space = (color_space & 0xFF) | ((anchor_space & 0xFF) << 8);
 	clip->build_keys.push_back(k);
 	if (actual_time > clip->duration) clip->duration = actual_time;
 	return *this;
 }
 
-// Keyframes with repeat variation
+
 iam_clip& iam_clip::key_float_var(ImGuiID channel, float time, float value, iam_variation_float const& var, int ease_type, float const* bezier4) {
 	iam_clip_data* clip = get_clip_data(m_clip_id);
 	if (!clip) return *this;
@@ -2610,7 +2610,7 @@ iam_clip& iam_clip::seq_end() {
 	if (!clip || clip->group_stack.Size == 0) return *this;
 	iam_clip_data::group_state gs = clip->group_stack.back();
 	clip->group_stack.pop_back();
-	// After seq_end, the time offset advances to max_time seen in the group
+	
 	if (gs.is_seq) {
 		clip->build_time_offset = gs.max_time;
 	}
@@ -2633,7 +2633,7 @@ iam_clip& iam_clip::par_end() {
 	if (!clip || clip->group_stack.Size == 0) return *this;
 	iam_clip_data::group_state gs = clip->group_stack.back();
 	clip->group_stack.pop_back();
-	// After par_end, time offset advances to max_time (all parallel tracks complete)
+	
 	clip->build_time_offset = gs.max_time;
 	return *this;
 }
@@ -2710,7 +2710,7 @@ iam_clip& iam_clip::on_complete(iam_clip_callback cb, void* user) {
 	return *this;
 }
 
-// Auto-generate unique marker IDs
+
 static ImGuiID generate_marker_id() {
 	static unsigned s_marker_counter = 0;
 	return ImHashData(&(++s_marker_counter), sizeof(s_marker_counter));
@@ -2721,13 +2721,13 @@ iam_clip& iam_clip::marker(float time, ImGuiID marker_id, iam_marker_callback cb
 	if (!clip) return *this;
 
 	iam_clip_detail::iam_marker m;
-	m.time = time + clip->build_time_offset;  // Apply current time offset
+	m.time = time + clip->build_time_offset;  
 	m.marker_id = marker_id;
 	m.callback = cb;
 	m.user_data = user;
 	clip->markers.push_back(m);
 
-	// Update duration if marker is past current end
+	
 	if (m.time > clip->duration) {
 		clip->duration = m.time;
 	}
@@ -2744,16 +2744,16 @@ void iam_clip::end() {
 	if (!clip) return;
 	using namespace iam_clip_detail;
 
-	// Sort keyframes by time
+	
 	if (clip->build_keys.Size > 1) {
 		qsort(clip->build_keys.Data, clip->build_keys.Size, sizeof(keyframe), cmp_keyframe);
 	}
 
-	// Build iam_tracks by grouping keyframes by (channel, type)
+	
 	for (int i = 0; i < clip->build_keys.Size; ++i) {
 		keyframe const& k = clip->build_keys[i];
 
-		// Find existing iam_track
+		
 		iam_track* trk = nullptr;
 		for (int t = 0; t < clip->iam_tracks.Size; ++t) {
 			if (clip->iam_tracks[t].channel == k.channel && clip->iam_tracks[t].type == k.type) {
@@ -2762,7 +2762,7 @@ void iam_clip::end() {
 			}
 		}
 
-		// Create new iam_track if needed
+		
 		if (!trk) {
 			clip->iam_tracks.push_back(iam_track());
 			trk = &clip->iam_tracks.back();
@@ -2771,7 +2771,7 @@ void iam_clip::end() {
 			if (k.type == iam_chan_color) {
 				trk->color_space = k.color_space;
 			}
-			// Set up anchor info for relative tracks
+			
 			if (k.type == iam_chan_float_rel) {
 				trk->is_relative = true;
 				trk->anchor_space = k.color_space & 0xFF;
@@ -2779,15 +2779,15 @@ void iam_clip::end() {
 			} else if (k.type == iam_chan_vec2_rel) {
 				trk->is_relative = true;
 				trk->anchor_space = k.color_space;
-				trk->anchor_axis = 0;  // Not used for vec2
+				trk->anchor_axis = 0;  
 			} else if (k.type == iam_chan_vec4_rel) {
 				trk->is_relative = true;
 				trk->anchor_space = k.color_space;
-				trk->anchor_axis = 0;  // Not used for vec4
+				trk->anchor_axis = 0;  
 			} else if (k.type == iam_chan_color_rel) {
 				trk->is_relative = true;
-				trk->color_space = k.color_space & 0xFF;  // Extract color_space from low bits
-				trk->anchor_space = (k.color_space >> 8) & 0xFF;  // Extract anchor_space from high bits
+				trk->color_space = k.color_space & 0xFF;  
+				trk->anchor_space = (k.color_space >> 8) & 0xFF;  
 				trk->anchor_axis = 0;
 			}
 		}
@@ -2795,10 +2795,10 @@ void iam_clip::end() {
 		trk->keys.push_back(k);
 	}
 
-	// Clear build data
+	
 	clip->build_keys.clear();
 
-	// Sort markers by time
+	
 	if (clip->markers.Size > 1) {
 		for (int i = 0; i < clip->markers.Size - 1; ++i) {
 			for (int j = i + 1; j < clip->markers.Size; ++j) {
@@ -2812,11 +2812,11 @@ void iam_clip::end() {
 	}
 }
 
-// ----------------------------------------------------
-// iam_instance class implementation
-// ----------------------------------------------------
 
-// Helper to get instance data by ID (safe lookup)
+
+
+
+
 static iam_instance_data* get_instance_data(ImGuiID inst_id) {
 	using namespace iam_clip_detail;
 	return find_instance(inst_id);
@@ -2845,7 +2845,7 @@ void iam_instance::destroy() {
 	using namespace iam_clip_detail;
 	int idx = g_clip_sys.inst_map.GetInt(m_inst_id, 0);
 	if (idx == 0) return;
-	// Clear the instance data
+	
 	iam_instance_data* inst = &g_clip_sys.instances[idx - 1];
 	inst->inst_id = 0;
 	inst->clip_id = 0;
@@ -2854,7 +2854,7 @@ void iam_instance::destroy() {
 	inst->values_vec2.clear();
 	inst->values_vec4.clear();
 	inst->values_int.Clear();
-	// Remove from map
+	
 	g_clip_sys.inst_map.SetInt(m_inst_id, 0);
 	m_inst_id = 0;
 }
@@ -2880,7 +2880,7 @@ void iam_instance::set_weight(float weight) {
 	if (inst) inst->weight = weight;
 }
 
-// Animation chaining
+
 static ImGuiID generate_chain_instance_id() {
 	static unsigned s_chain_counter = 0;
 	return ImHashData(&(++s_chain_counter), sizeof(s_chain_counter));
@@ -2890,7 +2890,7 @@ iam_instance& iam_instance::then(ImGuiID next_clip_id) {
 	iam_instance_data* inst = get_instance_data(m_inst_id);
 	if (inst) {
 		inst->chain_next_clip_id = next_clip_id;
-		inst->chain_next_inst_id = generate_chain_instance_id();  // Auto-generate instance ID
+		inst->chain_next_inst_id = generate_chain_instance_id();  
 	}
 	return *this;
 }
@@ -2939,18 +2939,18 @@ bool iam_instance::get_float(ImGuiID channel, float* out) const {
 	iam_instance_data* inst = get_instance_data(m_inst_id);
 	if (!inst || !out) return false;
 
-	// Check if this channel is a relative float track (stored as vec2: percent, px_bias)
+	
 	iam_clip_data* clip = find_clip(inst->clip_id);
 	if (clip) {
 		for (int t = 0; t < clip->iam_tracks.Size; ++t) {
 			iam_track& trk = clip->iam_tracks[t];
 			if (trk.channel == channel && trk.type == iam_chan_float_rel) {
-				// Find the stored percent/px_bias in values_vec2
+				
 				for (int i = 0; i < inst->values_vec2.Size; ++i) {
 					if (inst->values_vec2[i].ch == channel) {
 						float percent = inst->values_vec2[i].v.x;
 						float px_bias = inst->values_vec2[i].v.y;
-						// Resolve anchor
+						
 						ImVec2 anchor = iam_anchor_size(trk.anchor_space);
 						float base = (trk.anchor_axis == 0) ? anchor.x : anchor.y;
 						*out = base * percent + px_bias;
@@ -2963,7 +2963,7 @@ bool iam_instance::get_float(ImGuiID channel, float* out) const {
 		}
 	}
 
-	// Normal float channel
+	
 	*out = inst->values_float.GetFloat(channel, 0.0f);
 	return true;
 }
@@ -2973,19 +2973,19 @@ bool iam_instance::get_vec2(ImGuiID channel, ImVec2* out) const {
 	iam_instance_data* inst = get_instance_data(m_inst_id);
 	if (!inst || !out) return false;
 
-	// Check if this channel is a relative vec2 track (stored as vec4: percent.xy, px_bias.xy)
+	
 	iam_clip_data* clip = find_clip(inst->clip_id);
 	if (clip) {
 		for (int t = 0; t < clip->iam_tracks.Size; ++t) {
 			iam_track& trk = clip->iam_tracks[t];
 			if (trk.channel == channel && trk.type == iam_chan_vec2_rel) {
-				// Find the stored percent/px_bias in values_vec4
+				
 				for (int i = 0; i < inst->values_vec4.Size; ++i) {
 					if (inst->values_vec4[i].ch == channel) {
 						ImVec4& v = inst->values_vec4[i].v;
 						ImVec2 percent(v.x, v.y);
 						ImVec2 px_bias(v.z, v.w);
-						// Resolve anchor
+						
 						ImVec2 anchor = iam_anchor_size(trk.anchor_space);
 						*out = ImVec2(anchor.x * percent.x + px_bias.x, anchor.y * percent.y + px_bias.y);
 						return true;
@@ -2997,7 +2997,7 @@ bool iam_instance::get_vec2(ImGuiID channel, ImVec2* out) const {
 		}
 	}
 
-	// Normal vec2 channel
+	
 	for (int i = 0; i < inst->values_vec2.Size; ++i) {
 		if (inst->values_vec2[i].ch == channel) {
 			*out = inst->values_vec2[i].v;
@@ -3013,23 +3013,23 @@ bool iam_instance::get_vec4(ImGuiID channel, ImVec4* out) const {
 	iam_instance_data* inst = get_instance_data(m_inst_id);
 	if (!inst || !out) return false;
 
-	// Check if this channel is a relative vec4 track
+	
 	iam_clip_data* clip = find_clip(inst->clip_id);
 	if (clip) {
 		for (int t = 0; t < clip->iam_tracks.Size; ++t) {
 			iam_track& trk = clip->iam_tracks[t];
 			if (trk.channel == channel && trk.type == iam_chan_vec4_rel) {
-				// Find the stored percent/px_bias in values_vec4_rel
+				
 				for (int i = 0; i < inst->values_vec4_rel.Size; ++i) {
 					if (inst->values_vec4_rel[i].ch == channel) {
 						ImVec4 percent = inst->values_vec4_rel[i].percent;
 						ImVec4 px_bias = inst->values_vec4_rel[i].px_bias;
-						// Resolve anchor - x,y use anchor dimensions, z,w pass through
+						
 						ImVec2 anchor = iam_anchor_size(trk.anchor_space);
 						*out = ImVec4(
 							anchor.x * percent.x + px_bias.x,
 							anchor.y * percent.y + px_bias.y,
-							percent.z + px_bias.z,  // z,w not anchor-relative
+							percent.z + px_bias.z,  
 							percent.w + px_bias.w
 						);
 						return true;
@@ -3041,7 +3041,7 @@ bool iam_instance::get_vec4(ImGuiID channel, ImVec4* out) const {
 		}
 	}
 
-	// Normal vec4 channel
+	
 	for (int i = 0; i < inst->values_vec4.Size; ++i) {
 		if (inst->values_vec4[i].ch == channel) {
 			*out = inst->values_vec4[i].v;
@@ -3064,21 +3064,21 @@ bool iam_instance::get_color(ImGuiID channel, ImVec4* out, int color_space) cons
 	iam_instance_data* inst = get_instance_data(m_inst_id);
 	if (!inst || !out) return false;
 
-	// Check if this channel is a relative color track
+	
 	iam_clip_data* clip = find_clip(inst->clip_id);
 	if (clip) {
 		for (int t = 0; t < clip->iam_tracks.Size; ++t) {
 			iam_track& trk = clip->iam_tracks[t];
 			if (trk.channel == channel && trk.type == iam_chan_color_rel) {
-				// Find the stored percent/px_bias in values_color_rel
+				
 				for (int i = 0; i < inst->values_color_rel.Size; ++i) {
 					if (inst->values_color_rel[i].ch == channel) {
 						ImVec4 percent = inst->values_color_rel[i].percent;
 						ImVec4 px_bias = inst->values_color_rel[i].px_bias;
-						// Resolve anchor - apply to all 4 components (RGBA)
+						
 						ImVec2 anchor = iam_anchor_size(trk.anchor_space);
-						// For color, use anchor.x for R,B and anchor.y for G,A (or could be all same)
-						// Most common use: all components scale the same way
+						
+						
 						*out = ImVec4(
 							anchor.x * percent.x + px_bias.x,
 							anchor.y * percent.y + px_bias.y,
@@ -3094,13 +3094,13 @@ bool iam_instance::get_color(ImGuiID channel, ImVec4* out, int color_space) cons
 		}
 	}
 
-	// Normal color channel
+	
 	for (int i = 0; i < inst->values_color.Size; ++i) {
 		if (inst->values_color[i].ch == channel) {
-			// If requested color space differs from stored, convert
+			
 			if (color_space != inst->values_color[i].color_space) {
-				// Convert from stored sRGB to requested color space and back
-				// Note: values are stored in sRGB after lerp_color
+				
+				
 				*out = inst->values_color[i].v;
 			} else {
 				*out = inst->values_color[i].v;
@@ -3112,9 +3112,9 @@ bool iam_instance::get_color(ImGuiID channel, ImVec4* out, int color_space) cons
 	return false;
 }
 
-// ----------------------------------------------------
-// Clip System API implementation
-// ----------------------------------------------------
+
+
+
 
 void iam_clip_init(int initial_clip_cap, int initial_inst_cap) {
 	using namespace iam_clip_detail;
@@ -3137,10 +3137,10 @@ void iam_clip_update(float dt) {
 	using namespace iam_clip_detail;
 	g_clip_sys.frame_counter++;
 
-	// Apply global time scale
+	
 	dt *= iam_detail::g_time_scale;
 
-	// Safety: clamp dt to reasonable range
+	
 	if (dt < 0.0f) dt = 0.0f;
 	if (dt > 1.0f) dt = 1.0f;
 
@@ -3149,14 +3149,14 @@ void iam_clip_update(float dt) {
 		iam_clip_data* clip = find_clip(inst->clip_id);
 		if (!inst->playing || inst->paused || !clip) continue;
 
-		// Use local copy of dt for this instance to avoid affecting other instances
+		
 		float inst_dt = dt;
 
-		// Handle delay
+		
 		if (inst->delay_left > 0.0f) {
 			inst->delay_left -= inst_dt;
 			if (inst->delay_left > 0.0f) {
-				// Still evaluate tracks at t=0 so values are readable during delay
+				
 				for (int tr = 0; tr < clip->iam_tracks.Size; ++tr) {
 					eval_iam_track(clip->iam_tracks[tr], 0.0f, inst);
 				}
@@ -3165,14 +3165,14 @@ void iam_clip_update(float dt) {
 			}
 			inst_dt = -inst->delay_left;
 			inst->delay_left = 0.0f;
-			// Call on_begin when delay expires
+			
 			if (!inst->begin_called && clip->cb_begin) {
 				inst->begin_called = true;
 				clip->cb_begin(inst->inst_id, clip->cb_begin_user);
 			}
 		}
 
-		// Call on_begin on first frame if no delay
+		
 		if (!inst->begin_called && clip->cb_begin) {
 			inst->begin_called = true;
 			clip->cb_begin(inst->inst_id, clip->cb_begin_user);
@@ -3182,17 +3182,17 @@ void iam_clip_update(float dt) {
 		float dts = inst_dt * (inst->time_scale <= 0.0f ? 1.0f : inst->time_scale);
 		t += dts * (float)inst->dir_sign;
 
-		// Apply duration variation if present
+		
 		float dur = clip->duration;
 		if (clip->has_duration_var) {
 			dur = apply_var_float(clip->duration, clip->duration_var, inst->current_loop, &inst->var_rng_state);
-			if (dur < 0.001f) dur = 0.001f;  // Minimum duration
+			if (dur < 0.001f) dur = 0.001f;  
 		}
 		bool done = false;
 
 		if (dur <= 0.0f) { inst->time = 0.0f; continue; }
 
-		// Handle looping (with safety limit to prevent infinite loops)
+		
 		int const MAX_LOOP_ITERS = 1000;
 		int loop_iters = 0;
 		if (clip->direction == iam_dir_alternate) {
@@ -3212,7 +3212,7 @@ void iam_clip_update(float dt) {
 				loop_iters++;
 			}
 			while (t > dur && loop_iters < MAX_LOOP_ITERS) { t -= dur; loop_iters++; }
-		} else { // normal
+		} else { 
 			while (t > dur && loop_iters < MAX_LOOP_ITERS) {
 				if (clip->loop_count == 0 && inst->loops_left == 0) { done = true; break; }
 				if (inst->loops_left > 0) inst->loops_left--;
@@ -3221,20 +3221,20 @@ void iam_clip_update(float dt) {
 			}
 			while (t < 0.0f && loop_iters < MAX_LOOP_ITERS) { t += dur; loop_iters++; }
 		}
-		// Safety clamp
+		
 		if (t < 0.0f) t = 0.0f;
 		if (t > dur) t = dur;
 
-		// Reset markers on loop and increment loop counter for variation
+		
 		if (loop_iters > 0) {
 			inst->current_loop += loop_iters;
 			for (int m = 0; m < inst->markers_triggered.Size; m++) {
 				inst->markers_triggered[m] = false;
 			}
-			// Reset prev_time to avoid triggering all markers at once after loop
+			
 			inst->prev_time = (inst->dir_sign > 0) ? 0.0f : dur;
 
-			// Apply timing variations for new loop iteration
+			
 			if (clip->has_timescale_var) {
 				float new_scale = apply_var_float(1.0f, clip->timescale_var, inst->current_loop, &inst->var_rng_state);
 				inst->time_scale = new_scale > 0.0f ? new_scale : 1.0f;
@@ -3250,7 +3250,7 @@ void iam_clip_update(float dt) {
 		if (done) {
 			inst->playing = false;
 			inst->time = (inst->dir_sign > 0) ? dur : 0.0f;
-			// Evaluate final frame
+			
 			for (int tr = 0; tr < clip->iam_tracks.Size; ++tr) {
 				eval_iam_track(clip->iam_tracks[tr], inst->time, inst);
 			}
@@ -3258,21 +3258,21 @@ void iam_clip_update(float dt) {
 			if (clip->cb_complete)
 				clip->cb_complete(inst->inst_id, clip->cb_complete_user);
 
-			// Start chained clip if any
+			
 			if (inst->chain_next_clip_id != 0) {
 				ImGuiID next_clip = inst->chain_next_clip_id;
 				ImGuiID next_inst = inst->chain_next_inst_id;
 				float chain_delay = inst->chain_delay;
 
-				// Clear the chain to prevent re-triggering
+				
 				inst->chain_next_clip_id = 0;
 				inst->chain_next_inst_id = 0;
 				inst->chain_delay = 0;
 
-				// Play the chained clip
+				
 				iam_instance next = iam_play(next_clip, next_inst);
 				if (next.valid() && chain_delay > 0) {
-					// Apply chain delay
+					
 					iam_instance_data* next_data = find_instance(next_inst);
 					if (next_data) {
 						next_data->delay_left += chain_delay;
@@ -3282,11 +3282,11 @@ void iam_clip_update(float dt) {
 			continue;
 		}
 
-		// Check for markers crossed between prev_time and t
+		
 		float prev_t = inst->prev_time;
 		inst->time = t;
 
-		// Initialize markers_triggered if needed
+		
 		if (inst->markers_triggered.Size != clip->markers.Size) {
 			inst->markers_triggered.resize(clip->markers.Size);
 			for (int m = 0; m < inst->markers_triggered.Size; m++) {
@@ -3294,8 +3294,8 @@ void iam_clip_update(float dt) {
 			}
 		}
 
-		// Fire markers that were crossed
-		// Handle both forward and backward playback
+		
+		
 		float t_min = (prev_t < t) ? prev_t : t;
 		float t_max = (prev_t < t) ? t : prev_t;
 		for (int m = 0; m < clip->markers.Size; m++) {
@@ -3310,7 +3310,7 @@ void iam_clip_update(float dt) {
 
 		inst->prev_time = t;
 
-		// Evaluate all iam_tracks
+		
 		for (int tr = 0; tr < clip->iam_tracks.Size; ++tr) {
 			eval_iam_track(clip->iam_tracks[tr], t, inst);
 		}
@@ -3328,10 +3328,10 @@ void iam_clip_gc(unsigned int max_age_frames) {
 		iam_instance_data* inst = &g_clip_sys.instances[i];
 		if (g_clip_sys.frame_counter - inst->last_seen_frame > max_age_frames) {
 			g_clip_sys.inst_map.SetInt(inst->inst_id, 0);
-			// Swap with last and remove
+			
 			g_clip_sys.instances[i] = g_clip_sys.instances[g_clip_sys.instances.Size - 1];
 			g_clip_sys.instances.pop_back();
-			// Update swapped instance's map entry
+			
 			if (i < g_clip_sys.instances.Size) {
 				g_clip_sys.inst_map.SetInt(g_clip_sys.instances[i].inst_id, i + 1);
 			}
@@ -3358,41 +3358,41 @@ iam_instance iam_play(ImGuiID clip_id, ImGuiID instance_id) {
 		inst = &g_clip_sys.instances[idx - 1];
 	}
 
-	inst->clip_id = clip_id;  // Store ID instead of pointer
+	inst->clip_id = clip_id;  
 	inst->time = 0.0f;
 	inst->time_scale = 1.0f;
 	inst->weight = 1.0f;
 	inst->delay_left = clip->delay;
 	inst->playing = true;
 	inst->paused = false;
-	inst->begin_called = false;  // Reset so on_begin will be called
+	inst->begin_called = false;  
 	inst->dir_sign = (clip->direction == iam_dir_reverse) ? -1 : 1;
 	inst->loops_left = clip->loop_count;
 	inst->last_seen_frame = g_clip_sys.frame_counter;
 
-	// Initialize marker tracking
+	
 	inst->prev_time = (inst->dir_sign > 0) ? 0.0f : clip->duration;
 	inst->markers_triggered.resize(clip->markers.Size);
 	for (int m = 0; m < inst->markers_triggered.Size; m++) {
 		inst->markers_triggered[m] = false;
 	}
 
-	// Reset chaining (can be set after iam_play using .then())
+	
 	inst->chain_next_clip_id = 0;
 	inst->chain_next_inst_id = 0;
 	inst->chain_delay = 0;
 
-	// Reset variation state
+	
 	inst->current_loop = 0;
-	inst->var_rng_state = 12345 + instance_id;  // Deterministic but unique per instance
+	inst->var_rng_state = 12345 + instance_id;  
 
-	// Evaluate initial frame immediately so values are available right away
+	
 	float initial_time = (inst->dir_sign > 0) ? 0.0f : clip->duration;
 	for (int tr = 0; tr < clip->iam_tracks.Size; ++tr) {
 		eval_iam_track(clip->iam_tracks[tr], initial_time, inst);
 	}
 
-	return iam_instance(instance_id);  // Return iam_instance with ID
+	return iam_instance(instance_id);  
 }
 
 iam_instance iam_get_instance(ImGuiID instance_id) {
@@ -3412,7 +3412,7 @@ bool iam_clip_exists(ImGuiID clip_id) {
 	return find_clip(clip_id) != nullptr;
 }
 
-// Stagger helpers
+
 float iam_stagger_delay(ImGuiID clip_id, int index) {
 	using namespace iam_clip_detail;
 	iam_clip_data* clip = find_clip(clip_id);
@@ -3422,15 +3422,15 @@ float iam_stagger_delay(ImGuiID clip_id, int index) {
 	float delay = clip->stagger_delay;
 	float bias = clip->stagger_center_bias;
 
-	// Calculate delay based on index and center bias
-	// bias = 0: start from beginning (index 0 has 0 delay)
-	// bias = 1: start from center (center indices have 0 delay, edges have max delay)
-	// bias = 0.5: mixed
+	
+	
+	
+	
 	if (bias <= 0.0f) {
-		// Simple linear stagger from start
+		
 		return (float)index * delay;
 	} else {
-		// Stagger from center
+		
 		float center = (float)(count - 1) * 0.5f;
 		float dist_from_center = fabsf((float)index - center);
 		float max_dist = center;
@@ -3450,7 +3450,7 @@ iam_instance iam_play_stagger(ImGuiID clip_id, ImGuiID instance_id, int index) {
 	iam_clip_data* clip = find_clip(clip_id);
 	if (!clip) return iam_instance(0);
 
-	// Play with base delay + stagger delay
+	
 	iam_instance inst = iam_play(clip_id, instance_id);
 	if (inst.valid()) {
 		iam_instance_data* inst_data = find_instance(instance_id);
@@ -3461,20 +3461,20 @@ iam_instance iam_play_stagger(ImGuiID clip_id, ImGuiID instance_id, int index) {
 	return inst;
 }
 
-// Layering support - blends multiple instance outputs into one
+
 static struct {
 	ImGuiID target_id;
 	float total_weight;
-	// Accumulated weighted values
+	
 	ImGuiStorage acc_float;
 	ImGuiStorage acc_int;
 	ImVector<iam_instance_data::vec2_entry> acc_vec2;
 	ImVector<iam_instance_data::vec4_entry> acc_vec4;
-	// Weight sums per channel (for normalization)
+	
 	ImGuiStorage weight_float;
 	ImGuiStorage weight_int;
-	ImVector<iam_instance_data::vec2_entry> weight_vec2;  // stores weight in v.x
-	ImVector<iam_instance_data::vec4_entry> weight_vec4;  // stores weight in v.x
+	ImVector<iam_instance_data::vec2_entry> weight_vec2;  
+	ImVector<iam_instance_data::vec4_entry> weight_vec4;  
 } g_layer_state = { 0, 0 };
 
 void iam_layer_begin(ImGuiID instance_id) {
@@ -3499,7 +3499,7 @@ void iam_layer_add(iam_instance inst, float weight) {
 
 	g_layer_state.total_weight += weight;
 
-	// Accumulate float values
+	
 	for (int i = 0; i < src->values_float.Data.Size; ++i) {
 		IMGUI_STORAGE_PAIR& p = src->values_float.Data[i];
 		ImGuiID ch = p.key;
@@ -3510,7 +3510,7 @@ void iam_layer_add(iam_instance inst, float weight) {
 		g_layer_state.weight_float.SetFloat(ch, w + weight);
 	}
 
-	// Accumulate int values
+	
 	for (int i = 0; i < src->values_int.Data.Size; ++i) {
 		IMGUI_STORAGE_PAIR& p = src->values_int.Data[i];
 		ImGuiID ch = p.key;
@@ -3521,10 +3521,10 @@ void iam_layer_add(iam_instance inst, float weight) {
 		g_layer_state.weight_int.SetFloat(ch, w + weight);
 	}
 
-	// Accumulate vec2 values
+	
 	for (int i = 0; i < src->values_vec2.Size; ++i) {
 		iam_instance_data::vec2_entry& e = src->values_vec2[i];
-		// Find or create accumulator entry
+		
 		int found = -1;
 		for (int j = 0; j < g_layer_state.acc_vec2.Size; ++j) {
 			if (g_layer_state.acc_vec2[j].ch == e.ch) { found = j; break; }
@@ -3541,7 +3541,7 @@ void iam_layer_add(iam_instance inst, float weight) {
 		g_layer_state.weight_vec2[found].v.x += weight;
 	}
 
-	// Accumulate vec4 values
+	
 	for (int i = 0; i < src->values_vec4.Size; ++i) {
 		iam_instance_data::vec4_entry& e = src->values_vec4[i];
 		int found = -1;
@@ -3571,13 +3571,13 @@ void iam_layer_end(ImGuiID instance_id) {
 	iam_instance_data* target = find_instance(instance_id);
 	if (!target) return;
 
-	// Normalize and write blended values
+	
 	target->blended_float.Clear();
 	target->blended_int.Clear();
 	target->blended_vec2.clear();
 	target->blended_vec4.clear();
 
-	// Floats
+	
 	for (int i = 0; i < g_layer_state.acc_float.Data.Size; ++i) {
 		IMGUI_STORAGE_PAIR& p = g_layer_state.acc_float.Data[i];
 		float w = g_layer_state.weight_float.GetFloat(p.key, 1.0f);
@@ -3585,7 +3585,7 @@ void iam_layer_end(ImGuiID instance_id) {
 		target->blended_float.SetFloat(p.key, val);
 	}
 
-	// Ints
+	
 	for (int i = 0; i < g_layer_state.acc_int.Data.Size; ++i) {
 		IMGUI_STORAGE_PAIR& p = g_layer_state.acc_int.Data[i];
 		float w = g_layer_state.weight_int.GetFloat(p.key, 1.0f);
@@ -3593,7 +3593,7 @@ void iam_layer_end(ImGuiID instance_id) {
 		target->blended_int.SetInt(p.key, val);
 	}
 
-	// Vec2s
+	
 	for (int i = 0; i < g_layer_state.acc_vec2.Size; ++i) {
 		iam_instance_data::vec2_entry& e = g_layer_state.acc_vec2[i];
 		float w = g_layer_state.weight_vec2[i].v.x;
@@ -3602,7 +3602,7 @@ void iam_layer_end(ImGuiID instance_id) {
 		target->blended_vec2.push_back(out);
 	}
 
-	// Vec4s
+	
 	for (int i = 0; i < g_layer_state.acc_vec4.Size; ++i) {
 		iam_instance_data::vec4_entry& e = g_layer_state.acc_vec4[i];
 		float w = g_layer_state.weight_vec4[i].v.x;
@@ -3619,7 +3619,7 @@ bool iam_get_blended_float(ImGuiID instance_id, ImGuiID channel, float* out) {
 	using namespace iam_clip_detail;
 	iam_instance_data* inst = find_instance(instance_id);
 	if (!inst || !inst->has_blended || !out) return false;
-	// Check if channel exists in blended data
+	
 	for (int i = 0; i < inst->blended_float.Data.Size; ++i) {
 		if (inst->blended_float.Data[i].key == channel) {
 			*out = *(float*)&inst->blended_float.Data[i].val_i;
@@ -3668,10 +3668,10 @@ bool iam_get_blended_int(ImGuiID instance_id, ImGuiID channel, int* out) {
 	return false;
 }
 
-// Persistence - binary format
-// Header: "IAMC" (4 bytes) + version (4 bytes) + clip_id (4 bytes)
-// Clip data: duration, delay, loop_count, direction, stagger params
-// Tracks: count + for each: channel, type, num_keys, keys...
+
+
+
+
 
 static char const IAM_CLIP_MAGIC[4] = { 'I', 'A', 'M', 'C' };
 static int const IAM_CLIP_VERSION = 3;
@@ -3685,13 +3685,13 @@ iam_result iam_clip_save(ImGuiID clip_id, char const* path) {
 	FILE* f = fopen(path, "wb");
 	if (!f) return iam_err_bad_arg;
 
-	// Write header
+	
 	fwrite(IAM_CLIP_MAGIC, 1, 4, f);
 	int version = IAM_CLIP_VERSION;
 	fwrite(&version, sizeof(int), 1, f);
 	fwrite(&clip_id, sizeof(ImGuiID), 1, f);
 
-	// Write clip properties
+	
 	fwrite(&clip->duration, sizeof(float), 1, f);
 	fwrite(&clip->delay, sizeof(float), 1, f);
 	fwrite(&clip->loop_count, sizeof(int), 1, f);
@@ -3700,7 +3700,7 @@ iam_result iam_clip_save(ImGuiID clip_id, char const* path) {
 	fwrite(&clip->stagger_delay, sizeof(float), 1, f);
 	fwrite(&clip->stagger_center_bias, sizeof(float), 1, f);
 
-	// Write tracks
+	
 	int track_count = clip->iam_tracks.Size;
 	fwrite(&track_count, sizeof(int), 1, f);
 
@@ -3716,7 +3716,7 @@ iam_result iam_clip_save(ImGuiID clip_id, char const* path) {
 			keyframe& kf = trk.keys[k];
 			fwrite(&kf.time, sizeof(float), 1, f);
 			fwrite(&kf.ease_type, sizeof(int), 1, f);
-			// Write bools as int to avoid size/alignment issues
+			
 			int has_bezier_i = kf.has_bezier ? 1 : 0;
 			int is_spring_i = kf.is_spring ? 1 : 0;
 			fwrite(&has_bezier_i, sizeof(int), 1, f);
@@ -3730,7 +3730,7 @@ iam_result iam_clip_save(ImGuiID clip_id, char const* path) {
 		}
 	}
 
-	// Note: callbacks cannot be serialized
+	
 
 	fclose(f);
 	return iam_ok;
@@ -3743,7 +3743,7 @@ iam_result iam_clip_load(char const* path, ImGuiID* out_clip_id) {
 	FILE* f = fopen(path, "rb");
 	if (!f) return iam_err_not_found;
 
-	// Read and verify header
+	
 	char magic[4];
 	if (fread(magic, 1, 4, f) != 4 || memcmp(magic, IAM_CLIP_MAGIC, 4) != 0) {
 		fclose(f);
@@ -3762,10 +3762,10 @@ iam_result iam_clip_load(char const* path, ImGuiID* out_clip_id) {
 		return iam_err_bad_arg;
 	}
 
-	// Initialize system if needed
+	
 	if (!g_clip_sys.initialized) iam_clip_init();
 
-	// Create or get clip
+	
 	int idx = g_clip_sys.clip_map.GetInt(clip_id, 0);
 	iam_clip_data* clip;
 	if (idx == 0) {
@@ -3778,7 +3778,7 @@ iam_result iam_clip_load(char const* path, ImGuiID* out_clip_id) {
 		clip->iam_tracks.clear();
 	}
 
-	// Read clip properties
+	
 	fread(&clip->duration, sizeof(float), 1, f);
 	fread(&clip->delay, sizeof(float), 1, f);
 	fread(&clip->loop_count, sizeof(int), 1, f);
@@ -3787,7 +3787,7 @@ iam_result iam_clip_load(char const* path, ImGuiID* out_clip_id) {
 	fread(&clip->stagger_delay, sizeof(float), 1, f);
 	fread(&clip->stagger_center_bias, sizeof(float), 1, f);
 
-	// Read tracks
+	
 	int track_count;
 	if (fread(&track_count, sizeof(int), 1, f) != 1) {
 		fclose(f);
@@ -3795,7 +3795,7 @@ iam_result iam_clip_load(char const* path, ImGuiID* out_clip_id) {
 	}
 
 	for (int t = 0; t < track_count; ++t) {
-		// Add track to clip first, then work with it directly to avoid ImVector copy issues
+		
 		clip->iam_tracks.push_back(iam_track());
 		iam_track& trk = clip->iam_tracks.back();
 
@@ -3809,7 +3809,7 @@ iam_result iam_clip_load(char const* path, ImGuiID* out_clip_id) {
 			keyframe kf;
 			fread(&kf.time, sizeof(float), 1, f);
 			fread(&kf.ease_type, sizeof(int), 1, f);
-			// Read bools as int to match save format
+			
 			int has_bezier_i, is_spring_i;
 			fread(&has_bezier_i, sizeof(int), 1, f);
 			fread(kf.bezier, sizeof(float), 4, f);
@@ -3832,9 +3832,9 @@ iam_result iam_clip_load(char const* path, ImGuiID* out_clip_id) {
 	return iam_ok;
 }
 
-// ----------------------------------------------------
-// Oscillators
-// ----------------------------------------------------
+
+
+
 namespace iam_osc_detail {
 
 struct osc_state {
@@ -3855,8 +3855,8 @@ static osc_state* get_osc(ImGuiID id) {
 }
 
 static float eval_wave(int wave_type, float t) {
-	// t is in [0, 1) representing one period
-	t = t - ImFloor(t); // wrap to [0, 1)
+	
+	t = t - ImFloor(t); 
 	switch (wave_type) {
 		case iam_wave_sine:
 			return ImSin(t * 2.0f * IM_PI);
@@ -3871,7 +3871,7 @@ static float eval_wave(int wave_type, float t) {
 	}
 }
 
-} // namespace iam_osc_detail
+} 
 
 float iam_oscillate(ImGuiID id, float amplitude, float frequency, int wave_type, float phase, float dt) {
 	using namespace iam_osc_detail;
@@ -3883,7 +3883,7 @@ float iam_oscillate(ImGuiID id, float amplitude, float frequency, int wave_type,
 	}
 	float t = s->time * frequency + phase;
 	return amplitude * eval_wave(wave_type, t);
-}int iam_oscillate_int(ImGuiID id, int amplitude, float frequency, int wave_type, float phase, float dt) {	float result = iam_oscillate(id, (float)amplitude, frequency, wave_type, phase, dt);	return (int)(result + 0.5f * (result > 0 ? 1 : -1));  // Round to nearest int
+}int iam_oscillate_int(ImGuiID id, int amplitude, float frequency, int wave_type, float phase, float dt) {	float result = iam_oscillate(id, (float)amplitude, frequency, wave_type, phase, dt);	return (int)(result + 0.5f * (result > 0 ? 1 : -1));  
 }
 
 ImVec2 iam_oscillate_vec2(ImGuiID id, ImVec2 amplitude, ImVec2 frequency, int wave_type, ImVec2 phase, float dt) {
@@ -3930,7 +3930,7 @@ ImVec4 iam_oscillate_color(ImGuiID id, ImVec4 base_color, ImVec4 amplitude, floa
 	float t = s->time * frequency + phase;
 	float wave = eval_wave(wave_type, t);
 
-	// Convert base color to target color space, apply oscillation, convert back
+	
 	ImVec4 working;
 	switch (color_space) {
 		case iam_col_srgb_linear:
@@ -3961,7 +3961,7 @@ ImVec4 iam_oscillate_color(ImGuiID id, ImVec4 base_color, ImVec4 amplitude, floa
 			working.z = ImFmod(working.z + amplitude.z * wave + 1.0f, 1.0f);
 			working.w += amplitude.w * wave;
 			return iam_detail::color::oklch_to_srgb(working);
-		default: // iam_col_srgb
+		default: 
 			return ImVec4(
 				ImClamp(base_color.x + amplitude.x * wave, 0.0f, 1.0f),
 				ImClamp(base_color.y + amplitude.y * wave, 0.0f, 1.0f),
@@ -3971,9 +3971,9 @@ ImVec4 iam_oscillate_color(ImGuiID id, ImVec4 base_color, ImVec4 amplitude, floa
 	}
 }
 
-// ----------------------------------------------------
-// Shake/Wiggle
-// ----------------------------------------------------
+
+
+
 namespace iam_shake_detail {
 
 struct shake_state {
@@ -3981,7 +3981,7 @@ struct shake_state {
 	float noise_time;
 	unsigned last_frame;
 	bool triggered;
-	// Simple noise state
+	
 	float noise_val[4];
 	int noise_idx;
 	shake_state() : time_since_trigger(0), noise_time(0), last_frame(0), triggered(false), noise_idx(0) {
@@ -4000,17 +4000,17 @@ static shake_state* get_shake(ImGuiID id) {
 	return s;
 }
 
-// Simple pseudo-random based on ID and time
+
 static float hash_noise(unsigned int seed) {
 	seed = (seed ^ 61) ^ (seed >> 16);
 	seed = seed + (seed << 3);
 	seed = seed ^ (seed >> 4);
 	seed = seed * 0x27d4eb2d;
 	seed = seed ^ (seed >> 15);
-	return ((float)(seed & 0xFFFF) / 32768.0f) - 1.0f; // [-1, 1]
+	return ((float)(seed & 0xFFFF) / 32768.0f) - 1.0f; 
 }
 
-} // namespace iam_shake_detail
+} 
 
 void iam_trigger_shake(ImGuiID id) {
 	using namespace iam_shake_detail;
@@ -4037,19 +4037,19 @@ float iam_shake(ImGuiID id, float intensity, float frequency, float decay_time, 
 		return 0.0f;
 	}
 
-	// Decay factor
+	
 	float decay = 1.0f - (s->time_since_trigger / decay_time);
-	decay = decay * decay; // quadratic decay
+	decay = decay * decay; 
 
-	// Generate noise at frequency
+	
 	float period = 1.0f / frequency;
 	int sample = (int)(s->noise_time / period);
 	float frac = (s->noise_time - sample * period) / period;
 
-	// Interpolate between noise samples
+	
 	float n0 = hash_noise((unsigned int)id + sample);
 	float n1 = hash_noise((unsigned int)id + sample + 1);
-	float noise = n0 + (n1 - n0) * frac; // linear interpolation
+	float noise = n0 + (n1 - n0) * frac; 
 
 	return noise * intensity * decay;
 }int iam_shake_int(ImGuiID id, int intensity, float frequency, float decay_time, float dt) {	float result = iam_shake(id, (float)intensity, frequency, decay_time, dt);	return (int)(result + 0.5f * (result > 0 ? 1 : -1));
@@ -4080,7 +4080,7 @@ ImVec4 iam_shake_vec4(ImGuiID id, ImVec4 intensity, float frequency, float decay
 ImVec4 iam_shake_color(ImGuiID id, ImVec4 base_color, ImVec4 intensity, float frequency, float decay_time, int color_space, float dt) {
 	ImVec4 shake = iam_shake_vec4(id, intensity, frequency, decay_time, dt);
 
-	// Apply shake offset in the specified color space
+	
 	ImVec4 working;
 	switch (color_space) {
 		case iam_col_srgb_linear:
@@ -4111,7 +4111,7 @@ ImVec4 iam_shake_color(ImGuiID id, ImVec4 base_color, ImVec4 intensity, float fr
 			working.z = ImFmod(working.z + shake.z + 1.0f, 1.0f);
 			working.w += shake.w;
 			return iam_detail::color::oklch_to_srgb(working);
-		default: // iam_col_srgb
+		default: 
 			return ImVec4(
 				ImClamp(base_color.x + shake.x, 0.0f, 1.0f),
 				ImClamp(base_color.y + shake.y, 0.0f, 1.0f),
@@ -4131,12 +4131,12 @@ float iam_wiggle(ImGuiID id, float amplitude, float frequency, float dt) {
 		s->last_frame = iam_detail::g_frame;
 	}
 
-	// Generate smooth continuous noise
+	
 	float period = 1.0f / frequency;
 	int sample = (int)(s->noise_time / period);
 	float frac = (s->noise_time - sample * period) / period;
 
-	// Smoothstep interpolation for smoother movement
+	
 	float t = frac * frac * (3.0f - 2.0f * frac);
 
 	float n0 = hash_noise((unsigned int)id + sample);
@@ -4171,7 +4171,7 @@ ImVec4 iam_wiggle_vec4(ImGuiID id, ImVec4 amplitude, float frequency, float dt) 
 ImVec4 iam_wiggle_color(ImGuiID id, ImVec4 base_color, ImVec4 amplitude, float frequency, int color_space, float dt) {
 	ImVec4 wiggle = iam_wiggle_vec4(id, amplitude, frequency, dt);
 
-	// Apply wiggle offset in the specified color space
+	
 	ImVec4 working;
 	switch (color_space) {
 		case iam_col_srgb_linear:
@@ -4202,7 +4202,7 @@ ImVec4 iam_wiggle_color(ImGuiID id, ImVec4 base_color, ImVec4 amplitude, float f
 			working.z = ImFmod(working.z + wiggle.z + 1.0f, 1.0f);
 			working.w += wiggle.w;
 			return iam_detail::color::oklch_to_srgb(working);
-		default: // iam_col_srgb
+		default: 
 			return ImVec4(
 				ImClamp(base_color.x + wiggle.x, 0.0f, 1.0f),
 				ImClamp(base_color.y + wiggle.y, 0.0f, 1.0f),
@@ -4212,9 +4212,9 @@ ImVec4 iam_wiggle_color(ImGuiID id, ImVec4 base_color, ImVec4 amplitude, float f
 	}
 }
 
-// ----------------------------------------------------
-// Scroll Animation
-// ----------------------------------------------------
+
+
+
 namespace iam_scroll_detail {
 
 struct scroll_anim {
@@ -4245,7 +4245,7 @@ static scroll_anim* find_or_create(ImGuiID window_id) {
 	return &g_scroll_anims.back();
 }
 
-} // namespace iam_scroll_detail
+} 
 
 void iam_scroll_to_y(float target_y, float duration, iam_ease_desc const& ez) {
 	using namespace iam_scroll_detail;
@@ -4286,7 +4286,7 @@ void iam_scroll_to_bottom(float duration, iam_ease_desc const& ez) {
 	iam_scroll_to_y(max_y, duration, ez);
 }
 
-// Call this in iam_update_begin_frame to process scroll animations
+
 static void iam_scroll_update_internal(float dt) {
 	using namespace iam_scroll_detail;
 	dt *= iam_detail::g_time_scale;
@@ -4322,12 +4322,12 @@ static void iam_scroll_update_internal(float dt) {
 	}
 }
 
-// ----------------------------------------------------
-// Motion Paths - animate along curves and splines
-// ----------------------------------------------------
+
+
+
 namespace iam_path_detail {
 
-// Evaluate quadratic bezier: B(t) = (1-t)²P₀ + 2(1-t)tP₁ + t²P₂
+
 static ImVec2 eval_quadratic(ImVec2 p0, ImVec2 p1, ImVec2 p2, float t) {
 	float u = 1.0f - t;
 	float tt = t * t;
@@ -4339,7 +4339,7 @@ static ImVec2 eval_quadratic(ImVec2 p0, ImVec2 p1, ImVec2 p2, float t) {
 	);
 }
 
-// Derivative of quadratic bezier: B'(t) = 2(1-t)(P₁-P₀) + 2t(P₂-P₁)
+
 static ImVec2 eval_quadratic_deriv(ImVec2 p0, ImVec2 p1, ImVec2 p2, float t) {
 	float u = 1.0f - t;
 	return ImVec2(
@@ -4348,7 +4348,7 @@ static ImVec2 eval_quadratic_deriv(ImVec2 p0, ImVec2 p1, ImVec2 p2, float t) {
 	);
 }
 
-// Evaluate cubic bezier: B(t) = (1-t)³P₀ + 3(1-t)²tP₁ + 3(1-t)t²P₂ + t³P₃
+
 static ImVec2 eval_cubic(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, float t) {
 	float u = 1.0f - t;
 	float tt = t * t;
@@ -4361,7 +4361,7 @@ static ImVec2 eval_cubic(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, float t) {
 	);
 }
 
-// Derivative of cubic bezier: B'(t) = 3(1-t)²(P₁-P₀) + 6(1-t)t(P₂-P₁) + 3t²(P₃-P₂)
+
 static ImVec2 eval_cubic_deriv(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, float t) {
 	float u = 1.0f - t;
 	float uu = u * u;
@@ -4372,13 +4372,13 @@ static ImVec2 eval_cubic_deriv(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, float
 	);
 }
 
-// Evaluate Catmull-Rom spline (goes through p1 and p2)
+
 static ImVec2 eval_catmull_rom(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, float t, float tension) {
 	float t2 = t * t;
 	float t3 = t2 * t;
 	float s = (1.0f - tension) / 2.0f;
 
-	// Catmull-Rom basis functions
+	
 	float h1 = -s * t3 + 2.0f * s * t2 - s * t;
 	float h2 = (2.0f - s) * t3 + (s - 3.0f) * t2 + 1.0f;
 	float h3 = (s - 2.0f) * t3 + (3.0f - 2.0f * s) * t2 + s * t;
@@ -4390,12 +4390,12 @@ static ImVec2 eval_catmull_rom(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, float
 	);
 }
 
-// Derivative of Catmull-Rom
+
 static ImVec2 eval_catmull_rom_deriv(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, float t, float tension) {
 	float t2 = t * t;
 	float s = (1.0f - tension) / 2.0f;
 
-	// Derivatives of basis functions
+	
 	float dh1 = -3.0f * s * t2 + 4.0f * s * t - s;
 	float dh2 = 3.0f * (2.0f - s) * t2 + 2.0f * (s - 3.0f) * t;
 	float dh3 = 3.0f * (s - 2.0f) * t2 + 2.0f * (3.0f - 2.0f * s) * t + s;
@@ -4407,12 +4407,12 @@ static ImVec2 eval_catmull_rom_deriv(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3,
 	);
 }
 
-// Path segment storage
+
 struct path_segment {
-	int type;           // iam_path_segment_type
-	ImVec2 p0, p1, p2, p3;  // Control points (usage depends on type)
-	float tension;      // For catmull-rom
-	float length;       // Approximate segment length
+	int type;           
+	ImVec2 p0, p1, p2, p3;  
+	float tension;      
+	float length;       
 
 	ImVec2 evaluate(float t) const {
 		switch (type) {
@@ -4445,7 +4445,7 @@ struct path_segment {
 	}
 };
 
-// Approximate segment length using subdivision
+
 static float approx_segment_length(path_segment const& seg, int subdivisions = 16) {
 	float len = 0.0f;
 	ImVec2 prev = seg.evaluate(0.0f);
@@ -4460,20 +4460,20 @@ static float approx_segment_length(path_segment const& seg, int subdivisions = 1
 	return len;
 }
 
-// Arc-length LUT entry
+
 struct arc_lut_entry {
-	float distance;   // Cumulative arc-length distance
-	float t;          // Global t parameter [0,1]
+	float distance;   
+	float t;          
 };
 
-// Path data storage
+
 struct path_data {
 	ImVector<path_segment> segments;
 	ImVec2 start_point;
 	float total_length;
 	bool closed;
 
-	// Arc-length LUT for constant-speed evaluation
+	
 	ImVector<arc_lut_entry> arc_lut;
 	bool has_arc_lut;
 
@@ -4487,7 +4487,7 @@ struct path_data {
 		}
 	}
 
-	// Find segment and local t for global t in [0,1]
+	
 	void find_segment(float global_t, int* out_seg_idx, float* out_local_t) const {
 		if (segments.Size == 0) {
 			*out_seg_idx = -1;
@@ -4516,7 +4516,7 @@ struct path_data {
 			}
 			accum += segments[i].length;
 		}
-		// Fallback
+		
 		*out_seg_idx = segments.Size - 1;
 		*out_local_t = 1.0f;
 	}
@@ -4537,7 +4537,7 @@ struct path_data {
 		return segments[seg_idx].derivative(local_t);
 	}
 
-	// Build arc-length lookup table for constant-speed evaluation
+	
 	void build_arc_lut(int subdivisions) {
 		arc_lut.clear();
 		if (segments.Size == 0 || total_length <= 0) {
@@ -4545,7 +4545,7 @@ struct path_data {
 			return;
 		}
 
-		// Sample path at regular t intervals and record cumulative distance
+		
 		arc_lut_entry first;
 		first.distance = 0;
 		first.t = 0;
@@ -4569,28 +4569,28 @@ struct path_data {
 			prev = cur;
 		}
 
-		// Update total_length from LUT (more accurate)
+		
 		if (arc_lut.Size > 0) {
 			total_length = arc_lut[arc_lut.Size - 1].distance;
 		}
 		has_arc_lut = true;
 	}
 
-	// Convert arc-length distance to t parameter using LUT (binary search)
+	
 	float distance_to_t(float distance) const {
 		if (!has_arc_lut || arc_lut.Size < 2) {
-			// Fallback: linear approximation
+			
 			return (total_length > 0) ? ImClamp(distance / total_length, 0.0f, 1.0f) : 0.0f;
 		}
 
 		if (distance <= 0) return 0.0f;
 		if (distance >= total_length) return 1.0f;
 
-		// TODO: Add a define to choose between binary and
-		// an tabulated inverse CDF read, that's an approximation
-		// but faster for real-time.
+		
+		
+		
 
-		// Binary search for the interval containing this distance
+		
 		int lo = 0, hi = arc_lut.Size - 1;
 		while (lo < hi - 1) {
 			int mid = (lo + hi) / 2;
@@ -4601,7 +4601,7 @@ struct path_data {
 			}
 		}
 
-		// Linear interpolation within the interval
+		
 		float d0 = arc_lut[lo].distance;
 		float d1 = arc_lut[hi].distance;
 		float t0 = arc_lut[lo].t;
@@ -4612,20 +4612,20 @@ struct path_data {
 		return t0 + (t1 - t0) * u;
 	}
 
-	// Evaluate at arc-length distance
+	
 	ImVec2 evaluate_at_distance(float distance) const {
 		float t = distance_to_t(distance);
 		return evaluate(t);
 	}
 
-	// Get angle at arc-length distance
+	
 	float angle_at_distance(float distance) const {
 		float t = distance_to_t(distance);
 		ImVec2 d = derivative(t);
 		return ImAtan2(d.y, d.x);
 	}
 
-	// Get tangent at arc-length distance
+	
 	ImVec2 tangent_at_distance(float distance) const {
 		float t = distance_to_t(distance);
 		ImVec2 d = derivative(t);
@@ -4638,15 +4638,15 @@ struct path_data {
 	}
 };
 
-// Global path storage
+
 static ImPool<path_data> g_paths;
 static ImGuiStorage g_path_map;
 
-// Currently building path
+
 static path_data* g_building_path = nullptr;
 static ImGuiID g_building_path_id = 0;
 static ImVec2 g_current_point;
-static ImVector<ImVec2> g_catmull_points;  // For collecting catmull-rom points
+static ImVector<ImVec2> g_catmull_points;  
 
 static path_data* get_path(ImGuiID path_id) {
 	int idx = g_path_map.GetInt(path_id, -1);
@@ -4654,9 +4654,9 @@ static path_data* get_path(ImGuiID path_id) {
 	return g_paths.GetByIndex(idx);
 }
 
-} // namespace iam_path_detail
+} 
 
-// Public curve evaluation functions
+
 ImVec2 iam_bezier_quadratic(ImVec2 p0, ImVec2 p1, ImVec2 p2, float t) {
 	return iam_path_detail::eval_quadratic(p0, p1, p2, t);
 }
@@ -4681,17 +4681,17 @@ ImVec2 iam_catmull_rom_deriv(ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3, float t
 	return iam_path_detail::eval_catmull_rom_deriv(p0, p1, p2, p3, t, tension);
 }
 
-// iam_path fluent builder
+
 iam_path iam_path::begin(ImGuiID path_id, ImVec2 start) {
 	using namespace iam_path_detail;
 
-	// Clean up existing path if re-defining
+	
 	int existing_idx = g_path_map.GetInt(path_id, -1);
 	if (existing_idx >= 0) {
 		g_paths.Remove(path_id, g_paths.GetByIndex(existing_idx));
 	}
 
-	// Create new path
+	
 	g_building_path = g_paths.GetOrAddByKey(path_id);
 	g_building_path_id = path_id;
 	g_building_path->segments.clear();
@@ -4760,12 +4760,12 @@ iam_path& iam_path::catmull_to(ImVec2 end, float tension) {
 	using namespace iam_path_detail;
 	if (!g_building_path) return *this;
 
-	// For catmull-rom, we need 4 points. Use previous points as context
+	
 	int n = g_catmull_points.Size;
 	ImVec2 p0 = (n >= 2) ? g_catmull_points[n - 2] : g_current_point;
 	ImVec2 p1 = g_current_point;
 	ImVec2 p2 = end;
-	ImVec2 p3 = end;  // Will be updated by next point or mirror
+	ImVec2 p3 = end;  
 
 	path_segment seg;
 	seg.type = iam_seg_catmull_rom;
@@ -4778,7 +4778,7 @@ iam_path& iam_path::catmull_to(ImVec2 end, float tension) {
 	g_current_point = end;
 	g_catmull_points.push_back(end);
 
-	// Update previous catmull-rom segment's p3 if any
+	
 	int seg_count = g_building_path->segments.Size;
 	if (seg_count >= 2) {
 		path_segment& prev = g_building_path->segments[seg_count - 2];
@@ -4794,7 +4794,7 @@ iam_path& iam_path::close() {
 	using namespace iam_path_detail;
 	if (!g_building_path) return *this;
 
-	// Add line back to start if not already there
+	
 	if (g_current_point.x != g_building_path->start_point.x ||
 		g_current_point.y != g_building_path->start_point.y) {
 		line_to(g_building_path->start_point);
@@ -4808,10 +4808,10 @@ void iam_path::end() {
 	using namespace iam_path_detail;
 	if (!g_building_path) return;
 
-	// Compute segment lengths
+	
 	g_building_path->compute_lengths();
 
-	// Register in map
+	
 	g_path_map.SetInt(g_building_path_id, g_paths.GetIndex(g_building_path));
 
 	g_building_path = nullptr;
@@ -4819,7 +4819,7 @@ void iam_path::end() {
 	g_catmull_points.clear();
 }
 
-// Path query functions
+
 bool iam_path_exists(ImGuiID path_id) {
 	return iam_path_detail::get_path(path_id) != nullptr;
 }
@@ -4852,30 +4852,30 @@ float iam_path_angle(ImGuiID path_id, float t) {
 	return atan2f(tangent.y, tangent.x);
 }
 
-// Tween along path
+
 ImVec2 iam_tween_path(ImGuiID id, ImGuiID channel_id, ImGuiID path_id, float dur, iam_ease_desc const& ez, int policy, float dt) {
 	using namespace iam_detail;
 
-	// Apply global time scale
+	
 	dt *= g_time_scale;
 
-	// Get path
+	
 	iam_path_detail::path_data* path = iam_path_detail::get_path(path_id);
 	if (!path || path->segments.Size == 0) {
 		return ImVec2(0, 0);
 	}
 
-	// Use float channel to track progress (0 to 1)
+	
 	ImGuiID key = make_key(id, channel_id);
 	float_chan* c = g_float.get(key);
 
-	// Check if target changed (always 1.0 for path progress)
+	
 	float target = 1.0f;
 	bool changed = (c->target != target);
 	if (changed) {
 		switch (c->policy) {
 			case iam_policy_cut:
-				c->current = 0.0f;  // Start from beginning
+				c->current = 0.0f;  
 				c->set(target, dur, ez, policy);
 				break;
 			case iam_policy_queue:
@@ -4886,7 +4886,7 @@ ImVec2 iam_tween_path(ImGuiID id, ImGuiID channel_id, ImGuiID path_id, float dur
 					c->set(target, dur, ez, policy);
 				}
 				break;
-			default: // crossfade
+			default: 
 				c->set(target, dur, ez, policy);
 				break;
 		}
@@ -4894,16 +4894,16 @@ ImVec2 iam_tween_path(ImGuiID id, ImGuiID channel_id, ImGuiID path_id, float dur
 
 	c->tick(dt);
 
-	// Handle pending
+	
 	if (c->has_pending && c->progress() >= 1.0f) {
 		c->set(c->pending_target, dur, ez, policy);
 		c->has_pending = 0;
 	}
 
-	// Evaluate path at current progress
+	
 	float progress = c->current;
 
-	// Use arc-length parameterization for constant speed if LUT is available
+	
 	if (path->has_arc_lut) {
 		float distance = progress * path->total_length;
 		float t = path->distance_to_t(distance);
@@ -4916,17 +4916,17 @@ ImVec2 iam_tween_path(ImGuiID id, ImGuiID channel_id, ImGuiID path_id, float dur
 float iam_tween_path_angle(ImGuiID id, ImGuiID channel_id, ImGuiID path_id, float dur, iam_ease_desc const& ez, int policy, float dt) {
 	using namespace iam_detail;
 
-	// Apply global time scale
+	
 	dt *= g_time_scale;
 
-	// Get path
+	
 	iam_path_detail::path_data* path = iam_path_detail::get_path(path_id);
 	if (!path || path->segments.Size == 0) {
 		return 0.0f;
 	}
 
-	// Use float channel to track progress (0 to 1)
-	// Use different channel for angle to allow independent queries
+	
+	
 	ImGuiID angle_channel = ImHashStr("_angle", 0, channel_id);
 	ImGuiID key = make_key(id, angle_channel);
 	float_chan* c = g_float.get(key);
@@ -4962,7 +4962,7 @@ float iam_tween_path_angle(ImGuiID id, ImGuiID channel_id, ImGuiID path_id, floa
 
 	float progress = c->current;
 
-	// Use arc-length parameterization for constant speed if LUT is available
+	
 	if (path->has_arc_lut) {
 		float distance = progress * path->total_length;
 		return iam_path_angle_at_distance(path_id, distance);
@@ -4971,9 +4971,9 @@ float iam_tween_path_angle(ImGuiID id, ImGuiID channel_id, ImGuiID path_id, floa
 	return iam_path_angle(path_id, progress);
 }
 
-// ----------------------------------------------------
-// Arc-length parameterization
-// ----------------------------------------------------
+
+
+
 
 void iam_path_build_arc_lut(ImGuiID path_id, int subdivisions) {
 	iam_path_detail::path_data* path = iam_path_detail::get_path(path_id);
@@ -5011,16 +5011,16 @@ ImVec2 iam_path_tangent_at_distance(ImGuiID path_id, float distance) {
 	return path->tangent_at_distance(distance);
 }
 
-// ============================================================
-// PATH MORPHING - Interpolate between two paths
-// ============================================================
+
+
+
 
 namespace iam_morph_detail {
 
-// State for morph tweens
+
 struct morph_state {
-	float blend;         // Current blend value (0 = path_a, 1 = path_b)
-	float path_t;        // Current position along morphed path
+	float blend;         
+	float path_t;        
 	ImGuiID last_frame;
 };
 
@@ -5038,20 +5038,20 @@ morph_state* get_morph_state(ImGuiID id, ImGuiID channel_id) {
 	return s;
 }
 
-// Sample a path at uniform intervals for morphing
+
 void sample_path(ImGuiID path_id, int samples, ImVector<ImVec2>& out_points, bool use_arc_length) {
 	out_points.resize(samples);
 
 	iam_path_detail::path_data* path = iam_path_detail::get_path(path_id);
 	if (!path || path->segments.Size == 0) {
-		// Fill with zeros if path doesn't exist
+		
 		for (int i = 0; i < samples; i++) {
 			out_points[i] = ImVec2(0, 0);
 		}
 		return;
 	}
 
-	// Build arc-length LUT if needed and using arc-length sampling
+	
 	if (use_arc_length && !path->has_arc_lut) {
 		path->build_arc_lut(64);
 	}
@@ -5069,12 +5069,12 @@ void sample_path(ImGuiID path_id, int samples, ImVector<ImVec2>& out_points, boo
 	}
 }
 
-// Interpolate between two point arrays
+
 ImVec2 lerp_sampled(ImVector<ImVec2> const& a, ImVector<ImVec2> const& b, float t, float blend) {
 	int n = a.Size;
 	if (n == 0) return ImVec2(0, 0);
 
-	// Handle endpoints
+	
 	if (t <= 0.0f) {
 		return ImVec2(
 			a[0].x + (b[0].x - a[0].x) * blend,
@@ -5088,7 +5088,7 @@ ImVec2 lerp_sampled(ImVector<ImVec2> const& a, ImVector<ImVec2> const& b, float 
 		);
 	}
 
-	// Find segment
+	
 	float scaled_t = t * (n - 1);
 	int idx = (int)scaled_t;
 	float frac = scaled_t - idx;
@@ -5098,7 +5098,7 @@ ImVec2 lerp_sampled(ImVector<ImVec2> const& a, ImVector<ImVec2> const& b, float 
 		frac = 1.0f;
 	}
 
-	// Interpolate within segment for both paths
+	
 	ImVec2 pa = ImVec2(
 		a[idx].x + (a[idx+1].x - a[idx].x) * frac,
 		a[idx].y + (a[idx+1].y - a[idx].y) * frac
@@ -5108,19 +5108,19 @@ ImVec2 lerp_sampled(ImVector<ImVec2> const& a, ImVector<ImVec2> const& b, float 
 		b[idx].y + (b[idx+1].y - b[idx].y) * frac
 	);
 
-	// Blend between paths
+	
 	return ImVec2(
 		pa.x + (pb.x - pa.x) * blend,
 		pa.y + (pb.y - pa.y) * blend
 	);
 }
 
-// Get tangent from sampled points
+
 ImVec2 tangent_sampled(ImVector<ImVec2> const& a, ImVector<ImVec2> const& b, float t, float blend) {
 	int n = a.Size;
 	if (n < 2) return ImVec2(1, 0);
 
-	// Small delta for numerical derivative
+	
 	float dt = 0.001f;
 	float t0 = ImMax(0.0f, t - dt);
 	float t1 = ImMin(1.0f, t + dt);
@@ -5139,16 +5139,16 @@ ImVec2 tangent_sampled(ImVector<ImVec2> const& a, ImVector<ImVec2> const& b, flo
 	return d;
 }
 
-} // namespace iam_morph_detail
+} 
 
 ImVec2 iam_path_morph(ImGuiID path_a, ImGuiID path_b, float t, float blend, iam_morph_opts const& opts) {
 	using namespace iam_morph_detail;
 
-	// Clamp inputs
+	
 	t = ImClamp(t, 0.0f, 1.0f);
 	blend = ImClamp(blend, 0.0f, 1.0f);
 
-	// Fast path: no blending needed
+	
 	if (blend <= 0.0f) {
 		return iam_path_evaluate(path_a, t);
 	}
@@ -5156,25 +5156,25 @@ ImVec2 iam_path_morph(ImGuiID path_a, ImGuiID path_b, float t, float blend, iam_
 		return iam_path_evaluate(path_b, t);
 	}
 
-	// Sample both paths
+	
 	static ImVector<ImVec2> samples_a;
 	static ImVector<ImVec2> samples_b;
 
 	sample_path(path_a, opts.samples, samples_a, opts.use_arc_length);
 	sample_path(path_b, opts.samples, samples_b, opts.use_arc_length);
 
-	// Interpolate
+	
 	return lerp_sampled(samples_a, samples_b, t, blend);
 }
 
 ImVec2 iam_path_morph_tangent(ImGuiID path_a, ImGuiID path_b, float t, float blend, iam_morph_opts const& opts) {
 	using namespace iam_morph_detail;
 
-	// Clamp inputs
+	
 	t = ImClamp(t, 0.0f, 1.0f);
 	blend = ImClamp(blend, 0.0f, 1.0f);
 
-	// Fast path: no blending needed
+	
 	if (blend <= 0.0f) {
 		return iam_path_tangent(path_a, t);
 	}
@@ -5182,7 +5182,7 @@ ImVec2 iam_path_morph_tangent(ImGuiID path_a, ImGuiID path_b, float t, float ble
 		return iam_path_tangent(path_b, t);
 	}
 
-	// Sample both paths
+	
 	static ImVector<ImVec2> samples_a;
 	static ImVector<ImVec2> samples_b;
 
@@ -5204,21 +5204,21 @@ ImVec2 iam_tween_path_morph(ImGuiID id, ImGuiID channel_id, ImGuiID path_a, ImGu
 	using namespace iam_detail;
 	using namespace iam_morph_detail;
 
-	// Apply global time scale
+	
 	dt *= g_time_scale;
 
-	// Get or create morph state
+	
 	morph_state* ms = get_morph_state(id, channel_id);
 
-	// Use separate float tweens for path progress and blend
+	
 	ImGuiID path_ch = ImHashStr("_morph_path", 0, channel_id);
 	ImGuiID blend_ch = ImHashStr("_morph_blend", 0, channel_id);
 
-	// Animate path progress (0 to 1)
+	
 	ImGuiID path_key = make_key(id, path_ch);
 	float_chan* path_c = g_float.get(path_key);
 
-	// Check if path tween needs update
+	
 	float path_target = 1.0f;
 	if (path_c->target != path_target || path_c->progress() >= 1.0f) {
 		if (policy == iam_policy_cut) {
@@ -5230,11 +5230,11 @@ ImVec2 iam_tween_path_morph(ImGuiID id, ImGuiID channel_id, ImGuiID path_a, ImGu
 	}
 	path_c->tick(dt);
 
-	// Animate morph blend
+	
 	ImGuiID blend_key = make_key(id, blend_ch);
 	float_chan* blend_c = g_float.get(blend_key);
 
-	// Check if blend tween needs update
+	
 	if (fabsf(blend_c->target - target_blend) > 1e-6f || blend_c->progress() >= 1.0f) {
 		if (policy == iam_policy_cut) {
 			blend_c->current = blend_c->start = blend_c->target = target_blend;
@@ -5245,11 +5245,11 @@ ImVec2 iam_tween_path_morph(ImGuiID id, ImGuiID channel_id, ImGuiID path_a, ImGu
 	}
 	blend_c->tick(dt);
 
-	// Store state for queries
+	
 	ms->path_t = path_c->current;
 	ms->blend = blend_c->current;
 
-	// Evaluate morphed path
+	
 	return iam_path_morph(path_a, path_b, ms->path_t, ms->blend, opts);
 }
 
@@ -5260,24 +5260,24 @@ float iam_get_morph_blend(ImGuiID id, ImGuiID channel_id) {
 	return ms ? ms->blend : 0.0f;
 }
 
-// ----------------------------------------------------
-// Quad transform helpers
-// ----------------------------------------------------
+
+
+
 
 void iam_transform_quad(ImVec2* quad, ImVec2 center, float angle_rad, ImVec2 translation) {
 	float cos_a = ImCos(angle_rad);
 	float sin_a = ImSin(angle_rad);
 
 	for (int i = 0; i < 4; i++) {
-		// Translate to origin (relative to center)
+		
 		float x = quad[i].x - center.x;
 		float y = quad[i].y - center.y;
 
-		// Rotate
+		
 		float rx = x * cos_a - y * sin_a;
 		float ry = x * sin_a + y * cos_a;
 
-		// Translate to final position
+		
 		quad[i].x = rx + center.x + translation.x;
 		quad[i].y = ry + center.y + translation.y;
 	}
@@ -5287,41 +5287,41 @@ void iam_make_glyph_quad(ImVec2* quad, ImVec2 pos, float angle_rad, float glyph_
 	float cos_a = ImCos(angle_rad);
 	float sin_a = ImSin(angle_rad);
 
-	// Perpendicular vector (90 degrees rotated from tangent, screen coords Y-down)
+	
 	float perp_x = sin_a;
 	float perp_y = -cos_a;
 
-	// Offset along perpendicular for baseline
+	
 	float base_offset_x = perp_x * baseline_offset;
 	float base_offset_y = perp_y * baseline_offset;
 
-	// Create quad corners (centered horizontally, baseline-aligned vertically)
-	// Forward vector (along path tangent)
+	
+	
 	float fwd_x = cos_a;
 	float fwd_y = sin_a;
 
 	float half_w = glyph_width * 0.5f;
 
-	// Bottom-left
+	
 	quad[0].x = pos.x - fwd_x * half_w + base_offset_x;
 	quad[0].y = pos.y - fwd_y * half_w + base_offset_y;
 
-	// Bottom-right
+	
 	quad[1].x = pos.x + fwd_x * half_w + base_offset_x;
 	quad[1].y = pos.y + fwd_y * half_w + base_offset_y;
 
-	// Top-right
+	
 	quad[2].x = pos.x + fwd_x * half_w + base_offset_x - perp_x * glyph_height;
 	quad[2].y = pos.y + fwd_y * half_w + base_offset_y - perp_y * glyph_height;
 
-	// Top-left
+	
 	quad[3].x = pos.x - fwd_x * half_w + base_offset_x - perp_x * glyph_height;
 	quad[3].y = pos.y - fwd_y * half_w + base_offset_y - perp_y * glyph_height;
 }
 
-// ----------------------------------------------------
-// Text along motion paths
-// ----------------------------------------------------
+
+
+
 
 float iam_text_path_width(char const* text, iam_text_path_opts const& opts) {
 	ImFont* font = opts.font ? opts.font : ImGui::GetFont();
@@ -5343,7 +5343,7 @@ float iam_text_path_width(char const* text, iam_text_path_opts const& opts) {
 		}
 		p += char_len;
 	}
-	// Remove last letter_spacing
+	
 	if (total_width > 0 && opts.letter_spacing != 0) {
 		total_width -= opts.letter_spacing;
 	}
@@ -5354,7 +5354,7 @@ void iam_text_path(ImGuiID path_id, char const* text, iam_text_path_opts const& 
 	iam_path_detail::path_data* path = iam_path_detail::get_path(path_id);
 	if (!path || path->segments.Size == 0 || !text || !*text) return;
 
-	// Ensure path has arc-length LUT for constant-speed text placement
+	
 	if (!path->has_arc_lut) {
 		path->build_arc_lut(64);
 	}
@@ -5365,7 +5365,7 @@ void iam_text_path(ImGuiID path_id, char const* text, iam_text_path_opts const& 
 	FontType* baked = GetBakedFont(font, font_size);
 	if (!baked) return;
 
-	// Calculate text width and starting offset
+	
 	float text_width = iam_text_path_width(text, opts);
 	float path_len = path->total_length;
 
@@ -5377,11 +5377,11 @@ void iam_text_path(ImGuiID path_id, char const* text, iam_text_path_opts const& 
 		case iam_text_align_end:
 			start_offset = path_len - text_width + opts.offset;
 			break;
-		default: // iam_text_align_start
+		default: 
 			break;
 	}
 
-	// Render each character
+	
 	float current_dist = start_offset;
 	char const* p = text;
 
@@ -5402,10 +5402,10 @@ void iam_text_path(ImGuiID path_id, char const* text, iam_text_path_opts const& 
 		float glyph_offset_x = glyph->X0;
 		float glyph_offset_y = glyph->Y0;
 
-		// Position at center of glyph advance
+		
 		float char_center_dist = current_dist + glyph_advance * 0.5f;
 
-		// Skip if outside path bounds
+		
 		if (char_center_dist >= 0 && char_center_dist <= path_len) {
 			ImVec2 pos = path->evaluate_at_distance(char_center_dist);
 			float angle = path->angle_at_distance(char_center_dist);
@@ -5417,35 +5417,35 @@ void iam_text_path(ImGuiID path_id, char const* text, iam_text_path_opts const& 
 			float cos_a = ImCos(angle);
 			float sin_a = ImSin(angle);
 
-			// Perpendicular (up) direction in screen coords (Y-down)
+			
 			float perp_x = sin_a;
 			float perp_y = -cos_a;
 
-			// Calculate quad corners for the glyph
-			// Shift glyph up so it sits ON TOP of the path (path = baseline)
+			
+			
 			float local_x0 = -glyph_advance * 0.5f + glyph_offset_x;
 			float local_x1 = local_x0 + glyph_width;
-			float local_y0 = glyph_offset_y - glyph_height;  // Top of glyph (shifted up)
-			float local_y1 = glyph_offset_y;                  // Bottom of glyph (at path)
+			float local_y0 = glyph_offset_y - glyph_height;  
+			float local_y1 = glyph_offset_y;                  
 
-			// Transform to path coordinates + origin offset
+			
 			float ox = opts.origin.x;
 			float oy = opts.origin.y;
 			ImVec2 corners[4];
-			// Bottom-left (UV: u0, v0)
+			
 			corners[0].x = ox + pos.x + cos_a * local_x0 - perp_x * local_y0;
 			corners[0].y = oy + pos.y + sin_a * local_x0 - perp_y * local_y0;
-			// Bottom-right (UV: u1, v0)
+			
 			corners[1].x = ox + pos.x + cos_a * local_x1 - perp_x * local_y0;
 			corners[1].y = oy + pos.y + sin_a * local_x1 - perp_y * local_y0;
-			// Top-right (UV: u1, v1)
+			
 			corners[2].x = ox + pos.x + cos_a * local_x1 - perp_x * local_y1;
 			corners[2].y = oy + pos.y + sin_a * local_x1 - perp_y * local_y1;
-			// Top-left (UV: u0, v1)
+			
 			corners[3].x = ox + pos.x + cos_a * local_x0 - perp_x * local_y1;
 			corners[3].y = oy + pos.y + sin_a * local_x0 - perp_y * local_y1;
 
-			// Draw textured quad
+			
 			draw_list->PrimReserve(6, 4);
 			draw_list->PrimQuadUV(
 				corners[0], corners[1], corners[2], corners[3],
@@ -5464,12 +5464,12 @@ void iam_text_path_animated(ImGuiID path_id, char const* text, float progress, i
 	iam_path_detail::path_data* path = iam_path_detail::get_path(path_id);
 	if (!path || path->segments.Size == 0 || !text || !*text) return;
 
-	// Ensure path has arc-length LUT
+	
 	if (!path->has_arc_lut) {
 		path->build_arc_lut(64);
 	}
 
-	// Clamp progress
+	
 	progress = ImClamp(progress, 0.0f, 1.0f);
 	if (progress <= 0.0f) return;
 
@@ -5479,7 +5479,7 @@ void iam_text_path_animated(ImGuiID path_id, char const* text, float progress, i
 	FontType* baked = GetBakedFont(font, font_size);
 	if (!baked) return;
 
-	// Calculate text width and starting offset
+	
 	float text_width = iam_text_path_width(text, opts);
 	float path_len = path->total_length;
 
@@ -5495,7 +5495,7 @@ void iam_text_path_animated(ImGuiID path_id, char const* text, float progress, i
 			break;
 	}
 
-	// Count characters for progress calculation
+	
 	int char_count = 0;
 	char const* p = text;
 	while (*p) {
@@ -5506,12 +5506,12 @@ void iam_text_path_animated(ImGuiID path_id, char const* text, float progress, i
 		p += char_len;
 	}
 
-	// How many characters to show
-	int visible_chars = (int)(progress * char_count + 0.999f);  // Round up
+	
+	int visible_chars = (int)(progress * char_count + 0.999f);  
 	float partial_char_alpha = ImFmod(progress * char_count, 1.0f);
 	if (progress >= 1.0f) partial_char_alpha = 1.0f;
 
-	// Render characters
+	
 	float current_dist = start_offset;
 	p = text;
 	int char_idx = 0;
@@ -5549,13 +5549,13 @@ void iam_text_path_animated(ImGuiID path_id, char const* text, float progress, i
 			float perp_x = sin_a;
 			float perp_y = -cos_a;
 
-			// Shift glyph up so it sits ON TOP of the path (path = baseline)
+			
 			float local_x0 = -glyph_advance * 0.5f + glyph_offset_x;
 			float local_x1 = local_x0 + glyph_width;
-			float local_y0 = glyph_offset_y - glyph_height;  // Top of glyph (shifted up)
-			float local_y1 = glyph_offset_y;                  // Bottom of glyph (at path)
+			float local_y0 = glyph_offset_y - glyph_height;  
+			float local_y1 = glyph_offset_y;                  
 
-			// Transform to path coordinates + origin offset
+			
 			float ox = opts.origin.x;
 			float oy = opts.origin.y;
 			ImVec2 corners[4];
@@ -5568,7 +5568,7 @@ void iam_text_path_animated(ImGuiID path_id, char const* text, float progress, i
 			corners[3].x = ox + pos.x + cos_a * local_x0 - perp_x * local_y1;
 			corners[3].y = oy + pos.y + sin_a * local_x0 - perp_y * local_y1;
 
-			// Calculate alpha for this character (fade in last character)
+			
 			ImU32 color = opts.color;
 			if (char_idx == visible_chars - 1 && partial_char_alpha < 1.0f) {
 				ImU32 alpha = (ImU32)((color >> IM_COL32_A_SHIFT) & 0xFF);
@@ -5591,9 +5591,9 @@ void iam_text_path_animated(ImGuiID path_id, char const* text, float progress, i
 	}
 }
 
-// ============================================================
-// TEXT STAGGER - Per-character animation effects
-// ============================================================
+
+
+
 
 float iam_text_stagger_width(char const* text, iam_text_stagger_opts const& opts) {
 	ImFont* font = opts.font ? opts.font : ImGui::GetFont();
@@ -5646,7 +5646,7 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 	float font_size = ImGui::GetFontSize() * opts.font_scale;
 	FontType* baked = GetBakedFont(font, font_size);
 
-	// Count characters
+	
 	int char_count = 0;
 	char const* p = text;
 	while (*p) {
@@ -5679,7 +5679,7 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 			continue;
 		}
 
-		// Calculate character animation progress
+		
 		float char_start_time = char_idx * opts.char_delay;
 		float char_progress = 0.0f;
 
@@ -5690,7 +5690,7 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 			char_progress = iam_detail::eval(opts.ease, local_t);
 		}
 
-		// Skip invisible characters
+		
 		if (char_progress <= 0.0f && opts.effect != iam_text_fx_wave) {
 			cursor_x += glyph->AdvanceX + opts.letter_spacing;
 			p += char_len;
@@ -5698,7 +5698,7 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 			continue;
 		}
 
-		// Calculate effect transforms
+		
 		float alpha = 1.0f;
 		float scale = 1.0f;
 		float offset_x = 0.0f;
@@ -5708,7 +5708,7 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 		switch (opts.effect) {
 			case iam_text_fx_none:
 			case iam_text_fx_typewriter:
-				// Instant appear
+				
 				alpha = char_progress > 0.0f ? 1.0f : 0.0f;
 				break;
 
@@ -5748,7 +5748,7 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 
 			case iam_text_fx_bounce: {
 				alpha = char_progress;
-				// Overshoot effect using back easing
+				
 				float bounce_t = char_progress;
 				if (bounce_t < 1.0f) {
 					bounce_t = bounce_t * bounce_t * ((iam_detail::BACK_OVERSHOOT + 1) * bounce_t - iam_detail::BACK_OVERSHOOT);
@@ -5758,7 +5758,7 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 			}
 
 			case iam_text_fx_wave: {
-				// Continuous wave effect based on time and character index
+				
 				float wave_offset = char_idx * 0.3f;
 				float wave_time = progress * 6.28318f + wave_offset;
 				offset_y = ImSin(wave_time) * opts.effect_intensity * 0.5f;
@@ -5774,13 +5774,13 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 			continue;
 		}
 
-		// Calculate glyph dimensions
+		
 		float glyph_width = (glyph->X1 - glyph->X0);
 		float glyph_height = (glyph->Y1 - glyph->Y0);
 		float glyph_x = cursor_x + glyph->X0 + offset_x;
 		float glyph_y = cursor_y + glyph->Y0 + offset_y;
 
-		// Apply scale around center
+		
 		if (scale != 1.0f) {
 			float center_x = glyph_x + glyph_width * 0.5f;
 			float center_y = glyph_y + glyph_height * 0.5f;
@@ -5790,21 +5790,21 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 			glyph_height *= scale;
 		}
 
-		// Apply color with alpha
+		
 		ImU32 color = opts.color;
 		ImU32 base_alpha = (color >> IM_COL32_A_SHIFT) & 0xFF;
 		ImU32 final_alpha = (ImU32)(base_alpha * alpha);
 		color = (color & ~IM_COL32_A_MASK) | (final_alpha << IM_COL32_A_SHIFT);
 
-		// Render the glyph
+		
 		if (rotation == 0.0f) {
-			// Simple axis-aligned quad
+			
 			ImVec2 p0(glyph_x, glyph_y);
 			ImVec2 p1(glyph_x + glyph_width, glyph_y + glyph_height);
 			draw_list->PrimReserve(6, 4);
 			draw_list->PrimRectUV(p0, p1, ImVec2(glyph->U0, glyph->V0), ImVec2(glyph->U1, glyph->V1), color);
 		} else {
-			// Rotated quad
+			
 			float center_x = glyph_x + glyph_width * 0.5f;
 			float center_y = glyph_y + glyph_height * 0.5f;
 			float cos_r = ImCos(rotation);
@@ -5837,13 +5837,13 @@ void iam_text_stagger(ImGuiID id, char const* text, float progress, iam_text_sta
 	}
 }
 
-// ============================================================
-// NOISE CHANNELS - Perlin/Simplex noise for organic movement
-// ============================================================
+
+
+
 
 namespace iam_noise_detail {
 
-// Permutation table for noise
+
 static int const perm[512] = {
 	151,160,137,91,90,15,131,13,201,95,96,53,194,233,7,225,140,36,103,30,69,142,8,99,37,240,21,10,23,
 	190,6,148,247,120,234,75,0,26,197,62,94,252,219,203,117,35,11,32,57,177,33,88,237,149,56,87,174,20,
@@ -5855,7 +5855,7 @@ static int const perm[512] = {
 	251,34,242,193,238,210,144,12,191,179,162,241,81,51,145,235,249,14,239,107,49,192,214,31,181,199,
 	106,157,184,84,204,176,115,121,50,45,127,4,150,254,138,236,205,93,222,114,67,29,24,72,243,141,128,195,
 	78,66,215,61,156,180,
-	// Repeat
+	
 	151,160,137,91,90,15,131,13,201,95,96,53,194,233,7,225,140,36,103,30,69,142,8,99,37,240,21,10,23,
 	190,6,148,247,120,234,75,0,26,197,62,94,252,219,203,117,35,11,32,57,177,33,88,237,149,56,87,174,20,
 	125,136,171,168,68,175,74,165,71,134,139,48,27,166,77,146,158,231,83,111,229,122,60,211,133,230,220,
@@ -5883,7 +5883,7 @@ inline float grad2d(int hash, float x, float y) {
 	return ((h & 1) ? -u : u) + ((h & 2) ? -2.0f * v : 2.0f * v);
 }
 
-// Simplex-specific gradient (returns values in [-1, 1] range)
+
 inline float grad2d_simplex(int hash, float x, float y) {
 	static float const grad2[][2] = {
 		{1, 0}, {-1, 0}, {0, 1}, {0, -1},
@@ -5965,10 +5965,10 @@ float perlin_3d(float x, float y, float z, int seed) {
 	) * 0.5f;
 }
 
-// Simplex noise 2D
+
 float simplex_2d(float x, float y, int seed) {
-	float const F2 = 0.366025403f; // (sqrt(3) - 1) / 2
-	float const G2 = 0.211324865f; // (3 - sqrt(3)) / 6
+	float const F2 = 0.366025403f; 
+	float const G2 = 0.211324865f; 
 
 	x += seed * 12.9898f;
 	y += seed * 78.233f;
@@ -6018,11 +6018,11 @@ float simplex_2d(float x, float y, int seed) {
 		n2 = t2 * t2 * grad2d_simplex(perm[ii + 1 + perm[jj + 1]], x2, y2);
 	}
 
-	// Scale to approximately [-1, 1] range
+	
 	return 45.23065f * (n0 + n1 + n2);
 }
 
-// Worley/Cellular noise 2D
+
 float worley_2d(float x, float y, int seed) {
 	x += seed * 12.9898f;
 	y += seed * 78.233f;
@@ -6032,18 +6032,18 @@ float worley_2d(float x, float y, int seed) {
 
 	float min_dist = 1e10f;
 
-	// Check 3x3 grid of cells
+	
 	for (int dy = -1; dy <= 1; dy++) {
 		for (int dx = -1; dx <= 1; dx++) {
 			int cx = xi + dx;
 			int cy = yi + dy;
 
-			// Generate pseudo-random point in this cell
+			
 			int h = perm[(cx & 255) + perm[(cy & 255)]];
 			float px = cx + (perm[h] / 255.0f);
 			float py = cy + (perm[(h + 1) & 255] / 255.0f);
 
-			// Distance to point
+			
 			float ddx = x - px;
 			float ddy = y - py;
 			float dist = sqrtf(ddx * ddx + ddy * ddy);
@@ -6054,8 +6054,8 @@ float worley_2d(float x, float y, int seed) {
 		}
 	}
 
-	// Normalize to approximately [-1, 1] range
-	// Typical distances range from 0 to ~1.4
+	
+	
 	return min_dist * 1.4f - 1.0f;
 }
 
@@ -6090,7 +6090,7 @@ float value_noise_2d(float x, float y, int seed) {
 	);
 }
 
-// Noise channel state
+
 struct noise_state {
 	float time;
 	ImGuiID last_frame;
@@ -6108,7 +6108,7 @@ noise_state* get_noise_state(ImGuiID id) {
 	return s;
 }
 
-} // namespace iam_noise_detail
+} 
 
 float iam_noise_2d(float x, float y, iam_noise_opts const& opts) {
 	float total = 0.0f;
@@ -6131,7 +6131,7 @@ float iam_noise_2d(float x, float y, iam_noise_opts const& opts) {
 			case iam_noise_worley:
 				value = iam_noise_detail::worley_2d(nx, ny, opts.seed);
 				break;
-			default: // perlin
+			default: 
 				value = iam_noise_detail::perlin_2d(nx, ny, opts.seed);
 				break;
 		}
@@ -6183,7 +6183,7 @@ ImVec2 iam_noise_channel_vec2(ImGuiID id, ImVec2 frequency, ImVec2 amplitude, ia
 
 	s->time += dt;
 	float nx = iam_noise_2d(s->time * frequency.x, 0.0f, opts);
-	float ny = iam_noise_2d(s->time * frequency.y, 100.0f, opts); // Offset Y to get different values
+	float ny = iam_noise_2d(s->time * frequency.y, 100.0f, opts); 
 	return ImVec2(nx * amplitude.x, ny * amplitude.y);
 }
 
@@ -6213,10 +6213,10 @@ ImVec2 iam_smooth_noise_vec2(ImGuiID id, ImVec2 amplitude, float speed, float dt
 	return iam_noise_channel_vec2(id, ImVec2(speed, speed), amplitude, opts, dt);
 }
 
-// ============================================================
+
 ImVec4 iam_smooth_noise_vec4(ImGuiID id, ImVec4 amplitude, float speed, float dt) {	iam_noise_opts opts;	opts.octaves = 2;	opts.persistence = 0.5f;	return iam_noise_channel_vec4(id, ImVec4(speed, speed, speed, speed), amplitude, opts, dt);}ImVec4 iam_noise_channel_color(ImGuiID id, ImVec4 base_color, ImVec4 amplitude, float frequency, iam_noise_opts const& opts, int color_space, float dt) {	ImVec4 noise = iam_noise_channel_vec4(id, ImVec4(frequency, frequency, frequency, frequency), amplitude, opts, dt);	ImVec4 working;	switch (color_space) {		case iam_col_srgb_linear:			working = iam_detail::color::srgb_to_linear(base_color);			working.x += noise.x; working.y += noise.y; working.z += noise.z; working.w += noise.w;			return iam_detail::color::linear_to_srgb(working);		case iam_col_hsv:			working = iam_detail::color::srgb_to_hsv(base_color);			working.x = ImFmod(working.x + noise.x + 1.0f, 1.0f);			working.y = ImClamp(working.y + noise.y, 0.0f, 1.0f);			working.z = ImClamp(working.z + noise.z, 0.0f, 1.0f);			working.w = ImClamp(working.w + noise.w, 0.0f, 1.0f);			return iam_detail::color::hsv_to_srgb(working);		case iam_col_oklab:			working = iam_detail::color::srgb_to_oklab(base_color);			working.x += noise.x; working.y += noise.y; working.z += noise.z; working.w += noise.w;			return iam_detail::color::oklab_to_srgb(working);		case iam_col_oklch:			working = iam_detail::color::srgb_to_oklch(base_color);			working.x += noise.x; working.y += noise.y;			working.z = ImFmod(working.z + noise.z + 360.0f, 360.0f);			working.w += noise.w;			return iam_detail::color::oklch_to_srgb(working);		default:			return ImVec4(ImClamp(base_color.x + noise.x, 0.0f, 1.0f), ImClamp(base_color.y + noise.y, 0.0f, 1.0f), ImClamp(base_color.z + noise.z, 0.0f, 1.0f), ImClamp(base_color.w + noise.w, 0.0f, 1.0f));	}}ImVec4 iam_smooth_noise_color(ImGuiID id, ImVec4 base_color, ImVec4 amplitude, float speed, int color_space, float dt) {	iam_noise_opts opts;	opts.octaves = 2;	opts.persistence = 0.5f;	return iam_noise_channel_color(id, base_color, amplitude, speed, opts, color_space, dt);}
-// STYLE INTERPOLATION - Animate between ImGuiStyle themes
-// ============================================================
+
+
 
 namespace iam_style_detail {
 
@@ -6227,7 +6227,7 @@ struct registered_style {
 
 static ImPool<registered_style> g_styles;
 
-// Style tween state
+
 struct style_tween_state {
 	ImGuiID target_style;
 	ImGuiID source_style;
@@ -6249,7 +6249,7 @@ inline ImVec2 lerp_vec2(ImVec2 a, ImVec2 b, float t) {
 }
 
 void blend_styles(ImGuiStyle const& a, ImGuiStyle const& b, float t, ImGuiStyle* out, int color_space) {
-	// Blend all float properties
+	
 	out->Alpha = lerp_float(a.Alpha, b.Alpha, t);
 	out->DisabledAlpha = lerp_float(a.DisabledAlpha, b.DisabledAlpha, t);
 	out->WindowRounding = lerp_float(a.WindowRounding, b.WindowRounding, t);
@@ -6271,7 +6271,7 @@ void blend_styles(ImGuiStyle const& a, ImGuiStyle const& b, float t, ImGuiStyle*
 	out->TabBarBorderSize = lerp_float(a.TabBarBorderSize, b.TabBarBorderSize, t);
 	out->SeparatorTextBorderSize = lerp_float(a.SeparatorTextBorderSize, b.SeparatorTextBorderSize, t);
 
-	// Blend vec2 properties
+	
 	out->WindowPadding = lerp_vec2(a.WindowPadding, b.WindowPadding, t);
 	out->WindowMinSize = lerp_vec2(a.WindowMinSize, b.WindowMinSize, t);
 	out->WindowTitleAlign = lerp_vec2(a.WindowTitleAlign, b.WindowTitleAlign, t);
@@ -6284,13 +6284,13 @@ void blend_styles(ImGuiStyle const& a, ImGuiStyle const& b, float t, ImGuiStyle*
 	out->SeparatorTextAlign = lerp_vec2(a.SeparatorTextAlign, b.SeparatorTextAlign, t);
 	out->SeparatorTextPadding = lerp_vec2(a.SeparatorTextPadding, b.SeparatorTextPadding, t);
 
-	// Blend all colors using the existing color space infrastructure
+	
 	for (int i = 0; i < ImGuiCol_COUNT; i++) {
 		out->Colors[i] = iam_detail::color::lerp_color(a.Colors[i], b.Colors[i], t, color_space);
 	}
 }
 
-} // namespace iam_style_detail
+} 
 
 void iam_style_register(ImGuiID style_id, ImGuiStyle const& style) {
 	using namespace iam_style_detail;
@@ -6340,9 +6340,9 @@ void iam_style_tween(ImGuiID id, ImGuiID target_style, float duration, iam_ease_
 
 	style_tween_state* state = g_style_tweens.GetOrAddByKey(id);
 
-	// Check if target changed
+	
 	if (state->target_style != target_style || !state->active) {
-		// Save current style as source
+		
 		ImGuiID source_id = ImHashStr("__current_style_source");
 		iam_style_register_current(source_id);
 
@@ -6367,11 +6367,11 @@ void iam_style_tween(ImGuiID id, ImGuiID target_style, float duration, iam_ease_
 	iam_style_blend(state->source_style, state->target_style, eased_t, state->color_space);
 }
 
-// ============================================================
-// GRADIENT INTERPOLATION
-// ============================================================
+
+
+
 iam_gradient& iam_gradient::add(float position, ImVec4 color) {
-	// Find insertion point to maintain sorted order
+	
 	int insert_idx = positions.Size;
 	for (int i = 0; i < positions.Size; ++i) {
 		if (position < positions[i]) {
@@ -6379,7 +6379,7 @@ iam_gradient& iam_gradient::add(float position, ImVec4 color) {
 			break;
 		}
 	}
-	// Insert at the correct position
+	
 	positions.insert(positions.Data + insert_idx, position);
 	colors.insert(colors.Data + insert_idx, color);
 	return *this;
@@ -6389,10 +6389,10 @@ ImVec4 iam_gradient::sample(float t, int color_space) const {
 	int count = positions.Size;
 	if (count == 0) return ImVec4(1, 1, 1, 1);
 	if (count == 1) return colors[0];
-	// Clamp t
+	
 	if (t <= positions[0]) return colors[0];
 	if (t >= positions[count - 1]) return colors[count - 1];
-	// Find the two stops we are between (positions are already sorted)
+	
 	for (int i = 0; i < count - 1; ++i) {
 		if (t >= positions[i] && t <= positions[i + 1]) {
 			float range = positions[i + 1] - positions[i];
@@ -6426,7 +6426,7 @@ iam_gradient iam_gradient::three_color(ImVec4 start, ImVec4 mid, ImVec4 end) {
 }
 
 iam_gradient iam_gradient_lerp(iam_gradient const& a, iam_gradient const& b, float t, int color_space) {
-	// Strategy: sample both gradients at unified positions and blend
+	
 	ImVector<float> all_positions;
 
 	for (int i = 0; i < a.positions.Size; ++i) {
@@ -6445,7 +6445,7 @@ iam_gradient iam_gradient_lerp(iam_gradient const& a, iam_gradient const& b, flo
 		}
 	}
 
-	// Sort positions
+	
 	for (int i = 0; i < all_positions.Size - 1; ++i) {
 		for (int j = i + 1; j < all_positions.Size; ++j) {
 			if (all_positions[j] < all_positions[i]) {
@@ -6456,7 +6456,7 @@ iam_gradient iam_gradient_lerp(iam_gradient const& a, iam_gradient const& b, flo
 		}
 	}
 
-	// Build result gradient
+	
 	iam_gradient result;
 	for (int i = 0; i < all_positions.Size; ++i) {
 		ImVec4 color_a = a.sample(all_positions[i], color_space);
@@ -6468,12 +6468,12 @@ iam_gradient iam_gradient_lerp(iam_gradient const& a, iam_gradient const& b, flo
 	return result;
 }
 
-// Gradient channel for tweening
+
 namespace iam_gradient_detail {
 
 struct gradient_chan {
 	iam_gradient current, start, target;
-	float dur, t;  // t is cached progress for backward compatibility
+	float dur, t;  
 	double start_time;
 	iam_ease_desc ez;
 	int policy;
@@ -6524,7 +6524,7 @@ struct gradient_chan {
 static ImPool<gradient_chan> g_gradient_pool;
 static unsigned g_gradient_frame = 0;
 
-} // namespace iam_gradient_detail
+} 
 
 iam_gradient iam_tween_gradient(ImGuiID id, ImGuiID channel_id, iam_gradient const& target, float dur, iam_ease_desc const& ez, int policy, int color_space, float dt) {
 	using namespace iam_gradient_detail;
@@ -6534,7 +6534,7 @@ iam_gradient iam_tween_gradient(ImGuiID id, ImGuiID channel_id, iam_gradient con
 	gradient_chan* c = g_gradient_pool.GetOrAddByKey(key);
 	c->last_seen_frame = g_gradient_frame;
 
-	// Fast path: sleeping and target unchanged
+	
 	if (c->sleeping && c->target.stop_count() == target.stop_count()) {
 		bool same = true;
 		for (int i = 0; i < target.stop_count() && same; ++i) {
@@ -6547,7 +6547,7 @@ iam_gradient iam_tween_gradient(ImGuiID id, ImGuiID channel_id, iam_gradient con
 		if (same) return c->current;
 	}
 
-	// Check if target changed
+	
 	bool change = (c->policy != policy) || (c->ez.type != ez.type) ||
 	              (c->ez.p0 != ez.p0) || (c->ez.p1 != ez.p1) || (c->ez.p2 != ez.p2) || (c->ez.p3 != ez.p3) ||
 	              (c->progress() >= 1.0f) || (c->target.stop_count() != target.stop_count());
@@ -6579,20 +6579,20 @@ iam_gradient iam_tween_gradient(ImGuiID id, ImGuiID channel_id, iam_gradient con
 	return c->current;
 }
 
-// ============================================================
-// TRANSFORM INTERPOLATION
-// ============================================================
+
+
+
 
 iam_transform iam_transform::operator*(iam_transform const& other) const {
-	// Combine: first apply other, then this
-	// Result position = this.apply(other.position)
-	// Result rotation = this.rotation + other.rotation
-	// Result scale = this.scale * other.scale
+	
+	
+	
+	
 	iam_transform result;
 	result.scale = ImVec2(scale.x * other.scale.x, scale.y * other.scale.y);
 	result.rotation = rotation + other.rotation;
 
-	// Apply this transform to other's position
+	
 	float c = ImCos(rotation);
 	float s = ImSin(rotation);
 	result.position.x = position.x + (other.position.x * c - other.position.y * s) * scale.x;
@@ -6602,7 +6602,7 @@ iam_transform iam_transform::operator*(iam_transform const& other) const {
 }
 
 ImVec2 iam_transform::apply(ImVec2 point) const {
-	// Apply scale, then rotation, then translation
+	
 	float c = ImCos(rotation);
 	float s = ImSin(rotation);
 	float sx = point.x * scale.x;
@@ -6616,16 +6616,16 @@ ImVec2 iam_transform::apply(ImVec2 point) const {
 iam_transform iam_transform::inverse() const {
 	iam_transform result;
 
-	// Inverse scale
+	
 	result.scale = ImVec2(
 		fabsf(scale.x) > 1e-6f ? 1.0f / scale.x : 1.0f,
 		fabsf(scale.y) > 1e-6f ? 1.0f / scale.y : 1.0f
 	);
 
-	// Inverse rotation
+	
 	result.rotation = -rotation;
 
-	// Inverse translation (apply inverse rotation and scale to negated position)
+	
 	float c = ImCos(-rotation);
 	float s = ImSin(-rotation);
 	result.position.x = (-position.x * c + position.y * s) * result.scale.x;
@@ -6634,9 +6634,9 @@ iam_transform iam_transform::inverse() const {
 	return result;
 }
 
-// Calculate rotation difference based on mode
+
 static float angle_diff_mode(float from, float to, int mode) {
-	// Normalize angles to [0, 2pi)
+	
 	float from_n = ImFmod(from, IAM_2PI);
 	if (from_n < 0) from_n += IAM_2PI;
 	float to_n = ImFmod(to, IAM_2PI);
@@ -6646,30 +6646,30 @@ static float angle_diff_mode(float from, float to, int mode) {
 
 	switch (mode) {
 	case iam_rotation_shortest:
-		// Shortest path: wrap to [-IAM_PI, IAM_PI]
+		
 		if (diff > IAM_PI) diff -= IAM_2PI;
 		else if (diff < -IAM_PI) diff += IAM_2PI;
 		break;
 
 	case iam_rotation_longest:
-		// Longest path: take the long way around
+		
 		if (diff > 0 && diff < IAM_PI) diff -= IAM_2PI;
 		else if (diff < 0 && diff > -IAM_PI) diff += IAM_2PI;
 		break;
 
 	case iam_rotation_cw:
-		// Clockwise (positive): ensure diff is positive
+		
 		if (diff < 0) diff += IAM_2PI;
 		break;
 
 	case iam_rotation_ccw:
-		// Counter-clockwise (negative): ensure diff is negative
+		
 		if (diff > 0) diff -= IAM_2PI;
 		break;
 
 	case iam_rotation_direct:
 	default:
-		// Direct: use raw difference (to - from), no wrapping
+		
 		diff = to - from;
 		break;
 	}
@@ -6677,7 +6677,7 @@ static float angle_diff_mode(float from, float to, int mode) {
 	return diff;
 }
 
-// Legacy helper for internal use (shortest path)
+
 static float angle_diff(float from, float to) {
 	return angle_diff_mode(from, to, iam_rotation_shortest);
 }
@@ -6685,17 +6685,17 @@ static float angle_diff(float from, float to) {
 iam_transform iam_transform_lerp(iam_transform const& a, iam_transform const& b, float t, int rotation_mode) {
 	iam_transform result;
 
-	// Lerp position linearly
+	
 	float pos_x = a.position.x + (b.position.x - a.position.x) * t;
 	float pos_y = a.position.y + (b.position.y - a.position.y) * t;
 	result.position = ImVec2(pos_x, pos_y);
 
-	// Lerp scale linearly
+	
 	float scale_x = a.scale.x + (b.scale.x - a.scale.x) * t;
 	float scale_y = a.scale.y + (b.scale.y - a.scale.y) * t;
 	result.scale = ImVec2(scale_x, scale_y);
 
-	// Lerp rotation using specified mode
+	
 	float diff = angle_diff_mode(a.rotation, b.rotation, rotation_mode);
 	result.rotation = a.rotation + diff * t;
 
@@ -6705,18 +6705,18 @@ iam_transform iam_transform_lerp(iam_transform const& a, iam_transform const& b,
 iam_transform iam_transform_from_matrix(float m00, float m01, float m10, float m11, float tx, float ty) {
 	iam_transform t;
 
-	// Extract translation
+	
 	t.position = ImVec2(tx, ty);
 
-	// Extract scale
+	
 	t.scale.x = sqrtf(m00 * m00 + m10 * m10);
 	t.scale.y = sqrtf(m01 * m01 + m11 * m11);
 
-	// Check for reflection (negative determinant)
+	
 	float det = m00 * m11 - m01 * m10;
 	if (det < 0) t.scale.x = -t.scale.x;
 
-	// Extract rotation
+	
 	t.rotation = atan2f(m10, m00);
 
 	return t;
@@ -6726,21 +6726,21 @@ void iam_transform_to_matrix(iam_transform const& t, float* out_matrix) {
 	float c = ImCos(t.rotation);
 	float s = ImSin(t.rotation);
 
-	// Row-major: [m00 m01 tx; m10 m11 ty]
-	out_matrix[0] = c * t.scale.x;  // m00
-	out_matrix[1] = -s * t.scale.y; // m01
-	out_matrix[2] = t.position.x;   // tx
-	out_matrix[3] = s * t.scale.x;  // m10
-	out_matrix[4] = c * t.scale.y;  // m11
-	out_matrix[5] = t.position.y;   // ty
+	
+	out_matrix[0] = c * t.scale.x;  
+	out_matrix[1] = -s * t.scale.y; 
+	out_matrix[2] = t.position.x;   
+	out_matrix[3] = s * t.scale.x;  
+	out_matrix[4] = c * t.scale.y;  
+	out_matrix[5] = t.position.y;   
 }
 
-// Transform channel for tweening
+
 namespace iam_transform_detail {
 
 struct transform_chan {
 	iam_transform current, start, target;
-	float dur, t;  // t is cached progress for backward compatibility
+	float dur, t;  
 	double start_time;
 	iam_ease_desc ez;
 	int policy;
@@ -6791,7 +6791,7 @@ struct transform_chan {
 static ImPool<transform_chan> g_transform_pool;
 static unsigned g_transform_frame = 0;
 
-} // namespace iam_transform_detail
+} 
 
 iam_transform iam_tween_transform(ImGuiID id, ImGuiID channel_id, iam_transform const& target, float dur, iam_ease_desc const& ez, int policy, int rotation_mode, float dt) {
 	using namespace iam_transform_detail;
@@ -6799,13 +6799,13 @@ iam_transform iam_tween_transform(ImGuiID id, ImGuiID channel_id, iam_transform 
 	dt *= iam_detail::g_time_scale;
 	ImGuiID key = iam_detail::make_key(id, channel_id);
 
-	// Check if channel exists first
+	
 	transform_chan* c = g_transform_pool.GetByKey(key);
 	bool is_new = (c == nullptr);
 	if (is_new) {
 		c = g_transform_pool.GetOrAddByKey(key);
-		// Explicitly initialize new channel
-		c->current = target;  // Start at target position (no animation on first frame)
+		
+		c->current = target;  
 		c->start = target;
 		c->target = target;
 		c->dur = 1e-6f;
@@ -6818,7 +6818,7 @@ iam_transform iam_tween_transform(ImGuiID id, ImGuiID channel_id, iam_transform 
 	}
 	c->last_seen_frame = g_transform_frame;
 
-	// Fast path: sleeping and target unchanged
+	
 	if (c->sleeping) {
 		float pos_diff = fabsf(c->target.position.x - target.position.x) + fabsf(c->target.position.y - target.position.y);
 		float rot_diff = fabsf(angle_diff(c->target.rotation, target.rotation));
@@ -6828,7 +6828,7 @@ iam_transform iam_tween_transform(ImGuiID id, ImGuiID channel_id, iam_transform 
 		}
 	}
 
-	// Check if target changed
+	
 	float pos_diff = fabsf(c->target.position.x - target.position.x) + fabsf(c->target.position.y - target.position.y);
 	float rot_diff = fabsf(angle_diff(c->target.rotation, target.rotation));
 	float scale_diff = fabsf(c->target.scale.x - target.scale.x) + fabsf(c->target.scale.y - target.scale.y);
@@ -6855,9 +6855,9 @@ iam_transform iam_tween_transform(ImGuiID id, ImGuiID channel_id, iam_transform 
 	return c->current;
 }
 
-// ----------------------------------------------------
-// Unified Inspector (combines Debug Window + Animation Inspector)
-// ----------------------------------------------------
+
+
+
 
 void iam_show_unified_inspector(bool* p_open) {
 	if (!ImGui::Begin("ImAnim Inspector", p_open, ImGuiWindowFlags_None)) {
@@ -6866,9 +6866,9 @@ void iam_show_unified_inspector(bool* p_open) {
 	}
 
 	if (ImGui::BeginTabBar("UnifiedInspectorTabs")) {
-		// Debug Tab
+		
 		if (ImGui::BeginTabItem("Debug")) {
-			// Time scale control
+			
 			if (ImGui::CollapsingHeader("Time Scale", ImGuiTreeNodeFlags_DefaultOpen)) {
 				float scale = iam_detail::g_time_scale;
 				ImGui::SliderFloat("Global Time Scale", &scale, 0.0f, 2.0f, "%.2fx");
@@ -6893,7 +6893,7 @@ void iam_show_unified_inspector(bool* p_open) {
 				if (ImGui::SmallButton("2x")) iam_detail::g_time_scale = 2.0f;
 			}
 
-			// Tween stats
+			
 			if (ImGui::CollapsingHeader("Tween Stats", ImGuiTreeNodeFlags_DefaultOpen)) {
 				ImGui::Text("Active Tweens:");
 				ImGui::Indent();
@@ -6911,7 +6911,7 @@ void iam_show_unified_inspector(bool* p_open) {
 				ImGui::Text("Total:  %d", total);
 			}
 
-			// Clip stats
+			
 			if (ImGui::CollapsingHeader("Clip Stats")) {
 				ImGui::Text("Registered Clips: %d", iam_clip_detail::g_clip_sys.clips.Size);
 				ImGui::Text("Active Instances: %d", iam_clip_detail::g_clip_sys.instances.Size);
@@ -6920,9 +6920,9 @@ void iam_show_unified_inspector(bool* p_open) {
 			ImGui::EndTabItem();
 		}
 
-		// Animation Inspector Tab
+		
 		if (ImGui::BeginTabItem("Animations")) {
-			// List active clips/instances
+			
 			auto& instances = iam_clip_detail::g_clip_sys.instances;
 			if (instances.Size == 0) {
 				ImGui::TextDisabled("No active animation instances");
@@ -6943,11 +6943,11 @@ void iam_show_unified_inspector(bool* p_open) {
 			ImGui::EndTabItem();
 		}
 
-		// Performance Tab
+		
 		if (ImGui::BeginTabItem("Performance")) {
 			auto& prof = iam_detail::g_profiler;
 
-			// Enable/disable toggle
+			
 			bool enabled = prof.enabled;
 			if (ImGui::Checkbox("Enable Profiler", &enabled)) {
 				iam_profiler_enable(enabled);
@@ -6960,9 +6960,9 @@ void iam_show_unified_inspector(bool* p_open) {
 			} else {
 				ImGui::Separator();
 
-				// Frame time graph
+				
 				if (ImGui::CollapsingHeader("Frame Time", ImGuiTreeNodeFlags_DefaultOpen)) {
-					// Calculate average frame time
+					
 					float avg_frame_time = 0.0f;
 					float max_frame_time = 0.0f;
 					for (int i = 0; i < iam_detail::PROFILER_HISTORY_SIZE; i++) {
@@ -6974,24 +6974,24 @@ void iam_show_unified_inspector(bool* p_open) {
 					ImGui::Text("Current: %.3f ms | Avg: %.3f ms | Max: %.3f ms",
 						prof.frame_total_time, avg_frame_time, max_frame_time);
 
-					// Plot frame time history
+					
 					char overlay[64];
 					snprintf(overlay, sizeof(overlay), "%.2f ms", (float)prof.frame_total_time);
 					ImGui::PlotLines("##FrameTime", prof.frame_history, iam_detail::PROFILER_HISTORY_SIZE,
 						prof.frame_history_idx, overlay, 0.0f, max_frame_time * 1.2f, ImVec2(-1, 80));
 				}
 
-				// Per-section breakdown
+				
 				if (ImGui::CollapsingHeader("Section Breakdown", ImGuiTreeNodeFlags_DefaultOpen)) {
 					if (prof.section_count == 0) {
 						ImGui::TextDisabled("No profiler sections recorded.");
 						ImGui::TextDisabled("Use iam_profiler_begin(\"name\") and iam_profiler_end() in code.");
 					} else {
 						float avail_width = ImGui::GetContentRegionAvail().x;
-						float col0_width = avail_width * 0.25f;  // Section name
-						float col1_width = avail_width * 0.125f; // Time
-						float col2_width = avail_width * 0.125f; // Calls
-						float col3_width = avail_width * 0.5f;   // Graph (remaining)
+						float col0_width = avail_width * 0.25f;  
+						float col1_width = avail_width * 0.125f; 
+						float col2_width = avail_width * 0.125f; 
+						float col3_width = avail_width * 0.5f;   
 
 						ImGui::Columns(4, "ProfilerSections");
 						ImGui::SetColumnWidth(0, col0_width);
@@ -7007,14 +7007,14 @@ void iam_show_unified_inspector(bool* p_open) {
 						float row_height = ImGui::GetTextLineHeight() * 1.5f;
 						for (int i = 0; i < prof.section_count; i++) {
 							auto& sec = prof.sections[i];
-							// Calculate max for this section's history
+							
 							float sec_max = 0.0f;
 							for (int j = 0; j < iam_detail::PROFILER_HISTORY_SIZE; j++) {
 								if (sec.history[j] > sec_max) sec_max = sec.history[j];
 							}
 							if (sec_max < 0.01f) sec_max = 0.01f;
 
-							// Vertically center text with plot height
+							
 							float text_offset = (row_height - ImGui::GetTextLineHeight()) * 0.5f;
 							ImGui::SetCursorPosY(ImGui::GetCursorPosY() + text_offset);
 							ImGui::Text("%s", sec.name); ImGui::NextColumn();
@@ -7041,9 +7041,9 @@ void iam_show_unified_inspector(bool* p_open) {
 	ImGui::End();
 }
 
-// ----------------------------------------------------
-// Drag Feedback - animated feedback for drag operations
-// ----------------------------------------------------
+
+
+
 
 namespace iam_detail {
 	struct drag_state {
@@ -7100,7 +7100,7 @@ iam_drag_feedback iam_drag_update(ImGuiID id, ImVec2 pos, float dt) {
 
 	if (!state) return fb;
 
-	// Calculate velocity
+	
 	if (dt > 0.0f) {
 		state->velocity.x = (pos.x - state->prev_pos.x) / dt;
 		state->velocity.y = (pos.y - state->prev_pos.y) / dt;
@@ -7132,18 +7132,18 @@ iam_drag_feedback iam_drag_release(ImGuiID id, ImVec2 pos, iam_drag_opts const& 
 
 	state->is_dragging = false;
 
-	// Check for snap targets
+	
 	ImVec2 snap_target = pos;
 	bool should_snap = false;
 
-	// Grid snapping
+	
 	if (opts.snap_grid.x > 0 || opts.snap_grid.y > 0) {
 		if (opts.snap_grid.x > 0) snap_target.x = ImFloor(pos.x / opts.snap_grid.x + 0.5f) * opts.snap_grid.x;
 		if (opts.snap_grid.y > 0) snap_target.y = ImFloor(pos.y / opts.snap_grid.y + 0.5f) * opts.snap_grid.y;
 		should_snap = true;
 	}
 
-	// Point snapping (find closest)
+	
 	if (opts.snap_points && opts.snap_points_count > 0) {
 		float min_dist = FLT_MAX;
 		for (int i = 0; i < opts.snap_points_count; i++) {
@@ -7167,7 +7167,7 @@ iam_drag_feedback iam_drag_release(ImGuiID id, ImVec2 pos, iam_drag_opts const& 
 		state->snap_ease = opts.ease_type;
 	}
 
-	// Update snapping animation
+	
 	if (state->is_snapping) {
 		state->snap_progress += dt / state->snap_duration;
 		if (state->snap_progress >= 1.0f) {
@@ -7197,14 +7197,14 @@ void iam_drag_cancel(ImGuiID id) {
 	}
 }
 
-// ============================================================
-// DEBUG TIMELINE VISUALIZATION
-// ============================================================
+
+
+
 
 void iam_show_debug_timeline(ImGuiID instance_id) {
 	using namespace iam_clip_detail;
 
-	// Brand colors
+	
 	ImU32 const C1 = ZimaBlue;
 	ImU32 const C2 = AgedCopper;
 	ImU32 const C1_dim = IM_COL32(91, 194, 231, 80);
@@ -7217,21 +7217,21 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 	ImU32 const text_color = IM_COL32(180, 185, 195, 255);
 	ImU32 const playhead_color = IM_COL32(255, 255, 255, 220);
 
-	// Find instance
+	
 	iam_instance_data* inst = find_instance(instance_id);
 	if (!inst) {
 		ImGui::TextDisabled("Instance 0x%08X not found", instance_id);
 		return;
 	}
 
-	// Find clip
+	
 	iam_clip_data* clip = find_clip(inst->clip_id);
 	if (!clip) {
 		ImGui::TextDisabled("Clip 0x%08X not found", inst->clip_id);
 		return;
 	}
 
-	// Layout constants
+	
 	float const track_height = 20.0f;
 	float const track_spacing = 2.0f;
 	float const header_height = 22.0f;
@@ -7239,34 +7239,34 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 	float const margin = 4.0f;
 	float const label_width = ImGui::CalcTextSize("float").x + 8.0f;
 
-	// Calculate widget dimensions
+	
 	ImVec2 avail = ImGui::GetContentRegionAvail();
 	int num_tracks = clip->iam_tracks.Size;
-	if (num_tracks == 0) num_tracks = 1;  // At least show something
-	float const progress_bar_height = 24.0f;  // Space for progress bar at bottom
+	if (num_tracks == 0) num_tracks = 1;  
+	float const progress_bar_height = 24.0f;  
 	float total_height = header_height + time_ruler_height + (track_height + track_spacing) * num_tracks + progress_bar_height + margin * 2;
 	float timeline_width = avail.x - label_width - margin * 2;
 	if (timeline_width < 100.0f) timeline_width = 100.0f;
 
-	// Duration, delay, and current time
+	
 	float clip_delay = clip->delay;
 	float duration = clip->duration;
 	if (duration <= 0.0f) duration = 1.0f;
-	float total_duration = clip_delay + duration;  // Total timeline length including delay
+	float total_duration = clip_delay + duration;  
 	float current_time = inst->time;
 	float delay_left = inst->delay_left;
 
-	// Get draw list and cursor position
+	
 	ImDrawList* dl = ImGui::GetWindowDrawList();
 	ImVec2 cp = ImGui::GetCursorScreenPos();
 
-	// Reserve space
+	
 	ImGui::Dummy(ImVec2(avail.x, total_height));
 
-	// Background
+	
 	dl->AddRectFilled(cp, ImVec2(cp.x + avail.x, cp.y + total_height), BG_color, 4.0f);
 
-	// Header - instance info
+	
 	{
 		char header_text[128];
 		if (delay_left > 0) {
@@ -7283,23 +7283,23 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 		dl->AddText(text_pos, inst->playing ? C1 : text_color, header_text);
 	}
 
-	// Timeline area origin (after header, tracks start immediately)
+	
 	float timeline_y = cp.y + header_height * 2.0f;
 	float timeline_x = cp.x + label_width + margin;
 
-	// Draw tracks
+	
 	for (int i = 0; i < clip->iam_tracks.Size; i++) {
 		iam_track& track = clip->iam_tracks[i];
 		float track_y = timeline_y + (track_height + track_spacing) * i;
 
-		// Track background
+		
 		dl->AddRectFilled(
 			ImVec2(timeline_x, track_y),
 			ImVec2(timeline_x + timeline_width, track_y + track_height),
 			BG_track, 2.0f
 		);
 
-		// Track label
+		
 		{
 			char const* type_names[] = { "float", "vec2", "vec4", "int", "color", "float_rel", "vec2_rel", "vec4_rel", "color_rel" };
 			char const* type_name = (track.type >= 0 && track.type < 9) ? type_names[track.type] : "?";
@@ -7309,20 +7309,20 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 			dl->AddText(label_pos, text_color, label);
 		}
 
-		// Draw keyframe segments
-		bool use_coral = (i % 2 == 1);  // Alternate colors
+		
+		bool use_coral = (i % 2 == 1);  
 		ImU32 segment_color = use_coral ? C2_dim : C1_dim;
 		ImU32 segment_active = use_coral ? C2 : C1;
 		ImU32 segment_highlight = use_coral ? C2_highlight : C1_highlight;
-		ImU32 delay_color = IM_COL32(50, 55, 70, 255);  // Dim color for delay zone
+		ImU32 delay_color = IM_COL32(50, 55, 70, 255);  
 
-		// Draw delay zone if clip has delay
+		
 		if (clip_delay > 0) {
 			float delay_end_x = timeline_x + (clip_delay / total_duration) * timeline_width;
 			float seg_y1 = track_y + 2;
 			float seg_y2 = track_y + track_height - 2;
 			dl->AddRectFilled(ImVec2(timeline_x, seg_y1), ImVec2(delay_end_x, seg_y2), delay_color, 2.0f);
-			// Draw dashed pattern to indicate waiting period
+			
 			for (float dx = timeline_x + 4; dx < delay_end_x - 4; dx += 12) {
 				dl->AddLine(ImVec2(dx, seg_y1 + 2), ImVec2(dx + 6, seg_y2 - 2), IM_COL32(70, 75, 90, 255), 1.0f);
 			}
@@ -7332,25 +7332,25 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 			keyframe& key = track.keys[k];
 			float key_time = key.time;
 
-			// Find next keyframe time (or end of clip)
+			
 			float next_time = duration;
 			if (k + 1 < track.keys.Size) {
 				next_time = track.keys[k + 1].time;
 			}
 
-			// Segment positions (offset by clip_delay)
+			
 			float x1 = timeline_x + ((clip_delay + key_time) / total_duration) * timeline_width;
 			float x2 = timeline_x + ((clip_delay + next_time) / total_duration) * timeline_width;
 			float seg_y1 = track_y + 2;
 			float seg_y2 = track_y + track_height - 2;
 
-			// Check if current time is within this segment
+			
 			bool is_active = (current_time >= key_time && current_time < next_time) && delay_left <= 0;
 
-			// Draw segment
+			
 			ImU32 seg_col = is_active ? segment_active : segment_color;
 			if (is_active) {
-				// Glow effect for active segment
+				
 				dl->AddRectFilled(
 					ImVec2(x1 - 1, seg_y1 - 1),
 					ImVec2(x2 + 1, seg_y2 + 1),
@@ -7359,30 +7359,30 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 			}
 			dl->AddRectFilled(ImVec2(x1, seg_y1), ImVec2(x2, seg_y2), seg_col, 2.0f);
 
-			// Draw keyframe marker (diamond/dot at start)
+			
 			float marker_size = 8.0f;
 			ImVec2 marker_center = ImVec2(x1, track_y + track_height / 2);
 			dl->AddCircleFilled(marker_center, marker_size, is_active ? playhead_color : segment_active);
 
-			// Hover detection - keyframe has priority over segment
+			
 			ImVec2 mouse = ImGui::GetMousePos();
-			float hover_radius = 8.0f;  // Larger hover region for keyframe
+			float hover_radius = 8.0f;  
 			float dx = mouse.x - marker_center.x;
 			float dy = mouse.y - marker_center.y;
 			bool keyframe_hovered = (dx * dx + dy * dy <= hover_radius * hover_radius);
 
 			if (keyframe_hovered) {
-				// Highlight hovered keyframe
+				
 				dl->AddCircle(marker_center, marker_size + 3.0f, playhead_color, 0, 2.0f);
 
 				ImGui::BeginTooltip();
 				ImGui::Text("Time: %.3fs", key.time);
 
-				// Display value based on type with color preview
+				
 				switch (key.type) {
 					case iam_chan_float:
 						ImGui::Text("Value: %.4f", key.value[0]);
-						// Show as grayscale color
+						
 						{
 							float v = ImClamp(key.value[0], 0.0f, 1.0f);
 							ImVec4 col(v, v, v, 1.0f);
@@ -7391,7 +7391,7 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 						break;
 					case iam_chan_vec2:
 						ImGui::Text("Value: (%.3f, %.3f)", key.value[0], key.value[1]);
-						// Show XY as RG color
+						
 						{
 							float r = ImClamp(key.value[0], 0.0f, 1.0f);
 							float g = ImClamp(key.value[1], 0.0f, 1.0f);
@@ -7426,7 +7426,7 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 						break;
 				}
 
-				// Easing info
+				
 				char const* ease_names[] = {
 					"linear", "in_quad", "out_quad", "in_out_quad",
 					"in_cubic", "out_cubic", "in_out_cubic",
@@ -7446,14 +7446,14 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 				ImGui::EndTooltip();
 			}
 			else if (mouse.x >= x1 && mouse.x <= x2 && mouse.y >= seg_y1 && mouse.y <= seg_y2) {
-				// Segment hover tooltip (for easing between keyframes)
-				// Highlight hovered segment
+				
+				
 				dl->AddRect(ImVec2(x1, seg_y1), ImVec2(x2, seg_y2), playhead_color, 2.0f, 0, 2.0f);
 
 				ImGui::BeginTooltip();
 				ImGui::Text("Segment: %.2fs - %.2fs", key_time, next_time);
 
-				// Show easing applied from this keyframe to next
+				
 				char const* ease_names[] = {
 					"linear", "in_quad", "out_quad", "in_out_quad",
 					"in_cubic", "out_cubic", "in_out_cubic",
@@ -7482,7 +7482,7 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 			}
 		}
 
-		// Grid lines (every 0.5s or so)
+		
 		float grid_step = 0.5f;
 		if (duration > 10.0f) grid_step = 2.0f;
 		else if (duration > 5.0f) grid_step = 1.0f;
@@ -7492,7 +7492,7 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 		}
 	}
 
-	// If no tracks, show placeholder
+	
 	if (clip->iam_tracks.Size == 0) {
 		float track_y = timeline_y;
 		dl->AddRectFilled(
@@ -7504,21 +7504,21 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 		dl->AddText(text_pos, text_color, "No tracks");
 	}
 
-	// Calculate tracks bottom position
+	
 	float tracks_bottom = timeline_y + (track_height + track_spacing) * ImMax(1, clip->iam_tracks.Size);
 
-	// Time ruler (below tracks)
+	
 	float ruler_y = tracks_bottom + 2;
 	{
-		// Ruler background
+		
 		dl->AddRectFilled(
 			ImVec2(timeline_x, ruler_y),
 			ImVec2(timeline_x + timeline_width, ruler_y + time_ruler_height),
 			BG_track
 		);
 
-		// Time markers (use total_duration to include delay)
-		float time_step = 0.5f;  // Default step
+		
+		float time_step = 0.5f;  
 		if (total_duration > 10.0f) time_step = 2.0f;
 		else if (total_duration > 5.0f) time_step = 1.0f;
 		else if (total_duration < 1.0f) time_step = 0.1f;
@@ -7535,7 +7535,7 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 			}
 		}
 
-		// Draw delay/animation boundary marker if delay exists
+		
 		if (clip_delay > 0) {
 			float delay_x = timeline_x + (clip_delay / total_duration) * timeline_width;
 			dl->AddLine(ImVec2(delay_x, ruler_y), ImVec2(delay_x, ruler_y + time_ruler_height), C1_dim, 2.0f);
@@ -7544,14 +7544,14 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 		}
 	}
 
-	// Draw playhead (account for delay)
+	
 	{
 		float effective_time;
 		if (delay_left > 0) {
-			// During delay: position within the delay zone
+			
 			effective_time = clip_delay - delay_left;
 		} else {
-			// After delay: position within the animation zone
+			
 			effective_time = clip_delay + current_time;
 		}
 
@@ -7559,7 +7559,7 @@ void iam_show_debug_timeline(ImGuiID instance_id) {
 			float playhead_x = timeline_x + (effective_time / total_duration) * timeline_width;
 			dl->AddLine(ImVec2(playhead_x, timeline_y), ImVec2(playhead_x, ruler_y + time_ruler_height), playhead_color, 2.0f);
 
-			// Playhead triangle at top
+			
 			ImVec2 tri[3] = {
 				ImVec2(playhead_x, timeline_y),
 				ImVec2(playhead_x - 5, timeline_y - 8),

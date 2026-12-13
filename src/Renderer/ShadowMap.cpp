@@ -28,7 +28,7 @@ void ShadowMap::Create(uint32_t size, uint32_t layers)
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_BORDER);
-    const float border[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   // вне карты = не в тени
+    const float border[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   
     glTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BORDER_COLOR, border);
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 

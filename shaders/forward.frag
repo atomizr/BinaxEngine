@@ -47,7 +47,7 @@ uniform int   u_HasEnvironment;
 uniform float u_SkyboxRotation;
 uniform float u_SkyboxBrightness;
 
-// Global ambient (Lighting Settings) — должен совпадать с lighting.frag.
+
 uniform vec3  u_AmbientColor;
 uniform float u_AmbientIntensity;
 

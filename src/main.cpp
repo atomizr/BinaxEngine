@@ -22,6 +22,7 @@
 #include "Core/JobSystem.h"
 #include "Utils/Log.h"
 #include "Utils/Paths.h"
+#include "Physics/PhysicsWorld.h"
 #include "Renderer/DeferredRenderer.h"
 #include "Renderer/LightingSettings.h"
 #include "Renderer/Mesh.h"
@@ -53,6 +54,7 @@
 #include "ECS/Components/ReflectionProbeComponent.h"
 #include "Renderer/ReflectionProbeLibrary.h"
 #include "ECS/Systems/AnimationSystem.h"
+#include "Physics/RagdollSystem.h"
 #include "Renderer/Skeleton.h"
 #include "Renderer/AnimationClip.h"
 #include "Renderer/BonePaletteBuffer.h"
@@ -287,11 +289,13 @@ int main()
             BINAX_LOG_INFO("Context version: {}.{} (bindless handles as uvec2)",
                            major, minor);
         }
+        if (!Binax::PhysicsWorld::Get().Init())
+            throw std::runtime_error("Failed to initialize Jolt Physics");
 
         Binax::Timer timer;
         Binax::DeferredRenderer renderer(props.Width, props.Height);
 
-        // ---- Shadow settings (CSM) — одно объявление, до editorUI -----------
+        
         Binax::LightingSettings lightingSettings;
         {
             const std::string newPath =
@@ -389,14 +393,14 @@ int main()
                 EnsureSkyboxExists(registry);
         EnsurePostProcessCfgExists(registry);
 
-        // ---- Rebuild reflection probe library ----------------------------
+        
         {
             auto& lib = Binax::ReflectionProbeLibrary::Get();
             lib.Clear();
 
             auto view = registry.view<Binax::ReflectionProbeComponent>();
 
-            // Первая проба задаёт resolution
+            
             uint32_t firstRes = 256;
             bool haveFirst = false;
             for (auto e : view)
@@ -414,14 +418,14 @@ int main()
                 auto& rp = view.get<Binax::ReflectionProbeComponent>(e);
                 rp.Resolution = firstRes;
                 rp.ProbeIndex = lib.Create(firstRes);
-                rp.NeedsBake  = true;   // по умолчанию — при загрузке файла сбросится
+                rp.NeedsBake  = true;   
             }
 
-            // Попробовать загрузить baked-файл — если совпадает с ожидаемым
+            
             const std::string bakePath =
                 Binax::Paths::Resolve("resources/reflection_bakes.bxbake");
 
-            // Посчитать ожидаемое количество проб
+            
             uint32_t expectedProbes = 0;
             for (auto e : view) { (void)e; ++expectedProbes; }
 
@@ -439,7 +443,7 @@ int main()
                     }
                     else
                     {
-                        // Файл есть, но не совпадает — нужно re-bake
+                        
                         lib.RecreateAtResolution(firstRes);
                         BINAX_LOG_INFO("Bake file mismatch, will re-bake");
                     }
@@ -451,7 +455,7 @@ int main()
         Binax::EditorCamera editorCamera(viewport.GetAspect());
         Binax::EditorUI editorUI(window.GetGLFWWindow(), registry);
         editorUI.SetViewport(&viewport);
-        editorUI.SetLightingSettingsPtr(&lightingSettings); // editorUI уже объявлен
+        editorUI.SetLightingSettingsPtr(&lightingSettings); 
 
         Binax::FrameRenderData frameData;
 
@@ -580,6 +584,12 @@ int main()
             ImGui::Text("PostFX:     %s", s.PostFXActive ? "on" : "off");
 
             ImGui::Separator();
+            ImGui::Separator();
+            ImGui::Text("Physics:    %s",
+                        Binax::PhysicsWorld::Get().IsSimulating() ? "PLAY (F5)" : "edit (F5)");
+            ImGui::Text("Bodies:     %u", Binax::PhysicsWorld::Get().GetBodyCount());
+            ImGui::Text("Step time:  %.2f ms", Binax::PhysicsWorld::Get().GetLastStepMs());
+            ImGui::Separator();
             ImGui::Text("Meshes:     %u", Binax::MeshLibrary::Get().GetMeshCount());
             ImGui::Text("Materials:  %u", Binax::MaterialLibrary::Get().GetMaterialCount());
             ImGui::Text("Instances:  %u", Binax::InstanceBuffer::Get().GetCount());
@@ -684,8 +694,8 @@ int main()
             editorUI.SetCameraMatrices(editorCamera.GetViewMatrix(),
                                        editorCamera.GetProjectionMatrix());
 
-            // FIX #5: если редактор телепортировал камеру (focus / load / undo),
-            // инвалидируем TAA-историю, чтобы не было «фантомов».
+            
+            
             if (editorUI.ConsumeCameraTeleported() ||
                 editorCamera.ConsumeMotionStarted() ||
                 editorCamera.ConsumeMotionStopped())
@@ -695,34 +705,42 @@ int main()
 
             renderer.SetTAAEnabled(frameTAA.Enabled);
             renderer.ClearGBuffer();
-
-            Binax::TransformSystem::UpdateWorldTransforms(registry);
+            if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F5) && !ImGui::GetIO().WantTextInput)
+            {
+                if (Binax::PhysicsWorld::Get().IsSimulating())
+                    Binax::PhysicsWorld::Get().StopSimulation(registry);
+                else
+                    Binax::PhysicsWorld::Get().StartSimulation(registry);
+                renderer.ResetTAAHistory();
+            }
+            Binax::PhysicsWorld::Get().Step(registry, delta);
             Binax::AnimationSystem::Update(registry, delta);
-
+            Binax::RagdollSystem::Update(registry, delta);
+            Binax::TransformSystem::UpdateWorldTransforms(registry);
             Binax::RenderSystem::BuildFrameData(registry, frameData);
 
-            // FIX #57: один upload на кадр. RenderShadowPass / BakeReflectionProbe /
-            // GeometryPass теперь используют уже загруженный SSBO.
+            
+            
             Binax::InstanceBuffer::Get().Upload(frameData.Instances);
 
             collectedLights.clear();
             Binax::RenderSystem::CollectLights(registry, collectedLights);
 
-            // ---- Skybox & PostProcess settings (нужны для shadow и bake) ------
+            
             Binax::SkyboxParams skyboxParams = GatherSkyboxParams(registry);
             Binax::PostProcessSettings postSettings =
                 GatherPostProcessSettings(registry);
             postSettings.AmbientColor = lightingSettings.AmbientColor;
             postSettings.AmbientIntensity = lightingSettings.AmbientIntensity;
 
-            // ---- Shadow pass (получает уже заполненный список светов) --------
+            
             renderer.RenderShadowPass(frameData,
                                       editorCamera.GetViewMatrix(),
                                       editorCamera.GetProjectionMatrix(),
                                       collectedLights,
                                       lightingSettings);
 
-            // ---- Bake reflection probes --------------------------------------
+            
             {
                 static float probeTimer = 0.0f;
                 probeTimer += delta;
@@ -751,8 +769,8 @@ int main()
                     }
                 }
 
-                // Ambient влияет на forward-шейдер, которым запекаются пробы.
-                // При изменении — перезапекаем dirty-пробы новым цветом.
+                
+                
                 static glm::vec3 s_LastProbeAmbient(-1.0f);
                 static float s_LastProbeAmbientInt = -1.0f;
                 if (s_LastProbeAmbient != lightingSettings.AmbientColor ||
@@ -767,7 +785,7 @@ int main()
                 if (probeTimer >= 1.0f)
                     probeTimer = 0.0f;
 
-                // Save to disk если пользователь нажал "Bake + Save"
+                
                 if (editorUI.ConsumePendingSaveProbes())
                 {
                     const std::string bakePath =
@@ -780,13 +798,13 @@ int main()
                 }
             }
 
-            // ---- Geometry pass (один раз!) -----------------------------------
+            
             renderer.GeometryPass(frameData,
                                   editorCamera.GetViewMatrix(),
                                   editorCamera.GetProjectionMatrix());
-            // Пробы запекались ДО GeometryPass со старым ambient-значением
-            // (InstanceBuffer тогда ещё содержал opaque-инстансы).
-            // Если ambient менялся — догоняем ребейком здесь.
+            
+            
+            
             {
                 static glm::vec3 s_RebakedAmbient(-1.0f);
                 static float s_RebakedAmbientInt = -1.0f;
@@ -811,7 +829,7 @@ int main()
                 }
             }
 
-            // ---- Outline pass ------------------------------------------------
+            
             {
                 const auto& selSet = editorUI.GetSelectedEntities();
                 std::vector<entt::entity> selVec(selSet.begin(), selSet.end());
@@ -869,6 +887,9 @@ int main()
         }
 
         BINAX_LOG_INFO("Shutting down...");
+        Binax::RagdollSystem::Shutdown();
+        Binax::PhysicsWorld::Get().Shutdown();
+        Binax::InstanceBuffer::Get().Clear();
 
         Binax::InstanceBuffer::Get().Clear();
         Binax::BonePaletteBuffer::Get().Clear();
@@ -877,7 +898,7 @@ int main()
         Binax::AssetRegistry::Get().Clear();
         Binax::MaterialLibrary::Get().Clear();
 
-        // Автосохранение baked-проб при выходе — ДО Clear()
+        
         {
             auto& lib = Binax::ReflectionProbeLibrary::Get();
             if (lib.GetCount() > 0)

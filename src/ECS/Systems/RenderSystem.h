@@ -47,8 +47,8 @@ struct FrameRenderData
     {
         entt::entity Entity = entt::null;
         InstanceGPU  GPU{};
-        // NOTE: расстояние до камеры здесь не храним — сортировка
-        // делается в ForwardTransparentPass по актуальной cameraPosition.
+        
+        
     };
     std::vector<TransparentInstance> TransparentInstances;
 };
@@ -82,7 +82,7 @@ public:
         const MaterialHandle fallbackMat =
             MaterialLibrary::Get().GetOrCreateDefault();
 
-                // ---- Collect reflection probes ---------------------------------
+                
         struct ProbeLookup {
             glm::vec3 Position;
             glm::vec3 Extents;
@@ -161,7 +161,7 @@ public:
             history.PrevModel = model;
             history.Valid     = true;
 
-            // ---- Transparent → отдельный список -----------------------
+            
             const MaterialBlendMode bm =
                 MaterialLibrary::Get().GetBlendMode(mat);
             if (bm == MaterialBlendMode::Transparent)
@@ -275,9 +275,9 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
         const auto& tr = view.get<Transform>(entity);
         const auto& lc = view.get<LightComponent>(entity);
 
-        // Свет должен светить из world-space. Предпочитаем кэш WorldTransform
-        // (заполняется TransformSystem::UpdateWorldTransforms), с fallback
-        // на локальный Transform — на случай 1-го кадра после создания.
+        
+        
+        
         const glm::mat4 world = [&]() -> glm::mat4
         {
             if (const auto* wt = registry.try_get<WorldTransform>(entity))
@@ -287,8 +287,8 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
 
         const glm::vec3 worldPos(world[3]);
 
-        // Direction: (0,0,-1) под world-матрицей. w=0 → без трансляции.
-        // Нормализуем, чтобы отбросить масштаб родителя.
+        
+        
         glm::vec3 worldDir = glm::vec3(world * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f));
         const float dirLen2 = glm::dot(worldDir, worldDir);
         if (dirLen2 > 1e-8f)
@@ -342,9 +342,9 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
         px = std::clamp(px, 0, w - 1);
         py = std::clamp(py, 0, h - 1);
 
-        // FIX #7a: сохраняем не только READ_FRAMEBUFFER, но и READ_BUFFER.
-        // glReadBuffer() — глобальное состояние; без restore все последующие
-        // glReadPixels в других FBO будут вести себя непредсказуемо.
+        
+        
+        
         GLint prevReadFBO = 0;
         GLint prevReadBuf = GL_COLOR_ATTACHMENT0;
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevReadFBO);
@@ -356,21 +356,21 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
         glReadBuffer(GL_COLOR_ATTACHMENT0);
         glReadPixels(px, py, 1, 1, GL_RGBA, GL_FLOAT, worldPos);
 
-        // FIX #7a: восстанавливаем READ_BUFFER тоже.
+        
         glReadBuffer((GLenum)prevReadBuf);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prevReadFBO);
 
         const glm::vec3 p(worldPos[0], worldPos[1], worldPos[2]);
 
-        // Фон (skybox) — нет попадания
+        
         if (p.x == 0.0f && p.y == 0.0f && p.z == 0.0f)
             return entt::null;
 
-        // FIX #7a: раньше искали только среди opaque; прозрачные (стекло,
-        // вода) не выбирались кликом. Теперь проверяем оба списка. При
-        // коллизии предпочитаем тот, что ближе к камере — но т.к. на входе
-        // нет cameraPosition, берём первое попадание в opaque (он был
-        // отрисован раньше), затем fallback на transparent.
+        
+        
+        
+        
+        
         auto pointInAABB = [&](const InstanceGPU& inst, const glm::vec3& wp) -> bool
         {
             if (!MeshLibrary::Get().IsValid(inst.MeshId))
@@ -380,7 +380,7 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
             const glm::mat4 invModel = glm::inverse(inst.Model);
             const glm::vec3 lp = glm::vec3(invModel * glm::vec4(wp, 1.0f));
 
-            // 0.5% допуск — компенсирует FP-погрешность при обратной матрице
+            
             const glm::vec3 ext = (mesh.AABBMax - mesh.AABBMin) * 0.005f;
 
             return lp.x >= mesh.AABBMin.x - ext.x && lp.x <= mesh.AABBMax.x + ext.x &&
@@ -396,7 +396,7 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
                 return frame.InstanceEntities[i];
         }
 
-        // FIX #7a: прозрачные тоже выбираемы
+        
         for (const auto& ti : frame.TransparentInstances)
         {
             if (ti.Entity == entt::null) continue;

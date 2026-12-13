@@ -17,7 +17,7 @@ ReflectionProbeLibrary& ReflectionProbeLibrary::Get()
 void ReflectionProbeLibrary::RecreateArray(uint32_t resolution, uint32_t count)
 {
     count = std::min<uint32_t>(count, kMaxProbes);
-    resolution = std::clamp<uint32_t>(resolution, 16u, 4096u);   // ← FIX #10
+    resolution = std::clamp<uint32_t>(resolution, 16u, 4096u);   
 
     const uint32_t oldCount      = m_Count;
     const uint32_t oldResolution = m_Resolution;
@@ -47,14 +47,14 @@ void ReflectionProbeLibrary::RecreateArray(uint32_t resolution, uint32_t count)
     glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 
-    // ---- Копируем старые слои, если разрешение совпадает ----------------
+    
     if (oldTex && oldCount > 0 && oldResolution == resolution)
     {
         const uint32_t layersToCopy = std::min(oldCount, count);
 
-        // FIX #21: старый путь делал FBO-switch + blit на каждый layer
-        // (24 итерации при 4 пробах). glCopyImageSubData копирует весь
-        // массив за один вызов — GL 4.3+ / ARB_copy_image.
+        
+        
+        
         if (GLAD_GL_VERSION_4_3 || GLAD_GL_ARB_copy_image)
         {
             glCopyImageSubData(
@@ -65,8 +65,8 @@ void ReflectionProbeLibrary::RecreateArray(uint32_t resolution, uint32_t count)
         }
         else
         {
-            // Fallback для очень старых драйверов (движку требуется 4.6,
-            // но оставляем на случай отладки на чужой машине).
+            
+            
             GLint prevRead = 0, prevDraw = 0;
             glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevRead);
             glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDraw);
@@ -131,7 +131,7 @@ uint32_t ReflectionProbeLibrary::Create(uint32_t resolution)
         return 0;
     }
 
-    // Расширяем массив на 1 пробу, сохраняя resolution
+    
     RecreateArray(m_Resolution, m_Count + 1);
     return m_Count;
 }
@@ -186,11 +186,11 @@ void ReflectionProbeLibrary::RecreateAtResolution(uint32_t resolution)
     RecreateArray(resolution, m_Count);
 }
 
-// ---------------------------------------------------------------------------
-// Save / Load
-// ---------------------------------------------------------------------------
+
+
+
 namespace {
-constexpr uint32_t kFileMagic   = 0x42505842u;  // "BXPB"
+constexpr uint32_t kFileMagic   = 0x42505842u;  
 constexpr uint32_t kFileVersion = 1u;
 }
 
@@ -203,7 +203,7 @@ bool ReflectionProbeLibrary::SaveToFile(const std::string& path) const
     }
 
     const uint32_t pixels = m_Resolution * m_Resolution * 6 * m_Count;
-    std::vector<uint16_t> data(pixels * 4);   // RGBA half-float
+    std::vector<uint16_t> data(pixels * 4);   
 
     glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, m_TextureArray);
     glGetTexImage(GL_TEXTURE_CUBE_MAP_ARRAY, 0,
@@ -264,9 +264,9 @@ bool ReflectionProbeLibrary::LoadFromFile(const std::string& path)
         return false;
     }
 
-    // FIX #10: защита от переполнения uint32_t и неадекватных размеров.
-    // pixels = res * res * 6 * count должен влезть в uint32_t и в память.
-    constexpr uint32_t kMaxResolution = 4096;   // 4K кубемап — разумный потолок
+    
+    
+    constexpr uint32_t kMaxResolution = 4096;   
     if (resolution > kMaxResolution)
     {
         BINAX_LOG_ERROR("ReflectionProbeLibrary::LoadFromFile: resolution {} "
@@ -277,7 +277,7 @@ bool ReflectionProbeLibrary::LoadFromFile(const std::string& path)
 
     const uint64_t pixels64 =
         static_cast<uint64_t>(resolution) * resolution * 6ull * count;
-    if (pixels64 == 0 || pixels64 > (1ull << 28))   // 268M пикселей ≈ 2 GB в half
+    if (pixels64 == 0 || pixels64 > (1ull << 28))   
     {
         BINAX_LOG_ERROR("ReflectionProbeLibrary::LoadFromFile: suspicious pixel "
                         "count {} in '{}'", pixels64, path);

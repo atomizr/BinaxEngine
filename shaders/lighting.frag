@@ -13,7 +13,7 @@ uniform int       u_HasSSAO;
 uniform float     u_SSAOIntensity;
 uniform int       u_HasOutline;
 
-// Global ambient (Lighting Settings). Black = pure realism.
+
 uniform vec3  u_AmbientColor;
 uniform float u_AmbientIntensity;
 

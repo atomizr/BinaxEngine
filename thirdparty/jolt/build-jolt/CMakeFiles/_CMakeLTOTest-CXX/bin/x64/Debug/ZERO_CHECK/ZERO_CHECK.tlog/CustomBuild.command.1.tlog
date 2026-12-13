@@ -1,0 +1,10 @@
+^C:\USERS\USER\DESKTOP\JOLTPHYSICS-5.5.0\BUILD-JOLT\CMAKEFILES\_CMAKELTOTEST-CXX\BIN\CMAKEFILES\E254915836EF0B4AC9389B22F639F66C\GENERATE.STAMP.RULE
+setlocal
+"D:\Softs\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -SC:/Users/User/Desktop/JoltPhysics-5.5.0/build-jolt/CMakeFiles/_CMakeLTOTest-CXX/src -BC:/Users/User/Desktop/JoltPhysics-5.5.0/build-jolt/CMakeFiles/_CMakeLTOTest-CXX/bin --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Users/User/Desktop/JoltPhysics-5.5.0/build-jolt/CMakeFiles/_CMakeLTOTest-CXX/bin/lto-test.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

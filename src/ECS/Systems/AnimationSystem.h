@@ -50,9 +50,13 @@ public:
                                      UpdateAnimator(*animators[i], delta, skelLib, animLib);
                              });
         }
+        UploadPalettes(registry);
+    }
+    static void UploadPalettes(entt::registry &registry)
+    {
+        auto &skelLib = SkeletonLibrary::Get();
         static std::vector<glm::mat4> staging;
         staging.clear();
-
         auto meshView = registry.view<Transform, MeshComponent>();
         for (auto e : meshView)
         {

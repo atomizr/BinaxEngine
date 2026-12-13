@@ -24,6 +24,23 @@ if (NOT EXISTS ${ASSIMP_INCLUDE}/assimp/scene.h)
 endif()
 # <<< ASSIMP
 
+# >>> JOLT — пути к прекомпилированному Jolt из thirdparty/jolt
+set(JOLT_DIR     ${THIRDPARTY_DIR}/jolt)
+set(JOLT_INCLUDE ${JOLT_DIR})
+set(JOLT_LIBRARY ${JOLT_DIR}/build-jolt/Release/Jolt.lib)
+set(JOLT_DLL     ${JOLT_DIR}/build-jolt/Release/Jolt.dll)
+
+if (NOT EXISTS ${JOLT_LIBRARY})
+    message(FATAL_ERROR "Jolt lib not found at ${JOLT_LIBRARY}")
+endif()
+if (NOT EXISTS ${JOLT_DLL})
+    message(FATAL_ERROR "Jolt dll not found at ${JOLT_DLL}")
+endif()
+if (NOT EXISTS ${JOLT_INCLUDE}/Jolt/Jolt.h)
+    message(FATAL_ERROR "Jolt headers not found at ${JOLT_INCLUDE}/Jolt")
+endif()
+# <<< JOLT
+
 set(SOURCES
     src/main.cpp
     src/Core/Input.cpp
@@ -70,6 +87,9 @@ set(SOURCES
     src/Reflect/Reflection.cpp
     src/Reflect/ComponentRegistry.cpp
     src/Reflect/EngineReflection.cpp
+    src/Physics/PhysicsWorld.cpp
+    src/Physics/PhysicsShapeFactory.cpp
+    src/Physics/RagdollSystem.cpp
 
     ${THIRDPARTY_DIR}/glad/src/glad.c
     ${THIRDPARTY_DIR}/imgui/imgui.cpp
@@ -113,10 +133,17 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${THIRDPARTY_DIR}/spdlog
     ${THIRDPARTY_DIR}/stb
     ${ASSIMP_INCLUDE}          # >>> ASSIMP
+    ${JOLT_INCLUDE}            # >>> JOLT
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
-    IMGUI_IMPL_OPENGL_LOADER_GLAD
+  IMGUI_IMPL_OPENGL_LOADER_GLAD
+  JPH_SHARED_LIBRARY
+  JPH_DEBUG_RENDERER
+  JPH_PROFILE_ENABLED
+  JPH_FLOATING_POINT_EXCEPTIONS_ENABLED
+  JPH_OBJECT_STREAM
+  JPH_OBJECT_LAYER_BITS=16
 )
 
 if (WIN32)
@@ -137,6 +164,7 @@ target_link_libraries(${PROJECT_NAME}
     ${GLFW_LIBRARY}
     ${OPENGL_LIBRARIES}
     ${ASSIMP_LIBRARY}          # >>> ASSIMP
+    ${JOLT_LIBRARY}            # >>> JOLT
 )
 
 # >>> ASSIMP — копировать DLL рядом с BinaxEngine.exe
@@ -147,6 +175,15 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMENT "Copying assimp-vc143-mt.dll to output directory"
 )
 # <<< ASSIMP
+
+# >>> JOLT — копировать DLL рядом с BinaxEngine.exe
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${JOLT_DLL}
+        $<TARGET_FILE_DIR:${PROJECT_NAME}>
+    COMMENT "Copying Jolt.dll to output directory"
+)
+# <<< JOLT
 
 if (EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD

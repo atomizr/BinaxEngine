@@ -40,9 +40,9 @@ public:
 
     
     static constexpr float kMaxPitchRadians = 1.5690511f;
-        // FIX(TAA): сообщаем наружу, когда камера начала/закончила движение —
-    // main loop сбрасывает TAA-историю, чтобы не было фантомов при
-    // стоп-кадре и при первом кадре после остановки.
+        
+    
+    
     bool ConsumeMotionStarted()
     {
         const bool v = m_MotionStarted;
@@ -80,7 +80,7 @@ private:
     bool  m_MouseOver  = false;
     bool  m_GizmoActive = false;
     bool  m_WasRightPressed = false;
-    bool  m_JustCaptured    = false;   // ← FIX #9
+    bool  m_JustCaptured    = false;   
 
     void UpdateMatrices();
     void RebuildOrientation();

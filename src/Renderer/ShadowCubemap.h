@@ -3,8 +3,8 @@
 
 namespace Binax {
 
-// GL_TEXTURE_CUBE_MAP_ARRAY — по кубу на point light.
-// Layer индекс в glFramebufferTextureLayer: cubeIndex * 6 + faceIndex.
+
+
 class ShadowCubemap
 {
 public:

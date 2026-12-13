@@ -20,8 +20,8 @@ enum class ShadowMode
 
 enum class ShadowResolutionMode
 {
-    Global = 0,   // использовать ShadowSettings::GlobalResolution
-    Custom = 1,   // ShadowResolution для этого источника
+    Global = 0,   
+    Custom = 1,   
 };
 
 struct LightComponent
@@ -33,14 +33,14 @@ struct LightComponent
     float InnerCutoff = 0.9f;
     float OuterCutoff = 0.8f;
 
-    // ---- Shadow (Directional only, пока) ---------------------------------
-    // FIX #11: не называем поле так же, как тип — иначе затенение типа
-    // и сюрпризы при `decltype`, `using namespace`, ADL.
+    
+    
+    
     ShadowMode           Mode           = ShadowMode::None;
     ShadowResolutionMode ResolutionMode = ShadowResolutionMode::Global;
-    int                  ShadowResolution     = 2048;   // при Custom: 512/1024/2048/4096
-    float                ShadowStrength       = 1.0f;   // 0..1 = насколько тёмная тень
-    float                BiasMultiplier       = 1.0f;   // × глобальный DepthBias
+    int                  ShadowResolution     = 2048;   
+    float                ShadowStrength       = 1.0f;   
+    float                BiasMultiplier       = 1.0f;   
 };
 
 }

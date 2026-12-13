@@ -48,7 +48,7 @@ struct PostProcessComponent
     float BloomIntensity = 0.15f;
 
 
-        // ---- SSAO ---------------------------------------------------------
+        
     bool  SSAOEnabled   = true;
     float SSAORadius    = 0.5f;
     float SSAOIntensity = 1.0f;
@@ -56,7 +56,7 @@ struct PostProcessComponent
     float SSAOPower     = 1.5f;
     int   SSAOSamples   = 16;
 
-        // ---- Volumetric Fog (God Rays) ------------------------------------
+        
     bool      VolumetricFogEnabled          = false;
     glm::vec3 VolumetricFogColor            = glm::vec3(1.0f, 0.95f, 0.85f);
     float     VolumetricFogIntensity        = 1.0f;
@@ -68,7 +68,7 @@ struct PostProcessComponent
     int       VolumetricFogBlurIterations   =  2;
     float     VolumetricFogScattering       =  0.5f;
 
-        // Noise (движение "дыма")
+        
     bool      VolumetricFogNoiseEnabled   = false;
     float     VolumetricFogNoiseSpeed     = 0.5f;
     float     VolumetricFogNoiseScale     = 0.1f;

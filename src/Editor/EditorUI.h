@@ -48,7 +48,7 @@ public:
     Console& GetConsole() { return m_Console; }
     ShaderEditor& GetShaderEditor() { return m_ShaderEditor; }
     bool IsViewportStatsVisible() const { return m_ShowViewportStats; }
-    // ---- View Mode (только редактор, НЕ сериализуется) --------------
+    
     enum class ViewMode : int
     {
         Base = 0,
@@ -106,11 +106,11 @@ private:
     bool m_ShowInspector  = true;
     bool m_ViewportHovered = false;
     char m_HierarchySearch[128] = {};
-    bool m_HierarchyDirty = true;   // FIX #63
+    bool m_HierarchyDirty = true;   
     std::unordered_map<entt::entity, std::vector<entt::entity>> m_HierarchyCache;
     std::vector<entt::entity> m_HierarchyRootsCache;
-    void RebuildHierarchyCache();                 // FIX #63
-    void InvalidateHierarchyCache() { m_HierarchyDirty = true; }  // FIX #63
+    void RebuildHierarchyCache();                 
+    void InvalidateHierarchyCache() { m_HierarchyDirty = true; }  
     bool m_FocusSearch = false;
     glm::mat4 m_ViewMatrix       = glm::mat4(1.0f);
     glm::mat4 m_ProjectionMatrix = glm::mat4(1.0f);
@@ -188,7 +188,7 @@ private:
     std::string CaptureScene() const;
     void RestoreScene(const std::string& state);
 
-    // ---- Import dialog ------------------------------------------------------
+    
     enum class ImportScaleMode { AutoFit, Original, Custom };
     struct PendingImportState
     {
@@ -215,13 +215,14 @@ private:
     void DrawLightingSettingsWindow();
     void CreateReflectionProbeEntity();
     void DrawReflectionProbeGizmos();
+    void DrawColliderGizmos();
     bool m_PendingSaveProbes = false;
-    bool m_HasUnsavedChanges      = false;   // FIX #34
-    bool m_RequestDiscardConfirm  = false;   // FIX #34
+    bool m_HasUnsavedChanges      = false;   
+    bool m_RequestDiscardConfirm  = false;   
     bool m_CameraTeleported = false;
     void MarkCameraTeleported() { m_CameraTeleported = true; }
     void RebuildReflectionProbeLibrary();
-    void DrawDiscardConfirmDialog();         // FIX #34
+    void DrawDiscardConfirmDialog();         
 };
 
 }

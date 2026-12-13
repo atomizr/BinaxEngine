@@ -80,7 +80,7 @@ bool PostProcessSerializer::Save(entt::registry& registry, const std::string& fi
     j["ssaoPower"]     = c->SSAOPower;
     j["ssaoSamples"]   = c->SSAOSamples;
 
-        // ---- Volumetric Fog -----------------------------------------------
+        
     j["volFogEnabled"]        = c->VolumetricFogEnabled;
     SetVec3(j, "volFogColor", c->VolumetricFogColor);
     j["volFogIntensity"]      = c->VolumetricFogIntensity;

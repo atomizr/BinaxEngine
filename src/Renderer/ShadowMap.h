@@ -11,8 +11,8 @@ public:
     void Create(uint32_t size, uint32_t layers);
     void Destroy();
 
-    void BindLayer(uint32_t layer);   // привязка FBO + viewport
-    void Bind(uint32_t slot) const;   // привязка текстуры (sampler2DArray)
+    void BindLayer(uint32_t layer);   
+    void Bind(uint32_t slot) const;   
 
     uint32_t GetSize()   const { return m_Size; }
     uint32_t GetLayers() const { return m_Layers; }
