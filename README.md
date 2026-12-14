@@ -2,24 +2,24 @@
 
 <p align="center">
 <b>A custom game engine and editor built with C++20 / OpenGL 4.6</b><br>
-Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes<br>
-Skeletal animation · Multithreaded job system · ECS · GPU-driven pipeline · Built-in scene editor
+Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes · ECS · GPU-driven pipeline · Skeletal animation · Jolt physics · Ragdoll · Built-in scene editor
 </p>
 
 <p align="center">
 <a href="https://github.com/atomizr/BinaxEngine/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 <img alt="Language" src="https://img.shields.io/badge/language-C%2B%2B20-orange.svg">
 <img alt="OpenGL" src="https://img.shields.io/badge/OpenGL-4.6-5586a4.svg">
+<img alt="Physics" src="https://img.shields.io/badge/physics-Jolt%205.5-9cf.svg">
 <img alt="Status" src="https://img.shields.io/badge/status-work%20in%20progress-yellow.svg">
 </p>
 
 ## 📖 About
 
-**Binax Engine** is a game engine and scene editor being developed from scratch in C++20 using OpenGL 4.6 Core. The project serves as a hands-on learning and experimentation platform for studying the internals of modern graphics engines — from deferred rendering and PBR to GPU-driven rendering, skeletal animation, multithreaded simulation and ECS architecture.
+**Binax Engine** is a game engine and scene editor written from scratch in C++20 on OpenGL 4.6 Core. It began as a hands-on platform for studying the internals of modern graphics engines — deferred rendering, PBR, GPU-driven draws, ECS — and is now growing a gameplay layer on top: skeletal animation, rigid-body physics and ragdolls.
 
-The engine includes a full-featured editor with a scene hierarchy, component inspector, gizmos, material editor, in-editor shader editor with live reload, embedded console, object picking, multi-selection, undo/redo, reflection probes with bake persistence, an animation inspector with timeline scrubbing, and JSON serialization.
+The editor ships with a scene hierarchy, a reflection-driven inspector, gizmos, a material editor, an in-editor shader editor with live reload, an embedded console, object picking, multi-selection, undo/redo, reflection-probe baking with persistence, and JSON serialization.
 
-> ⚠️ The project is under active development. APIs and file formats may change without backward compatibility.
+> ⚠️ Under active development. APIs and file formats may change without backward compatibility.
 
 ---
 
@@ -27,360 +27,223 @@ The engine includes a full-featured editor with a scene hierarchy, component ins
 
 ### Graphics & Rendering
 
-- **Deferred Shading** with a G-Buffer (positions + probe index, normals, albedo + AO, material parameters, velocity).
-- **PBR lighting** with support for up to **32 light sources**: directional, point, and spot lights.
-- **Shadows for all light types:**
-  - **Directional** — Cascaded Shadow Maps (1–4 cascades, practical split scheme, texel snapping, PCF soft shadows).
-  - **Spot** — per-light shadow map layer (up to 4 spot casters, PCF soft).
-  - **Point** — cubemap array shadows (up to 2 point casters, 4-tap PCF).
-  - Global `lighting.bxdata` settings: resolution, cascade count, max distance, depth/normal bias, softness, fade-out. Legacy `shadows.bxdata` is auto-migrated.
-- **Global ambient** (Lighting Settings): color + intensity, from pure realism (black) to fully flat visibility.
-- **SSAO** (Screen-Space Ambient Occlusion):
-  - Half-resolution raymarch with 4–32 hemisphere samples.
-  - Depth-aware bilinear upsample in `lighting.frag` (rejects samples across depth discontinuities).
-  - Two-pass separable bilateral blur (edge-preserving, H + V).
-- **Volumetric Fog / God Rays** as a post-process:
-  - Half-res raymarch through the CSM shadow map with height mask and Henyey-Greenstein phase factor.
-  - Animated 3D value-noise FBM for drifting "smoke" inside the light shafts.
-  - N-iteration separable gaussian blur, additive composite into HDR before TAA.
-- **Reflection probes** (box zones):
-  - Editor-visible wireframe boxes.
-  - Bake into a `GL_TEXTURE_CUBE_MAP_ARRAY` (up to 4 probes, 128/256/512/1024 per set).
-  - Box projection (parallax-corrected) per probe, optional skybox inclusion.
-  - Binary bake persistence to `resources/reflection_bakes.bxbake`.
-  - Skinned characters are baked in their current pose.
-- **Materials:**
-  - Shader types: `Lit` (full PBR + IBL), `Simple Lit` (no PBR maps, no IBL), `Unlit` (albedo + emissive).
-  - Blend modes: `Opaque` (G-Buffer), `Alpha Test` (G-Buffer + discard), `Transparent` (sorted forward pass on top of HDR).
-  - Bindless textures (`GL_ARB_bindless_texture`).
-- **GPU-driven rendering:**
-  - Compute-shader frustum culling at the instance-group level.
-  - Indirect draws (`glMultiDrawElementsIndirectCount`).
-  - Instancing with SSBOs for instances, materials, meshes, **bone palettes**, and per-group draw templates.
-- **Selection outline** — screen-space dilate around selected objects, shares G-Buffer depth for correct occlusion, **skin-aware** (follows the animated pose).
-- **Wireframe overlay** — editor-only mesh edges over the shaded image, **skin-aware**, adjustable color/opacity.
-- **Skybox** — cubemap with rotation and adjustable brightness.
-- **Post-processing:** ACES / Reinhard / Filmic / AgX / Linear tonemapping, TAA (Halton jitter + YCoCg neighborhood clip), FXAA, Bloom, Motion Blur with depth rejection, Vignette, Film Grain, Chromatic Aberration, Lens Distortion, Fog (linear / exp / exp²), Color grading (exposure / contrast / saturation / temperature / tint / LGG).
+- **Deferred shading** with a 5-target G-Buffer (position + probe index, normal + unlit flag, albedo + AO, material params, velocity).
+- **PBR lighting** — up to 32 lights: directional, point, spot. Cook-Torrance GGX + Smith + Schlick.
+- **Shadows for every light type**
+  - Directional — Cascaded Shadow Maps (1–4 cascades, practical split scheme, texel snapping, PCF).
+  - Spot — up to 4 casters in a `GL_TEXTURE_2D_ARRAY`, PCF soft.
+  - Point — up to 2 casters in a `GL_TEXTURE_CUBE_MAP_ARRAY`, 4-tap PCF around a tangent frame.
+  - Global `lighting.bxdata`: resolution, cascade count, max distance, depth/normal bias, softness, fade-out.
+- **SSAO** — half-res raymarch (4–32 hemisphere samples), depth-aware bilinear upsample, two-pass separable bilateral blur.
+- **Volumetric fog / god rays** — half-res raymarch through the CSM with height mask and Henyey-Greenstein phase; animated 3D value-noise FBM for drifting smoke; separable blur + additive composite before TAA.
+- **Reflection probes** — box zones, parallax-corrected box projection, bake into a cubemap array (up to 4 probes, 128–1024 px), optional skybox in the bake, binary persistence to `.bxbake`.
+- **Materials** — shader types `Lit` / `Simple Lit` / `Unlit`; blend modes `Opaque` / `Alpha Test` / `Transparent` (sorted forward pass); bindless textures (`GL_ARB_bindless_texture`).
+- **GPU-driven pipeline** — compute-shader frustum culling per instance-group, `glMultiDrawElementsIndirectCount`, SSBOs for instances / materials / meshes / bone palettes / draw templates.
+- **Post-processing** — ACES / Reinhard / Filmic / AgX / Linear tonemapping, TAA (Halton jitter + YCoCg neighbourhood clip), FXAA, bloom (13-tap downsample + tent upsample), motion blur with depth rejection, vignette, film grain, chromatic aberration, lens distortion, distance fog, full colour grading (lift/gamma/gain).
+- **Selection outline** — screen-space dilate sharing G-Buffer depth for correct occlusion.
+- **Wireframe overlay** — editor-only debug view with adjustable colour and opacity.
+- **Skybox** — cubemap with rotation and brightness.
 
-### 🦴 Skeletal Animation
+### Skeletal Animation
 
-- **Assimp-based import** of skeletons and clips from `.fbx`, `.gltf`, `.glb`, `.dae`, and any other supported format.
-- **Handle-based animation assets:**
-  - `SkeletonLibrary` → `.bxskel` (JSON): full node hierarchy, per-bone offset matrices, global inverse transform, cached bind palette.
-  - `AnimationLibrary` → `.bxanim` (JSON): per-node TRS channels, seconds-based keys, duration, source ticks-per-second.
-- **Correct assimp skinning math:** `boneMatrix = GlobalInverse * animatedNodeWorld * OffsetMatrix`. Animation channels target *nodes*; nodes without channels keep their bind transform. Constant extrapolation (clamp) at clip boundaries.
-- **GPU skinning** through a single bone-palette SSBO (binding 3) shared by all passes: geometry, forward transparent, directional/spot/point shadows, reflection probe bakes, outline and wireframe.
-- **Per-mesh bone remap** — vertex bone indices are u8 and mesh-local, so a skeleton can be arbitrarily large while each mesh references up to 256 bones.
-- **Up to 4 influences per vertex**, normalized and encoded as `u8` weights (`aiProcess_LimitBoneWeights`), with largest-remainder rounding so weights always sum to 255.
-- **Animation-only files supported** — import a Mixamo *"Without Skin"* FBX directly onto an existing character. `AI_SCENE_FLAGS_INCOMPLETE` scenes are accepted when animations are present.
-- **`AnimatorComponent`** — skeleton reference, clip list, current clip, speed, looping, play/pause, scrubbable timeline.
-- **Hierarchy-driven binding** — a skinned mesh finds its animator through the `ParentComponent` chain, so links survive undo/redo, duplication and scene reload without storing entity IDs.
-- **Bind-pose fallback** — meshes without an animator (or with a missing skeleton) render in bind pose instead of disappearing.
-- **Rig mismatch diagnostics** — the importer logs how many animation channels match the target skeleton's node names.
+- **Skinned import via Assimp** — up to 4 influences per vertex, weights packed as normalized `u8`, per-mesh bone remap, bind-palette generation.
+- **GPU skinning** in `geometry.vert`, `forward.vert`, `shadow_depth*.vert`, `outline.vert`, `wireframe.vert` — bone palettes streamed through a shared SSBO.
+- **Assets** — `SkeletonAsset` (`.bxskel`) and `AnimationClip` (`.bxanim`) as JSON, with node hierarchy, default TRS, bone offsets and global inverse.
+- **Multithreaded posing** — animator evaluation runs on the engine `JobSystem` (`ParallelFor` with adaptive grain size); worker count is adjustable live from the Stats panel.
+- **Animator inspector** — clip picker, play/pause/restart, loop toggle, timeline scrubbing, skeleton bone count, "Import Animation…" onto an existing rig (with channel-match diagnostics for mismatched rigs).
+- **Evaluation cache** — palettes are only re-evaluated when time / clip / skeleton actually change.
 
-### 🧵 Multithreading
+### Physics — Jolt Physics 5.5.0
 
-- **`Core/JobSystem`** — a lightweight worker pool with `ParallelFor`:
-  - Dynamic chunk claiming via atomics (automatic load balancing across skeletons of different complexity).
-  - Generation-based completion barrier that guarantees job lifetime (no use-after-free of stack-allocated jobs).
-  - The main thread participates in the work instead of blocking.
-  - Adaptive grain size (~4 chunks per participant).
-- **Parallel pose evaluation** — `AnimationSystem` phase 1 runs across workers over raw component pointers. Workers never touch the EnTT registry structure or OpenGL; staging and SSBO upload stay on the main thread.
-- **Dirty-skip optimization** — paused or unchanged poses are not re-evaluated, so a paused crowd costs almost nothing.
-- **Runtime tuning** — `Anim Workers` slider in the Stats panel (0 = single-threaded), applied on slider release. Defaults to `logical cores − 1`.
-- Deterministic results: parallel and single-threaded paths produce identical poses.
+- **`RigidbodyComponent`** — Static / Kinematic / Dynamic, mass, linear & angular damping, gravity toggle, per-axis position and rotation locks (mapped to Jolt `EAllowedDOFs`).
+- **Colliders** — `BoxColliderComponent`, `SphereColliderComponent`, `CapsuleColliderComponent`, each with local offset, trigger flag, friction and restitution. Offset is baked into a `RotatedTranslatedShape`; entity scale is baked into the shape.
+- **Collider-only entities act as static bodies** — a Rigidbody is optional.
+- **Fixed 60 Hz timestep** with an accumulator and up to 4 substeps per frame; frame delta clamped to 100 ms.
+- **Multithreaded** — `JobSystemThreadPool` with `max(1, hardware_concurrency() - 1)` worker threads; the calling thread also executes jobs, so a 2C/4T CPU saturates all four logical cores. Deterministic regardless of thread count.
+- **Signature-based body sync** — a hash of Transform scale + rigidbody + collider fields drives automatic body recreation when you edit a shape in the Inspector; external transform edits are detected and pushed into the simulation.
+- **Kinematic bodies** are driven with `MoveKinematic` each substep, so they push dynamic bodies correctly.
+- **Play / Stop (F5)** — snapshots transforms on Play, restores them on Stop, and invalidates motion-blur history so there is no ghosting.
+- **Editor integration** — collider wireframe gizmos (triggers drawn dimmed), Play/Stop button, live velocity + awake/sleeping readout in the Inspector, body count and step time in Stats.
+- Built for a **pure SSE2 target** (no AVX/FMA), so it runs on older CPUs.
+
+### Ragdoll
+
+- **`RagdollComponent`** on any entity with an Animator — automatic bone selection by anatomical name priority (hips → spine → legs → neck/head → arms → feet/hands), with an exclusion list for fingers, toes, twist/IK/helper bones, plus an optional substring **Bone Filter** and a **Max Bodies** cap.
+- **Capsule bodies built in world space** from the live animated pose — fully root-scale aware (works with centimetre-exported models squeezed by a `0.017` transform scale).
+- **Anatomical joints**
+  - Knees and elbows → `HingeConstraint`. The hinge axis is derived from the actual bend direction in the build pose (`cross(parentDir, childDir)`), with a character-forward fallback for perfectly straight limbs. Limits are computed from the current bend angle, giving ~140° of flexion and almost no hyperextension.
+  - Spine, neck, head, shoulders, hips, hands, feet → `SwingTwistConstraint` with per-joint cone and twist limits.
+  - Per-joint friction torque to damp high-frequency flopping.
+- **Volume-proportional masses** with clamped ratios (3 %–35 % of total mass) — avoids the inertia mismatch that makes naive ragdolls jitter.
+- **Self-collision filtering** via a per-ragdoll `GroupFilterTable`: pairs within two steps of the bone tree and pairs that already overlap in the build pose are disabled; everything else collides, so limbs cannot pass through the torso.
+- **Phase machine** — `Kinematic` (bodies follow animation) → `BlendingIn` → `Dynamic` → `GettingUp` (bodies interpolate back into the animated pose) → `Kinematic`.
+- **Correct skinning** — the whole node hierarchy is rebuilt in one pass, so bones without bodies (fingers, twist bones, props) follow their physical parents instead of freezing in place.
+- **Inspector controls** — Activate Ragdoll / Get Up, Rebuild, live body count, physics weight and phase.
 
 ### Architecture
 
-- **ECS** based on [EnTT](https://github.com/skypjack/entt) — components: `Transform`, `WorldTransform`, `PrevTransform`, `MeshComponent`, `MaterialComponent`, `CameraComponent`, `LightComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset` (transient), `EntityFlags`, `ParentComponent`, `NameComponent`, `SystemEntityTag`.
-- **Systems:** `TransformSystem` (cached world matrices, cycle protection), `AnimationSystem` (parallel pose evaluation → palette staging → GPU upload), `RenderSystem` (frame data build, light collection, GPU picking).
-- **Entity flags** (`Enabled` / `Static`) — Unity-style toggle in the Inspector header; disabled entities are grayed out in the Hierarchy and skipped by the renderer.
-- **Transform hierarchy** with cached world matrices and depth-limited cycle protection.
-- **Reflection system** for automatic inspector widget generation and serialization, with per-field `VisibleWhen` predicates, `ReadOnly` and `Transient` markers.
-- **JSON serialization with versioning:**
-
-  | Format | Type | Contents |
-  |---|---|---|
-  | `.bxlvl` (v4) | JSON | Scene: entities, components, parent links, asset references by name |
-  | `.bxmat` | JSON | Material: shader type, blend mode, PBR factors, texture paths |
-  | `.bxskel` | JSON | Skeleton: node tree, bone offsets, global inverse |
-  | `.bxanim` | JSON | Animation clip: TRS channels, duration, ticks-per-second |
-  | `.bxdata` | JSON | Post-processing and lighting settings |
-
-- **Binary caches:**
-
-  | Format | Contents |
-  |---|---|
-  | `.bxmesh` (v2) | Vertices + indices, optional skin block (skeleton name + per-mesh bone remap). **v1 files still load.** |
-  | `.bxbake` | Pre-baked reflection cubemaps — reload without re-baking |
-
-- **Snapshot-based Undo/Redo** — serializes the whole scene to JSON on every edit; 30-state history, automatic pruning on new branch.
+- **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`.
+- **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing + palette upload), `PhysicsWorld`, `RagdollSystem`.
+- **Custom reflection** (`BINAX_REFLECT`) with per-field ranges, speeds, enum tables, asset types, read-only/transient flags and `VisibleWhen` predicates — drives both the Inspector and serialization automatically.
+- **JobSystem** — worker pool with `ParallelFor(count, grainSize, fn)`, live worker-count control.
+- **Serialization** — scene `.bxlvl` (v4), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`; binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
+- **Undo/Redo** — full-scene JSON snapshots, 30-state history with branch pruning.
 
 ### Editor
 
-- **Modern dark theme** — rounded corners, white accent, OKLAB-based color interpolation.
-- **Animated UI** powered by [ImAnim](https://github.com/SoufianeKHIAT/im_anim).
-- **Hierarchy** with drag-and-drop parenting, search, multi-select, per-object enable/disable, context menu (Duplicate / Delete / Unparent / **Import Animation…**), and:
-  - File menu: Save / Load.
-  - Settings menu: Lighting Settings.
-  - `+ New` menu: Create Empty · Light (Directional / Spot / Point) · Reflection Box · Import Mesh… · Primitives (Cube).
-- **Inspector** powered by reflection — automatic widgets for all registered components, with custom sections for:
-  - `Material` — shader type, blend mode, texture slots, Make Unique, usage counter.
-  - `Reflection Probe` — resolution, Bake Now / Bake + Save / Load From File.
-  - `Animator` — clip dropdown, Play/Pause, Restart, Loop, timeline scrubber, speed, Import Animation button.
-- **Viewport** with gizmos ([ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo)): translate, rotate, scale with grid snapping, World/Local toggle.
-- **Debug gizmos:** light gizmos (point range circles, spot cones, directional arrow) and reflection probe boxes.
-- **Object picking** — click any mesh in the viewport to select it (reads G-Buffer position, no CPU raycasts).
-- **Multi-selection** — `Shift + Click` in viewport or hierarchy.
-- **Undo / Redo** — `Ctrl + Z` / `Ctrl + Y` / `Ctrl + Shift + Z`.
-- **Material editor** — edit PBR parameters and assign textures.
-- **In-editor shader editor** (`F4`) — tabbed GLSL editor with syntax highlighting; save triggers `DeferredRenderer::ReloadShaders()` for instant feedback. Includes all shadow, SSAO, volumetric-fog, probe, skinning, outline and wireframe shaders.
-- **Embedded console** (`~`) — filter by level, full-text search, auto-scroll. Custom `spdlog` sink (8192-entry ring buffer).
-- **Toast notifications** ([imgui-notify](https://github.com/patrickcjk/imgui-notify) + Font Awesome 5).
-- **Stats overlay** — FPS graph, frame budget bar, draw calls, vertices, triangles, visible/culled instances, TAA/PostFX state, mesh/material/instance counts, VSync toggle, GPU culling toggle, **Anim Workers slider**.
-- **Import dialog** — bounds preview, mesh/material/bone/clip counts, Auto-fit / Original / Custom scale, floor recenter (disabled for skinned meshes), UV V/U flip and normal flip fix-ups, auto-focus on the imported model.
-
----
-
-## 🎬 Animation Workflow
-
-1. **Import a skinned model** — `+ New → Import Mesh…` → pick an `.fbx` with bones. The dialog shows bone and clip counts; `Place on floor` is disabled (recentering would break the bind pose). Import creates a **root entity with `AnimatorComponent`** and parented mesh children.
-2. **Play** — select the root, open the `Animator` section in the Inspector: pick a clip, hit Play, scrub the timeline, adjust Speed and Loop.
-3. **Add animations from separate files** — select the character root → right-click in Hierarchy → **Import Animation…** → pick an animation-only FBX (e.g. Mixamo *"Without Skin"*). The clip is saved as `.bxanim` and appended to the animator. `Import Mesh…` also accepts animation-only files when an Animator is selected.
-4. **Check the console** — the importer logs `N/M channels match skeleton`. Zero matches means the rigs use different node names (see Known Limitations).
-5. **Save** (`Ctrl+S`) — skeleton, clips and animator state are persisted; skinned meshes are cached as `.bxmesh` v2 with their bone remap.
-6. **Scale the crowd** — duplicate with `Ctrl+D`, then tune `Anim Workers` in the Stats panel to trade CPU cores for framerate.
+- Modern dark theme with a white accent, OKLAB colour interpolation, animated UI via [ImAnim](https://github.com/SoufianeKHIAT/im_anim).
+- Hierarchy with drag-and-drop reparenting, search, multi-select, per-object enable/disable, context menus (duplicate / delete / unparent / import animation).
+- Reflection-driven Inspector with custom sections for Material, Reflection Probe, Animator, Rigidbody, Colliders and Ragdoll.
+- Viewport gizmos ([ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo)) — translate / rotate / scale, world/local toggle, grid snapping.
+- Debug gizmos — lights (point range circles, spot cones, directional arrows), reflection probe boxes, collider wireframes.
+- Object picking by reading the G-Buffer position (no CPU raycasts).
+- Material editor, in-editor shader editor (**F4**) with syntax highlighting and hot reload, embedded console (**`~`**) backed by an 8192-entry ring-buffer spdlog sink.
+- Import dialog — bounds preview, auto-fit / original / custom scale, floor recentering, UV and normal flip fix-ups, skinned-model detection.
+- Stats overlay — FPS graph, frame budget bar, draw calls, vertices, triangles, visible/culled instances, TAA/PostFX state, physics bodies and step time, animation worker slider.
+- Toast notifications ([imgui-notify](https://github.com/patrickcjk/imgui-notify) + Font Awesome 5).
 
 ---
 
 ## 🛠️ Tech Stack
 
 | Category | Technology |
-|---|---|
-| Language | C++20 |
+| --- | --- |
+| Language | C++20 (MSVC 19.44+, `/GR-` — no RTTI) |
 | Graphics | OpenGL 4.6 Core |
+| Physics | [Jolt Physics 5.5.0](https://github.com/jrouwe/JoltPhysics) (shared lib, SSE2) |
 | Windowing / Input | [GLFW](https://www.glfw.org/) |
 | OpenGL Loader | [GLAD](https://github.com/Dav1dde/glad) |
 | Math | [glm](https://github.com/g-truc/glm) |
 | ECS | [EnTT](https://github.com/skypjack/entt) |
 | Editor UI | [Dear ImGui](https://github.com/ocornut/imgui) + [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo) |
 | UI Animation | [ImAnim](https://github.com/SoufianeKHIAT/im_anim) |
-| Toast Notifications | [imgui-notify](https://github.com/patrickcjk/imgui-notify) |
+| Toasts | [imgui-notify](https://github.com/patrickcjk/imgui-notify) |
 | Icons | Font Awesome 5 (embedded `fa_solid_900`) |
-| Code Editor | Custom `TextEditor` (based on [BalazsJako/ImGuiColorTextEdit](https://github.com/BalazsJako/ImGuiColorTextEdit)) |
-| Logging | [spdlog](https://github.com/gabime/spdlog) |
+| Code Editor | Custom `TextEditor` (based on [ImGuiColorTextEdit](https://github.com/BalazsJako/ImGuiColorTextEdit)) |
+| Logging | [spdlog](https://github.com/gabime/spdlog) + custom ring-buffer sink |
 | Image Loading | [stb_image](https://github.com/nothings/stb) |
-| Model & Animation Import | [Assimp](https://github.com/assimp/assimp) (static, `assimp-vc143-mt`) |
+| Model / Animation Import | [Assimp](https://github.com/assimp/assimp) (static, `assimp-vc143-mt`) |
 | JSON | [nlohmann/json](https://github.com/nlohmann/json) |
-| Threading | `std::thread` / `std::atomic` (custom `JobSystem`, no external deps) |
-| Build System | CMake |
+| Threading | Custom `JobSystem` + Jolt `JobSystemThreadPool` |
+| Build System | CMake 3.20+ |
 
 ---
 
 ## 🆕 Recently Added
 
-### Skeletal Animation
+### Jolt Physics integration
+`PhysicsWorld` singleton with a pImpl Jolt core, `PhysicsShapeFactory` (box / sphere / capsule + offset wrap), two broad-phase layers (`NON_MOVING` / `MOVING`), fixed-step accumulator, signature-driven body lifecycle, kinematic driving, Play/Stop with transform restore, and multithreaded job execution.
 
-- **`SkeletonAsset` / `SkeletonLibrary`** (`.bxskel`) — flattened node hierarchy (parent-before-child order), per-bone `OffsetMatrix`, `GlobalInverse`, decomposed default TRS per node, cached bind palette. Handle-based, name-indexed, JSON persistence with `LoadAll` / `SaveAll`.
-- **`AnimationClip` / `AnimationLibrary`** (`.bxanim`) — per-node position/rotation/scale channels, keys converted from ticks to seconds at import, binary-search sampling with `lerp` / `slerp`, constant clamp outside the key range.
-- **`BonePaletteBuffer`** — one SSBO (binding 3) holding every instance's palette slice per frame, with capacity doubling and an identity fallback for empty frames.
-- **`AnimatorComponent`** — `SkeletonName`, `ClipNames`, `CurrentClip`, `Speed`, `Looping`, `Playing` are serialized; `Time`, asset handles, computed `Palette` and dirty-tracking fields are runtime-only (never reflected, never serialized).
-- **`SkinnedBoneOffset`** — transient per-frame marker written by `AnimationSystem`, not registered in the component registry (invisible in the Inspector, never serialized).
-- **`AnimationSystem`** — three phases: parallel animator update → main-thread per-mesh palette staging with bone remap → single GPU upload.
-- **`MeshImporter`** — extracts the node tree, deduplicates bones across submeshes, encodes normalized u8 weights, builds per-mesh remap tables, and imports every `aiAnimation` in the file (including animation-only scenes).
-- **`MeshCache` v2** — optional skin block after the vertex/index payload; v1 caches remain readable.
-- **`MeshLibrary::MeshSkinData`** — side table keyed by mesh handle: `HasSkin`, `SkeletonName`, resolved handle, `BoneRemap`.
-- **`RenderSystem`** — writes `BoneOffset` and `InstanceFlags::Skinned` for both opaque and transparent instances.
-- **Skin-aware outline and wireframe** — `outline.vert` and `wireframe.vert` now read the instance and bone SSBOs, so selection outlines and mesh edges follow the animated pose instead of the bind pose.
-- **Editor integration** — Animator inspector with transport controls and timeline, `Import Animation…` in the hierarchy context menu and inspector, animation-only import through `Import Mesh…`, animator state copied on duplication, `Place on floor` blocked for skinned meshes.
-- **Import structure** — skinned models create a root Animator entity with the model transform and identity-transform children, so AutoFit scaling and root rotation work without touching vertex data.
+### Skeletal animation pipeline
+Assimp skin extraction with weight normalization, `.bxskel` / `.bxanim` asset libraries, `BonePaletteBuffer` SSBO, GPU skinning across every vertex shader that draws geometry, parallel animator evaluation, and a full Animator inspector with timeline scrubbing.
 
-### Multithreaded Animation Evaluation
+### Ragdoll system
+Automatic bone selection, world-space capsule fitting, hinge/swing-twist anatomical joints, volume-based mass distribution, `GroupFilterTable` self-collision, four-phase blend machine and single-pass hierarchy reconstruction that keeps non-simulated bones attached to their physical parents.
 
-- **`Core/JobSystem`** — worker pool + `ParallelFor(count, grainSize, fn)` with atomic chunk claiming and a generation-based barrier. The main thread works alongside the workers. `Init` / `Shutdown` / `SetWorkerCount` with runtime restart between frames.
-- **Parallel phase 1** — animators are collected into a pointer array on the main thread; workers only touch their own components, read-only asset libraries and a `thread_local` scratch buffer. No EnTT structural changes and no GL calls outside the main thread.
-- **Dirty-skip** — `LastEvalTime` / `LastEvalClip` / `LastEvalSkeleton` comparison skips re-evaluation for paused or static poses.
-- **Stats panel slider** — `Anim Workers` (0 … logical cores), applied on `IsItemDeactivatedAfterEdit` so dragging doesn't thrash thread creation.
-- **Measured impact** — 150 animated skeletons dropped below 60 FPS single-threaded; with workers enabled the pose evaluation cost scales down near-linearly with cores.
-
-### Shadows — CSM / Spot / Point
-
-- `LightingSettings` (`lighting.bxdata`, v2): enabled toggle, cascade count (1–4), global resolution (512–4096), max distance, split lambda, depth bias, normal bias, softness, fade-out distance, **global ambient color + intensity**. Settings → Lighting Settings; auto-saves on change. Legacy `shadows.bxdata` is migrated on first load.
-- **Directional CSM** — practical split scheme with texel snapping, PCF soft shadows via `sampler2DArray`, slope-scaled depth bias + normal offset bias.
-- **Spot shadows** — up to 4 casters, per-light layer in a `GL_TEXTURE_2D_ARRAY`, PCF soft.
-- **Point shadows** — up to 2 casters, per-light cubemap in a `GL_TEXTURE_CUBE_MAP_ARRAY`, 4-tap PCF.
-- `LightComponent`: `ShadowMode` (None/Hard/Soft), `ShadowResolutionMode`, `ShadowResolution`, `ShadowStrength`, `BiasMultiplier`.
-- Shadow depth shaders are hot-reloadable and **skin-aware**.
-
-### SSAO
-
-- Half-resolution pass with 4–32 hemisphere samples, two-pass separable bilateral blur (H → V).
-- Depth-aware bilinear upsample in `lighting.frag` — no halo around silhouettes.
-- Multiplies ambient only (not direct lighting, not emissive).
-- Configurable: `Enabled`, `Radius`, `Intensity`, `Bias`, `Power`, `Samples`.
-
-### Volumetric Fog / God Rays
-
-- Half-res raymarch through the CSM shadow map with height mask and Henyey-Greenstein phase.
-- Animated 2-octave 3D value-noise FBM per step — drifting smoke inside the shafts.
-- N-iteration separable gaussian blur, additive composite into HDR before TAA.
-- Auto-picks the first shadowed Directional as the sun; uses non-jittered projection so fog doesn't flicker under TAA.
-
-### Materials — Blend Modes and Shader Types
-
-- `MaterialShaderType`: `Lit`, `Simple Lit`, `Unlit`.
-- `MaterialBlendMode`: `Opaque`, `Alpha Test` (cutoff slider), `Transparent` (sorted back-to-front forward pass, depth-tested against opaque, no depth write).
-- Alpha multiplier and cutoff packed into free `MaterialGPU` slots — layout preserved at 128 bytes.
-- All persisted to `.bxmat`.
-
-### Reflection Probes
-
-- `ReflectionProbeComponent`: `BoxExtents`, `Realtime`, `BoxProjection`, `ReflectSkybox`, `Resolution`, `ProbeIndex` (transient), `NeedsBake` (transient).
-- `ReflectionProbeLibrary`: cube array (up to 4 probes), `RecreateArray` preserves baked layers via `glCopyImageSubData` / `glBlitFramebuffer`.
-- Bake renders 6 faces via `forward.frag` (PBR + IBL, backface culling on), optional skybox background.
-- Sampled with `textureLod(probeCubeArray, reflDir, roughness * 4)` and parallax-corrected box projection.
-- Persistence (`.bxbake`): magic `BXPB`, `RGBA/HALF_FLOAT` payload; auto-load on scene start when count/resolution match, auto-save on shutdown.
-
-### Model Import — Assimp
-
-- Formats: `.obj`, `.fbx`, `.gltf`, `.glb`, `.dae`, `.3ds`, `.stl`, `.ply`, `.blend`, `.x`.
-- Post-processing: triangulation, smooth normals, tangent space, vertex welding, sort-by-primitive-type, **limit bone weights**.
-- Per-mesh materials with albedo, metallic, roughness, AO, emissive and texture paths auto-resolved relative to the model file.
-- Skeletons, bone weights and animation clips extracted in the same pass.
-- Imported meshes cached as `.bxmesh` v2 in `resources/imported/`, referenced via `MeshComponent::SourcePath`.
-
-### Hierarchy, Gizmos, Entity Flags
-
-- File menu (Save/Load), Settings menu (Lighting Settings), `+ New` popup, Undo/Redo buttons.
-- Light gizmos (point/spot/directional) and probe boxes, toggleable from the viewport toolbar.
-- `EntityFlags`: `Enabled` (Inspector header) and `Static` (reserved for baked lighting/culling).
-- `PropertyInfo::SetVisibleWhen(predicate)` for context-dependent inspector fields.
+### Engine JobSystem
+Worker pool with adaptive grain sizing, live worker-count control from the Stats panel, used for skeletal posing.
 
 ---
 
 ## 🐛 Recent Fixes
 
-### Animation & Import
+**Physics / Ragdoll**
+- Jolt 5.5 removed `PhysicsSystem::SetCollideKinematicVsNonDynamic` — the flag moved to per-body `BodyCreationSettings::mCollideKinematicVsNonDynamic`.
+- Missing `RigidbodyComponent` / `PhysicsWorld` includes in `EditorUI.cpp` caused a cascade of C2653/C2065 errors.
+- `JPH::GroupID` / `JPH::SubGroupID` are not namespace-scope names in Jolt 5.5 — pass plain integers to `CollisionGroup`.
+- Ragdoll "spaghetti" stretching: bones without bodies kept their original animated world matrices while the simulated bones fell to the floor. The hierarchy is now rebuilt in one parent-before-child pass.
+- Ragdoll joint explosion: ball-only constraints with no limits and no self-collision filtering collapsed the body into a pile. Replaced with hinge/swing-twist limits and a group filter.
+- `glm::quat_cast` on a scaled matrix in the kinematic drive path — replaced with a proper rigid decomposition.
 
-- **Animation-only FBX rejected** — assimp sets `AI_SCENE_FLAGS_INCOMPLETE` for scenes without meshes, and the importer treated that as a hard failure (with an *empty* assimp error string). Incomplete scenes are now accepted when animations are present.
-- **Assets registered under an empty name** — `Add(asset.Name, std::move(asset))` moved the string before the const-reference parameter was read, so skeletons/clips loaded from disk landed under `""` and animators couldn't resolve them after a restart. The name is now captured before the move.
-- **Recenter broke the bind pose** — shifting vertices at import made bones snap them back during animation. `Place on floor` is now disabled for skinned meshes; scaling goes through the root transform only.
-- **Outline and wireframe drew the bind pose** over animated characters — both shaders now sample the instance and bone SSBOs.
-- **Wireframe read stale instances** — `ForwardTransparentPass` overwrites the instance SSBO with transparent-only data, so the overlay (drawn afterwards) indexed the wrong instances. Opaque instances are re-uploaded before the overlay when transparent objects exist.
-- **EnTT `size_hint()` on a single-component view** — constrained out for `basic_storage_view`; replaced with `registry.storage<T>().size()`.
+**Animation**
+- `AnimationSystem::Update` was never called from the main loop — skeletal posing and palette upload never ran.
+- Extracting `UploadPalettes` out of `Update` left `skelLib` out of scope (C2065 ×4).
 
-### Graphics pipeline
+**Graphics pipeline**
+- TAA reprojection Y-flip mismatch with motion blur.
+- GPU frustum culling rewritten to work per instance-group instead of per instance.
+- `atomicAdd` before the bounds check in the cull shader.
+- Post-process `Enabled` toggle did not disable tonemapping.
+- Outline rewritten from vertex inflation to screen-space dilate (fixes inflated silhouettes and z-fighting).
+- `geometry.frag` unlit branch wrote `vec3` to `g_Position` instead of `vec4(worldPos, probeIdx)`.
+- Spot light inner/outer cutoff defaults were swapped.
+- NaN/Inf guards in TAA history and tonemap so a poisoned HDR value cannot persist.
 
-- TAA reprojection Y-flip mismatch with Motion Blur.
-- GPU frustum culling rewritten to work per instance-group (one draw per surviving group) instead of per instance.
-- GPU culling `atomicAdd` before bounds check.
-- `DrawState` SSBO extended to 4 uints for `visibleInstanceCount`.
-- Post-process `Enabled` toggle didn't disable tonemapping.
-- FXAA mutated the LDR FBO filter — now set once in `EnsurePostTargets`.
-- Outline rewritten from vertex inflation to screen-space dilate (stable pixel thickness), with `glPolygonOffset(-1, -1)` against coplanar geometry and compositing in both the sky and lit branches.
-- Spot light inner/outer cutoff defaults were swapped (inverted cone).
-- `geometry.frag` unlit branch wrote `vec3` to `g_Position` — now `vec4(worldPos, probeIdx)` for all shader types.
-- `RenderOutlinePass` leaked `glClearColor` and used unresolved viewport size.
+**Shadows**
+- Removed the hardcoded fallback sun — with no lights the scene is ambient-only.
+- FBO/texture leaks on shadow-map recreation.
+- Spot `LightSpaceMatrix` was shared across cascades.
+- `ShadowMode` / `ShadowStrength` / `BiasMultiplier` were never uploaded to the shader.
 
-### Shadows
-
-- `CollectLights` hardcoded fallback sun removed — ambient-only when no lights exist.
-- Shadow map/cubemap FBO and texture leaks on recreate.
-
-### Editor
-
-- Font loading latent double-free (`AddFontFromMemoryTTF` owns the buffer).
-- imgui-notify on MSVC `/Zc:strictStrings`.
-- Toasts rendered below docked panels — `BringWindowToDisplayFront`.
-- `PropertyWidgets::Draw` ignored `VisibleWhen`, duplicating hidden fields in the Inspector.
+**Editor**
+- Latent double-free in font loading (`AddFontFromMemoryTTF` always owns the buffer).
+- `PropertyWidgets::Draw` ignored `VisibleWhen`, duplicating the probe resolution widget.
 - `LightingPass` set reflection-probe uniforms after `Unbind` (silent no-ops).
-- `DeferredRenderer.h` class body spilled past the closing brace.
-- `main.cpp` ordering issues: probe rebuild before `registry`, bake loop before `skyboxParams`, duplicate `viewport`, probe save after `Clear()`.
-- `DuplicateSingle` lost `MeshComponent::SourcePath`.
+- Gizmo / reparent matrix decomposition failures now roll back instead of writing NaN transforms.
+- `DuplicateSingle` lost `MeshComponent::SourcePath`, breaking cache reload for duplicated imports.
 
-### Serialization
-
-- `MeshCache` namespace mismatch (`Binax::Serialization` → `Binax`).
-- `MaterialSerializer` didn't persist shader type / blend mode.
-- `DeserializeFromString` had no rollback — now snapshots to JSON before destroying entities and restores on failure, with a thread-local recursion guard.
-
-### Misc
-
-- `frustum_cull.comp` OOB read on `MeshId` — added `u_MeshCount` and a per-workgroup early-out.
-- Spot shadow `LightSpaceMatrix` shared across cascades — now indexed per spot slot.
-- `ShadowMode` / `ShadowStrength` / `BiasMultiplier` not uploaded to shaders.
+**Serialization**
+- `MaterialSerializer` did not persist shader type / blend mode.
+- `DeserializeFromString` had no rollback — it now snapshots and restores on failure.
+- `MeshCache` moved to namespace `Binax`; single `MeshLibrary::Flush()` after scene load.
 
 ---
 
 ## ⚠️ Known Limitations
 
-Animation is functional and fast, but deliberately scoped. Current constraints:
+Honest list of what is wired up but not finished:
 
-- **256 bones per mesh** (u8 vertex indices) and **4 influences per vertex**. Meshes exceeding the bone limit drop the extra weights with a console warning. Skeletons themselves have no size limit.
-- **One clip per animator** — no cross-fade, blending or state machine yet.
-- **No retargeting** — animations from a separate file require matching node names. A character round-tripped through Blender may rename bones; the importer logs the match ratio so mismatches are obvious.
-- **Skinned normals** use the `mat3(skin)` approximation, correct under uniform scale only.
-- **Motion blur / TAA on skinned meshes** use the current palette with `PrevModel` — very fast limb motion can ghost slightly (a previous-frame palette is planned).
-- **Skinned instances bypass GPU frustum culling** — animated bounds aren't computed yet, so they're conservatively treated as always visible.
-- **Mesh cache v2 is forward-only** — older engine builds can't read `.bxmesh` files written with a skin block. Scene format (v4) is unchanged and backward compatible.
+- **No contact/trigger events yet.** `IsTrigger` sets Jolt's `mIsSensor`, but there is no `ContactListener`, so gameplay cannot react to collisions.
+- **Friction / Restitution** fields exist on colliders and are hashed into the body signature, but are not yet pushed into `BodyCreationSettings`.
+- **No raycast / overlap / shape-cast API** exposed to gameplay.
+- **Only two physics layers** (`NON_MOVING` / `MOVING`) — no user layers or collision matrix.
+- **Only root entities get bodies** — child colliders are ignored, so there are no compound shapes yet.
+- **No `CharacterController`** — characters are capsules with a Rigidbody, not a proper kinematic controller.
+- **Skinned meshes bypass GPU frustum culling** (bind-pose AABBs would be wrong) — fine for a handful of characters, expensive for crowds.
+- **Ragdoll has no hit reaction yet** — no impulse/explosion API, no powered/active mode, and Get Up returns the character to its original root position.
+- **Scene format v4 hard-fails on version mismatch** — no migration path.
+- **Undo snapshots the whole scene** on every edit — will not scale to large scenes.
+- **`TransformSystem` rebuilds an `unordered_map` every frame** — allocation churn above ~1000 entities.
+- **Editor-only runtime.** There is no standalone game executable, no gameplay scripting layer, no prefabs, no audio and no game UI yet.
 
 ---
 
-## 🚧 Roadmap / In Development
+## 🚧 Roadmap
 
-### 🎬 Animation (upcoming)
+### Phase 1 — Gameplay foundation
+- **Runtime / Editor split** — `BinaxRuntime` static lib + `BinaxEditor` + `BinaxGame` targets, ImGui-free game loop.
+- **Gameplay API** — `IGameModule` lifecycle hooks + a phased `SystemScheduler` (PrePhysics / FixedUpdate / PostPhysics / PreRender), native C++ systems.
+- **`EntityRef` + reference serialization** — `PropertyKind::Entity` currently drops data; stable IDs and a post-load resolve pass unblock joints, targets and spawners.
+- **Prefabs** (`.bxprefab`) with runtime instantiate/destroy and a deferred destruction queue.
+- **Physics gameplay layer** — `ContactListener` events, raycast/overlap/shape-cast, user layers + collision matrix, `CharacterControllerComponent` on `JPH::CharacterVirtual`.
+- **Input actions** (`.bxinput`) — abstract buttons and axes, keyboard/mouse/gamepad bindings.
 
-- **Cross-fade and blending** — two-clip blend, then blend trees and an animation state machine.
-- **Root motion** — extract and apply root translation/rotation from clips.
-- **IK** — foot placement on uneven ground, look-at constraints.
-- **Retargeting** — map clips between rigs with different node names/proportions.
-- **Update-rate LOD** — evaluate distant skeletons at 10–15 Hz with interpolation.
-- **Previous-frame palette** — correct motion blur and TAA on fast-moving limbs.
-- **Animated bounds** — per-instance skinned AABBs so GPU frustum culling can reject off-screen characters.
-- **Crowd scaling** — parallel palette staging + persistent-mapped SSBO for 1000+ characters.
+### Phase 2 — Game feel
+- **Audio** via miniaudio — `AudioSource` (2D/3D), `AudioListener`, mixer buses.
+- **AnimatorController** — state machine, transitions, parameters, blend trees, cross-fade, root motion, layer masks.
+- **Game camera** — virtual cameras, follow/look-at, damping, shake, camera brain.
+- **Sprite / quad renderer + SDF text → game UI** — canvas, rect anchors, image, text, button.
+- **Particle system** — CPU simulation with instancing, billboards, flipbooks.
+- **Ragdoll v3** — impulse/explosion hit reaction, powered (PD-driven) mode, get-up in place, debug capsule gizmos.
 
-### 🎮 Gameplay / runtime
+### Phase 3 — Scale
+- Asset GUID database (`.bxmeta`) + async loading.
+- Packaging (`.bxpak`) + cook pipeline + standalone build.
+- NavMesh (Recast/Detour) + `NavMeshAgentComponent`.
+- Additive scenes / streaming.
+- Save-game system with versioning.
 
-- **Play / Pause / Stop mode** — clone the registry into a runtime world, play, restore on Stop.
-- **Input actions** — abstract "Jump" / "Fire" from raw `GLFW_KEY_*`.
-- **Physics** — Jolt Physics: `RigidBody`, `Collider`, `CharacterController`, ECS ↔ physics sync.
-- **Audio** — miniaudio: `AudioSource` (2D/3D) and `AudioListener`.
-- **Scripting** — Lua (sol2): `ScriptComponent` with `OnCreate` / `OnUpdate` / `OnDestroy`, hot-reload.
-
-### 🌍 IBL and image-based lighting
-
-- Prefiltered environment maps (diffuse irradiance + specular prefilter).
-- BRDF LUT for PBR lighting.
-- Integration with the scene skybox.
-
-### 🌫️ Additional rendering
-
-- Particle system — GPU-driven emitters, sprites and mesh particles.
-- SSR — screen-space reflections.
-- Procedural sky — Preetham / Hosek-Wilkie with time-of-day.
-- Contact shadows, decals.
-- Volumetric fog: radial blur from the sun for more cinematic god rays.
-
-### Rendering pipeline
-
-- Per-instance GPU culling via stream compaction — fully GPU-driven MDI.
-- Clustered forward lighting (or Light BVH) for `> 32` lights.
+### Phase 4 — Rendering & polish
+- Prefiltered IBL (irradiance + specular) and a BRDF LUT.
+- SSR, procedural sky, contact shadows, decals.
+- Per-instance GPU culling via stream compaction; clustered lighting for >32 lights.
+- LOD, Hi-Z occlusion culling, lightmaps, terrain.
+- Radial-blur god rays; probe blending and OBB probes.
+- Localization, gamepad rumble, crash reporting, profiler overlay.
 - Potential Vulkan backend.
 
-### Editor
-
-- Marquee selection, hover-preview, group transform gizmo.
-- Camera bookmarks (`Ctrl+1..9` / `Alt+1..9`).
-- Prefab system — save a subtree (including animator + clips) as a reusable asset.
-- Content browser with thumbnails for materials, textures, shaders, meshes, skeletons and clips.
-- Animation curve editor and clip preview thumbnails.
-- Per-instance probe resolution, probe blending near boundaries, OBB probes.
-- Undo/Redo deltas instead of full-scene snapshots for very large scenes.
-- Material graphs — node-based authoring.
-
-### Other
-
-- Cross-platform builds (Windows / Linux).
+### Editor polish
+Marquee selection, hover preview, group transform gizmo, camera bookmarks, content browser with thumbnails, material graphs, delta-based undo.
 
 ---
 
@@ -388,13 +251,14 @@ Animation is functional and fast, but deliberately scoped. Current constraints:
 
 ### Requirements
 
-- **Compiler:** MSVC 2022+ (toolset 14.44.35207 or newer), Clang 15+, or GCC 12+ with C++20 support.
-- **GPU:** OpenGL 4.6 with:
-  - `GL_ARB_bindless_texture`
-  - `GL_ARB_shader_draw_parameters`
-  - `GL_ARB_shader_storage_buffer_object` (core)
-  - `GL_ARB_compute_shader` (core)
+- **Compiler:** MSVC 2022+ (toolset 14.44.35207 or newer), Clang 15+, or GCC 12+ with C++20.
+  The project builds with **`/GR-` (RTTI disabled)** — no `dynamic_cast` or `typeid` anywhere.
+- **GPU:** OpenGL 4.6 with
+  `GL_ARB_bindless_texture`, `GL_ARB_shader_draw_parameters`, `GL_ARB_shader_storage_buffer_object`, `GL_ARB_compute_shader`.
 - **CMake:** 3.20+
+- **Third-party** (prebuilt, in `thirdparty/`): GLFW, GLAD, glm, EnTT, Dear ImGui + ImGuizmo, ImAnim, imgui-notify, spdlog, stb, nlohmann/json, Assimp (`assimp-vc143-mt.lib` + DLL), **Jolt Physics 5.5.0** (`Jolt.lib` + `Jolt.dll`).
+
+Jolt is consumed as a shared library with `JPH_SHARED_LIBRARY`, `JPH_DEBUG_RENDERER`, `JPH_PROFILE_ENABLED`, `JPH_FLOATING_POINT_EXCEPTIONS_ENABLED`, `JPH_OBJECT_STREAM`, `JPH_OBJECT_LAYER_BITS=16`. The Release configuration targets **pure SSE2** (`/O2 /Oi /Ot /Oy /Gw /Gy /GS-`), so it runs on pre-AVX CPUs.
 
 ### Instructions
 
@@ -406,7 +270,7 @@ cmake --build build --config Release
 ./build/bin/BinaxEngine
 ```
 
-> On Linux, link with `-pthread` (or CMake `Threads::Threads`) — the `JobSystem` uses `std::thread`. MSVC requires no extra flags.
+Assimp and Jolt DLLs, plus the `shaders/` directory, are copied next to the executable as post-build steps.
 
 ---
 
@@ -415,35 +279,40 @@ cmake --build build --config Release
 ```
 BinaxEngine/
 ├── src/
-│   ├── Core/            # Window, Input, Timer, JobSystem (worker pool + ParallelFor)
+│   ├── Core/            # Window, Input, Timer, JobSystem
 │   ├── ECS/
-│   │   ├── Components/  # Transform, WorldTransform, PrevTransform, Mesh, Material,
-│   │   │                # Light, Camera, ReflectionProbe, Animator, SkinnedBoneOffset,
-│   │   │                # EntityFlags, Skybox, PostProcess, Parent, Name, SystemEntityTag
-│   │   └── Systems/     # RenderSystem, TransformSystem, AnimationSystem
-│   ├── Editor/          # EditorUI, Viewport, EditorCamera, gizmos, TextEditor,
-│   │                    # ShaderEditor, Console, PropertyWidgets
-│   ├── Reflect/         # Component reflection + registry
+│   │   ├── Components/  # Transform, WorldTransform, PrevTransform, Parent, Name,
+│   │   │                # EntityFlags, Mesh, Material, Light, Camera, EditorCamera,
+│   │   │                # Skybox, PostProcess, ReflectionProbe, Animator,
+│   │   │                # SkinnedBoneOffset, Rigidbody, Box/Sphere/CapsuleCollider,
+│   │   │                # Ragdoll, SystemEntityTag
+│   │   └── Systems/     # TransformSystem, RenderSystem, AnimationSystem
+│   ├── Physics/         # PhysicsWorld (Jolt), PhysicsShapeFactory, PhysicsLayers,
+│   │                    # PhysicsConvert, RagdollSystem
+│   ├── Editor/          # EditorUI, Viewport, EditorCamera, PropertyWidgets,
+│   │                    # TextEditor, ShaderEditor, Console
+│   ├── Reflect/         # Reflection, ComponentRegistry, EngineReflection
 │   ├── Renderer/        # DeferredRenderer, GBuffer, Framebuffer, Shader,
-│   │                    # MeshLibrary, MeshImporter, MaterialLibrary, AssetRegistry,
-│   │                    # Skeleton, AnimationClip, BonePaletteBuffer, InstanceBuffer,
-│   │                    # ShadowMap, ShadowCubemap, ReflectionProbeLibrary,
-│   │                    # LightingSettings, Texture, Cubemap, ImAnim
-│   ├── Serialization/   # Scene / Material / PostProcess / MeshCache / Property serializers
+│   │                    # Mesh/MeshLibrary/MeshImporter, MaterialLibrary,
+│   │                    # InstanceBuffer, BonePaletteBuffer, Skeleton, AnimationClip,
+│   │                    # Texture, Cubemap, AssetRegistry, ShadowMap, ShadowCubemap,
+│   │                    # ReflectionProbeLibrary, LightingSettings, ImAnim
+│   ├── Serialization/   # Scene, Property, Material, PostProcess, MeshCache
 │   ├── Utils/           # Log, LogSink, Paths, FileIO, Frustum, AssetPaths
 │   └── main.cpp
 ├── resources/
 │   ├── fonts/           # Editor font + Font Awesome
 │   ├── icons/           # UI icons
-│   ├── imported/        # .bxmesh v2 binary caches
-│   ├── materials/       # .bxmat material assets
-│   ├── skeletons/       # .bxskel skeleton assets
-│   ├── animations/      # .bxanim animation clips
+│   ├── imported/        # .bxmesh binary mesh caches
+│   ├── materials/       # .bxmat files
+│   ├── skeletons/       # .bxskel files
+│   ├── animations/      # .bxanim clips
 │   ├── reflection_bakes.bxbake
-│   ├── lighting.bxdata          # ambient + CSM/spot/point shadow settings
-│   └── postprocessing.bxdata    # post-process + SSAO + volumetric fog
-├── shaders/             # GLSL (editable via the built-in Shader Editor)
-├── assets/              # User assets (models, textures, animations)
+│   ├── lighting.bxdata
+│   └── postprocessing.bxdata
+├── shaders/             # GLSL, editable through the built-in Shader Editor
+├── thirdparty/          # Prebuilt dependencies (incl. jolt/, assimp/)
+├── assets/              # User content (models, textures)
 └── CMakeLists.txt
 ```
 
@@ -452,29 +321,29 @@ BinaxEngine/
 ## 🎮 Editor Controls
 
 | Action | Key |
-|---|---|
+| --- | --- |
 | Move camera | RMB + WASD / QE |
 | Speed up camera | Shift |
 | Translate object (gizmo) | W |
 | Rotate object | E |
 | Scale object | R |
-| Toggle World/Local | X |
+| Toggle World / Local | X |
 | Focus on selection | F |
 | Duplicate | Ctrl + D |
 | Delete | Delete |
+| Search in hierarchy | Ctrl + F |
 | Save scene | Ctrl + S |
 | Load scene | Ctrl + O |
-| Search in hierarchy | Ctrl + F |
 | Undo | Ctrl + Z |
 | Redo | Ctrl + Y / Ctrl + Shift + Z |
 | Multi-select (toggle) | Shift + LMB (viewport or hierarchy) |
-| Toggle Base / Wireframe | Z |
-| Toggle Light gizmos | `Lights` checkbox in the viewport toolbar |
+| **Play / Stop physics** | **F5** |
+| Toggle wireframe view | Z |
 | Open Shader Editor | F4 |
 | Open Console | ` (grave) |
 | Exit | Esc |
 
-Animation playback is controlled from the **Animator** section of the Inspector (Play/Pause, Restart, Loop, clip dropdown, timeline scrubber). Additional animations are imported via right-click on the character root → **Import Animation…**.
+Ragdoll controls live in the Inspector: **Activate Ragdoll / Get Up**, **Rebuild**, plus live body count, physics weight and phase.
 
 ---
 
@@ -492,25 +361,22 @@ The project is at an early stage, but suggestions and pull requests are welcome.
 
 ## 📄 License
 
-This project is licensed under the MIT License. See the [LICENSE](https://github.com/atomizr/BinaxEngine/blob/main/LICENSE) file for details.
+Licensed under the MIT License. See [LICENSE](https://github.com/atomizr/BinaxEngine/blob/main/LICENSE).
 
 ---
 
 ## 🙏 Acknowledgements
 
-Huge thanks to the authors of the libraries and projects the engine is built upon:
-
+- **Jorrit Rouwé** and contributors — [Jolt Physics](https://github.com/jrouwe/JoltPhysics), an outstanding multi-core rigid-body engine.
 - **EnTT** — for the elegant ECS architecture.
-- **Dear ImGui** and **ImGuizmo** — for the powerful and flexible editor tooling.
-- **ImAnim** — for the animation primitives that make the editor feel alive.
-- **imgui-notify** — for lightweight, unobtrusive toast notifications.
-- **Font Awesome** — for the icon set embedded in the editor.
-- **ImGuiColorTextEdit** — for the `TextEditor` foundation used by the shader editor.
-- **spdlog** — for the logging foundation and the custom sink pipeline.
-- **Assimp** — for the robust, multi-format model and animation importer.
-- **Mixamo** — for the test characters and animation clips used during development.
-- **OpenGL community** — for shader techniques and GPU-driven rendering articles.
-- **LearnOpenGL** and **The Book of Shaders** — for educational materials.
+- **Dear ImGui / ImGuizmo** — for the powerful and flexible editor tooling.
+- **ImAnim** — for making the editor feel alive.
+- **imgui-notify** — for lightweight toast notifications.
+- **Font Awesome** — for the embedded icon set.
+- **ImGuiColorTextEdit** — for the shader-editor foundation.
+- **spdlog** — for the logging foundation.
+- **Assimp** — for the robust multi-format model and animation importer.
+- **LearnOpenGL** and **The Book of Shaders** — for educational material.
 
 <p align="center">
 <i>Made with ❤️ for graphics and game dev.</i>
