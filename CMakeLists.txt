@@ -48,7 +48,6 @@ set(SOURCES
     src/Core/Window.cpp
     src/Core/JobSystem.cpp
     src/Utils/Log.cpp
-
     src/Renderer/DeferredRenderer.cpp
     src/Renderer/Framebuffer.cpp
     src/Renderer/GBuffer.cpp
@@ -69,7 +68,6 @@ set(SOURCES
     src/Renderer/Skeleton.cpp
     src/Renderer/AnimationClip.cpp
     src/Renderer/BonePaletteBuffer.cpp
-
     src/Editor/EditorUI.cpp
     src/Editor/EditorCamera.cpp
     src/Editor/Viewport.cpp
@@ -77,19 +75,19 @@ set(SOURCES
     src/Editor/TextEditor.cpp
     src/Editor/ShaderEditor.cpp
     src/Editor/Console.cpp
-
     src/Serialization/SceneSerializer.cpp
     src/Serialization/PropertySerializer.cpp
     src/Serialization/MaterialSerializer.cpp
     src/Serialization/PostProcessSerializer.cpp
     src/Serialization/MeshCache.cpp
-
     src/Reflect/Reflection.cpp
     src/Reflect/ComponentRegistry.cpp
     src/Reflect/EngineReflection.cpp
     src/Physics/PhysicsWorld.cpp
     src/Physics/PhysicsShapeFactory.cpp
     src/Physics/RagdollSystem.cpp
+    src/Audio/MiniAudioImpl.cpp
+    src/Audio/AudioEngine.cpp
 
     ${THIRDPARTY_DIR}/glad/src/glad.c
     ${THIRDPARTY_DIR}/imgui/imgui.cpp

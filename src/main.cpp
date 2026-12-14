@@ -58,6 +58,8 @@
 #include "Renderer/Skeleton.h"
 #include "Renderer/AnimationClip.h"
 #include "Renderer/BonePaletteBuffer.h"
+#include "Audio/AudioEngine.h"
+#include "Audio/AudioSystem.h"
 
 #ifdef _WIN32
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -291,6 +293,8 @@ int main()
         }
         if (!Binax::PhysicsWorld::Get().Init())
             throw std::runtime_error("Failed to initialize Jolt Physics");
+        if (!Binax::AudioEngine::Get().Init())
+            BINAX_LOG_WARN("AudioEngine init failed - audio disabled (check output device)");
 
         Binax::Timer timer;
         Binax::DeferredRenderer renderer(props.Width, props.Height);
@@ -590,6 +594,10 @@ int main()
             ImGui::Text("Bodies:     %u", Binax::PhysicsWorld::Get().GetBodyCount());
             ImGui::Text("Step time:  %.2f ms", Binax::PhysicsWorld::Get().GetLastStepMs());
             ImGui::Separator();
+            ImGui::Text("Audio:      %s",
+                        Binax::AudioEngine::Get().IsInitialized() ? "on" : "off");
+            ImGui::Text("Sounds:     %u", Binax::AudioEngine::Get().GetSoundCount());
+            ImGui::Separator();
             ImGui::Text("Meshes:     %u", Binax::MeshLibrary::Get().GetMeshCount());
             ImGui::Text("Materials:  %u", Binax::MaterialLibrary::Get().GetMaterialCount());
             ImGui::Text("Instances:  %u", Binax::InstanceBuffer::Get().GetCount());
@@ -694,8 +702,27 @@ int main()
             editorUI.SetCameraMatrices(editorCamera.GetViewMatrix(),
                                        editorCamera.GetProjectionMatrix());
 
-            
-            
+            {
+                static glm::vec3 s_PrevListenerPos = editorCamera.GetPosition();
+                static bool s_HasPrevListener = false;
+                const glm::vec3 listenerPos = editorCamera.GetPosition();
+                const glm::quat listenerRot = editorCamera.GetOrientation();
+                const glm::vec3 listenerFwd = listenerRot * glm::vec3(0.0f, 0.0f, -1.0f);
+                const glm::vec3 listenerUp = listenerRot * glm::vec3(0.0f, 1.0f, 0.0f);
+                glm::vec3 listenerVel(0.0f);
+                if (s_HasPrevListener && delta > 1e-5f)
+                {
+                    listenerVel = (listenerPos - s_PrevListenerPos) / delta;
+                    const float speed = glm::length(listenerVel);
+                    if (speed > 100.0f)
+                        listenerVel *= 100.0f / speed;
+                }
+                s_PrevListenerPos = listenerPos;
+                s_HasPrevListener = true;
+                Binax::AudioEngine::Get().UpdateListener(
+                    listenerPos, listenerFwd, listenerUp, listenerVel);
+            }
+
             if (editorUI.ConsumeCameraTeleported() ||
                 editorCamera.ConsumeMotionStarted() ||
                 editorCamera.ConsumeMotionStopped())
@@ -717,6 +744,7 @@ int main()
             Binax::AnimationSystem::Update(registry, delta);
             Binax::RagdollSystem::Update(registry, delta);
             Binax::TransformSystem::UpdateWorldTransforms(registry);
+            Binax::AudioSystem::Update(registry, delta);
             Binax::RenderSystem::BuildFrameData(registry, frameData);
 
             
@@ -889,8 +917,9 @@ int main()
         BINAX_LOG_INFO("Shutting down...");
         Binax::RagdollSystem::Shutdown();
         Binax::PhysicsWorld::Get().Shutdown();
-        Binax::InstanceBuffer::Get().Clear();
+        Binax::AudioEngine::Get().Shutdown();
 
+        Binax::InstanceBuffer::Get().Clear();
         Binax::InstanceBuffer::Get().Clear();
         Binax::BonePaletteBuffer::Get().Clear();
         Binax::SkeletonLibrary::Get().Clear();

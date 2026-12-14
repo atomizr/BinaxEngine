@@ -25,6 +25,7 @@
 #include "ECS/Components/CapsuleColliderComponent.h"
 #include "ECS/Components/RigidbodyComponent.h"
 #include "ECS/Components/RagdollComponent.h"
+#include "ECS/Components/AudioSourceComponent.h"
 #include "Physics/RagdollSystem.h"
 #include "Physics/PhysicsWorld.h"
 #include "Renderer/Skeleton.h"
@@ -895,6 +896,10 @@ void EditorUI::DrawViewport()
         ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
+        ImGui::Checkbox("Audio", &m_ShowAudioGizmos);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Show audio range gizmos (min / max distance) for selected sources");
+        ImGui::SameLine();
 
         // ---- View Mode: Base / Wireframe (editor-only) ----------
         ImGui::SetNextItemWidth(110.0f);
@@ -989,12 +994,10 @@ void EditorUI::DrawViewport()
         DrawLightGizmos();
         DrawReflectionProbeGizmos();
         DrawColliderGizmos();
+        DrawAudioGizmos();
 
         if (m_ViewportHovered || ImGuizmo::IsUsing())
             DrawGizmo();
-
-
-
 
         if (m_PickCallback &&
             m_ViewportHovered &&
@@ -1421,7 +1424,9 @@ void EditorUI::DrawHierarchy()
             ImGui::EndMenu();
         }
 
-                if (ImGui::MenuItem("Reflection Box"))
+        if (ImGui::MenuItem("Audio Source"))
+            CreateAudioSourceEntity();
+        if (ImGui::MenuItem("Reflection Box"))
             CreateReflectionProbeEntity();
 
         if (ImGui::MenuItem("Import Mesh..."))
@@ -1884,6 +1889,51 @@ void EditorUI::DrawInspector()
                     ImGui::SetTooltip("Radial impulse from a point in front of the character");
                 ImGui::TextDisabled("Sleeping: %s",
                                     RagdollSystem::IsSleeping(m_SelectedEntity) ? "yes" : "no");
+            }
+        }
+        if (entry.Name == "Audio Source" &&
+            m_Registry.any_of<AudioSourceComponent>(m_SelectedEntity))
+        {
+            auto &audio = AudioEngine::Get();
+            ImGui::Separator();
+            if (!audio.IsInitialized())
+            {
+                ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f),
+                                   "Audio engine failed to init - check debug.log");
+            }
+            else
+            {
+                ImGui::TextDisabled("Output: %s", audio.GetDeviceInfo().c_str());
+                if (ImGui::Button("Test Tone", ImVec2(110, 0)))
+                    audio.PlayTestTone(440.0f, 1.0f);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Play a 440 Hz sine to verify audio output");
+                ImGui::SameLine();
+                static float s_Master = 1.0f;
+                ImGui::SetNextItemWidth(120.0f);
+                if (ImGui::SliderFloat("Master", &s_Master, 0.0f, 2.0f, "%.2f"))
+                    audio.SetMasterVolume(s_Master);
+                ImGui::Separator();
+                if (!audio.HasSound(m_SelectedEntity))
+                {
+                    ImGui::TextDisabled("Clip not loaded - pick an existing audio file");
+                }
+                else
+                {
+                    const bool playing = audio.IsPlaying(m_SelectedEntity);
+                    ImGui::Text("Status: %s", playing ? "playing" : "stopped");
+                    if (playing)
+                    {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("(%.1f s)",
+                                            audio.GetCursorSeconds(m_SelectedEntity));
+                    }
+                    if (ImGui::Button("Play", ImVec2(80, 0)))
+                        audio.Play(m_SelectedEntity);
+                    ImGui::SameLine();
+                    if (ImGui::Button("Stop", ImVec2(80, 0)))
+                        audio.Stop(m_SelectedEntity);
+                }
             }
         }
         if (entry.Name == "Reflection Probe" &&
@@ -3049,6 +3099,122 @@ void EditorUI::CreateLightEntity(LightType type)
     InvalidateHierarchyCache();
 
     RecordUndo();
+}
+
+void EditorUI::CreateAudioSourceEntity()
+{
+    const entt::entity entity = m_Registry.create();
+    m_Registry.emplace<Transform>(entity,
+                                  glm::vec3(0.0f, 1.0f, 0.0f),
+                                  glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                  glm::vec3(1.0f));
+    m_Registry.emplace<EntityFlags>(entity);
+    m_Registry.emplace<AudioSourceComponent>(entity);
+    m_Registry.emplace<NameComponent>(entity, MakeUniqueName("Audio Source"));
+    SelectOnly(entity);
+    BINAX_LOG_INFO("Created Audio Source entity {}", (uint32_t)entity);
+    Notify(ImGuiToastType_Success, 2000, "Audio Source created");
+    InvalidateHierarchyCache();
+    RecordUndo();
+}
+void EditorUI::DrawAudioGizmos()
+{
+    if (!m_ShowAudioGizmos)
+        return;
+    if (!m_Viewport)
+        return;
+    const ImVec2 vpPos(m_ViewportScreenX, m_ViewportScreenY);
+    const ImVec2 vpSize(m_ViewportScreenW, m_ViewportScreenH);
+    if (vpSize.x <= 0.0f || vpSize.y <= 0.0f)
+        return;
+    const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    auto worldToScreen = [&](const glm::vec3 &p, ImVec2 &out) -> bool
+    {
+        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
+        if (clip.w <= 1e-4f)
+            return false;
+        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+        if (ndc.x < -1.5f || ndc.x > 1.5f ||
+            ndc.y < -1.5f || ndc.y > 1.5f)
+            return false;
+        out.x = vpPos.x + (ndc.x * 0.5f + 0.5f) * vpSize.x;
+        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        return true;
+    };
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    auto drawPolyline = [&](const std::vector<glm::vec3> &pts,
+                            ImU32 color, float thick)
+    {
+        ImVec2 prev;
+        bool prevOk = false;
+        for (const auto &p : pts)
+        {
+            ImVec2 sp;
+            if (worldToScreen(p, sp))
+            {
+                if (prevOk)
+                    dl->AddLine(prev, sp, color, thick);
+                prev = sp;
+                prevOk = true;
+            }
+            else
+                prevOk = false;
+        }
+    };
+    auto drawCircle3D = [&](const glm::vec3 &c, float r,
+                            const glm::vec3 &a1, const glm::vec3 &a2,
+                            ImU32 color, float thick, int seg = 48)
+    {
+        std::vector<glm::vec3> pts;
+        pts.reserve(seg + 1);
+        for (int i = 0; i <= seg; ++i)
+        {
+            const float t = 2.0f * 3.14159265f * float(i) / float(seg);
+            pts.push_back(c + r * (std::cos(t) * a1 + std::sin(t) * a2));
+        }
+        drawPolyline(pts, color, thick);
+    };
+    auto view = m_Registry.view<Transform, AudioSourceComponent>();
+    for (auto entity : view)
+    {
+        if (m_Registry.any_of<EntityFlags>(entity) &&
+            !m_Registry.get<EntityFlags>(entity).Enabled)
+            continue;
+        const bool selected = (m_SelectedEntity == entity) ||
+                              (m_SelectedEntities.count(entity) > 0);
+        if (!selected)
+            continue;
+        const auto &ac = view.get<AudioSourceComponent>(entity);
+        const glm::mat4 world = TransformSystem::GetWorldMatrix(m_Registry, entity);
+        const glm::vec3 worldPos(world[3]);
+        const ImU32 iconCol = IM_COL32(120, 220, 255, 255);
+        ImVec2 iconPos;
+        const bool iconVisible = worldToScreen(worldPos, iconPos);
+        if (ac.Spatial == AudioSpatialMode::Mode3D)
+        {
+            const float maxD = glm::max(ac.MaxDistance, 0.05f);
+            const float minD = glm::clamp(ac.MinDistance, 0.01f, maxD);
+            const ImU32 maxCol = IM_COL32(120, 220, 255, 100);
+            const ImU32 minCol = IM_COL32(120, 220, 255, 210);
+            drawCircle3D(worldPos, maxD, {1, 0, 0}, {0, 1, 0}, maxCol, 1.0f);
+            drawCircle3D(worldPos, maxD, {0, 1, 0}, {0, 0, 1}, maxCol, 1.0f);
+            drawCircle3D(worldPos, maxD, {1, 0, 0}, {0, 0, 1}, maxCol, 1.0f);
+            drawCircle3D(worldPos, minD, {1, 0, 0}, {0, 1, 0}, minCol, 1.5f);
+            drawCircle3D(worldPos, minD, {0, 1, 0}, {0, 0, 1}, minCol, 1.5f);
+            drawCircle3D(worldPos, minD, {1, 0, 0}, {0, 0, 1}, minCol, 1.5f);
+        }
+        else if (iconVisible)
+        {
+            dl->AddCircle(iconPos, 10.0f, IM_COL32(120, 220, 255, 160), 24, 1.5f);
+        }
+        if (iconVisible)
+        {
+            dl->AddLine(ImVec2(iconPos.x - 6.0f, iconPos.y),
+                        ImVec2(iconPos.x + 6.0f, iconPos.y), iconCol, 1.5f);
+            dl->AddLine(ImVec2(iconPos.x, iconPos.y - 6.0f),
+                        ImVec2(iconPos.x, iconPos.y + 6.0f), iconCol, 1.5f);
+        }
+    }
 }
 
 void EditorUI::ImportMeshFromFile(const std::string& path)

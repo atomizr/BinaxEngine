@@ -18,6 +18,7 @@
 #include "ECS/Components/SphereColliderComponent.h"
 #include "ECS/Components/CapsuleColliderComponent.h"
 #include "ECS/Components/RagdollComponent.h"
+#include "ECS/Components/AudioSourceComponent.h"
 
 using namespace Binax;
 
@@ -403,6 +404,44 @@ BINAX_REFLECT(Binax::RagdollComponent)
         .SetRange(1.0f, 64.0f);
     info.Add(&RagdollComponent::BoneFilter, "Bone Filter", PropertyKind::String);
 }
+BINAX_REFLECT(Binax::AudioSourceComponent)
+{
+    info.Add(&AudioSourceComponent::ClipPath, "Clip Path", PropertyKind::Asset)
+        .SetAssetType("Audio");
+    info.Add(&AudioSourceComponent::Stream, "Stream From Disk", PropertyKind::Bool);
+    info.Add(&AudioSourceComponent::PlayOnStart, "Play On Start", PropertyKind::Bool);
+    info.Add(&AudioSourceComponent::Loop, "Loop", PropertyKind::Bool);
+    info.Add(&AudioSourceComponent::Volume, "Volume", PropertyKind::Float)
+        .SetRange(0.0f, 2.0f)
+        .SetSpeed(0.01f);
+    info.Add(&AudioSourceComponent::Pitch, "Pitch", PropertyKind::Float)
+        .SetRange(0.1f, 3.0f)
+        .SetSpeed(0.01f);
+    info.Add(&AudioSourceComponent::Bus, "Bus", PropertyKind::Enum).SetEnums({{static_cast<int>(AudioBus::Master), "Master"}, {static_cast<int>(AudioBus::Music), "Music"}, {static_cast<int>(AudioBus::SFX), "SFX"}, {static_cast<int>(AudioBus::Ambience), "Ambience"}, {static_cast<int>(AudioBus::UI), "UI"}});
+    info.Add(&AudioSourceComponent::Spatial, "Spatial", PropertyKind::Enum).SetEnums({{static_cast<int>(AudioSpatialMode::Mode2D), "2D"}, {static_cast<int>(AudioSpatialMode::Mode3D), "3D"}});
+    const auto is3D = [](const void *obj) -> bool
+    {
+        return static_cast<const AudioSourceComponent *>(obj)->Spatial ==
+               AudioSpatialMode::Mode3D;
+    };
+    info.Add(&AudioSourceComponent::MinDistance, "Min Distance", PropertyKind::Float)
+        .SetRange(0.01f, 1000.0f)
+        .SetSpeed(0.1f)
+        .SetVisibleWhen(is3D);
+    info.Add(&AudioSourceComponent::MaxDistance, "Max Distance", PropertyKind::Float)
+        .SetRange(0.1f, 10000.0f)
+        .SetSpeed(0.5f)
+        .SetVisibleWhen(is3D);
+    info.Add(&AudioSourceComponent::Rolloff, "Rolloff", PropertyKind::Float)
+        .SetRange(0.0f, 10.0f)
+        .SetSpeed(0.05f)
+        .SetVisibleWhen(is3D);
+    info.Add(&AudioSourceComponent::DopplerFactor, "Doppler Factor", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f)
+        .SetSpeed(0.05f)
+        .SetVisibleWhen(is3D);
+}
+
 namespace Binax::Reflect
 {
     void RegisterEngineComponents()
@@ -430,5 +469,6 @@ namespace Binax::Reflect
         cr.Register<SphereColliderComponent>("Sphere Collider");
         cr.Register<CapsuleColliderComponent>("Capsule Collider");
         cr.Register<RagdollComponent>("Ragdoll");
+        cr.Register<AudioSourceComponent>("Audio Source");
     }
 }

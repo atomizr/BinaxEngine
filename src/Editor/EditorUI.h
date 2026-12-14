@@ -210,12 +210,15 @@ private:
     void CreateEmptyEntity();
     void CreateCubeEntity();
     void CreateLightEntity(LightType type);
+    void CreateAudioSourceEntity();
     LightingSettings *m_LightingSettings = nullptr;
     bool m_ShowLightingSettings = false;
     void DrawLightingSettingsWindow();
     void CreateReflectionProbeEntity();
     void DrawReflectionProbeGizmos();
     void DrawColliderGizmos();
+    void DrawAudioGizmos();
+    bool m_ShowAudioGizmos = true;
     bool m_PendingSaveProbes = false;
     bool m_HasUnsavedChanges      = false;   
     bool m_RequestDiscardConfirm  = false;   

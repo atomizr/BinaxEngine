@@ -494,14 +494,20 @@ bool PropertyWidgets::Draw(void* obj, const PropertyInfo& prop)
 
         if (ImGui::SmallButton("..."))
         {
-            std::vector<std::string> exts = { ".png", ".jpg", ".jpeg",
-                                              ".tga", ".bmp", ".hdr" };
-            OpenFileBrowser("Select Texture", exts,
-                [path](const std::string& chosen)
-                {
-                    *path = chosen;
-                    AssetRegistry::Get().ReloadTexture(chosen);
-                });
+            const bool isAudio = (prop.AssetType == "Audio");
+            const bool isTexture = (prop.AssetType == "Texture");
+            std::vector<std::string> exts = isAudio
+                                                ? std::vector<std::string>{".wav", ".mp3", ".ogg", ".flac"}
+                                                : std::vector<std::string>{".png", ".jpg", ".jpeg",
+                                                                           ".tga", ".bmp", ".hdr"};
+            const std::string title = isAudio ? "Select Audio Clip" : "Select Texture";
+            OpenFileBrowser(title, exts,
+                            [path, isTexture](const std::string &chosen)
+                            {
+                                *path = chosen;
+                                if (isTexture)
+                                    AssetRegistry::Get().ReloadTexture(chosen);
+                            });
         }
 
         ImGui::SameLine();
