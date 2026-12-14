@@ -26,6 +26,9 @@ namespace Binax {
 
 class Viewport;
 
+struct AudioReverbZoneComponent;
+struct AudioSourceComponent;
+
 class EditorUI
 {
 public:
@@ -219,6 +222,11 @@ private:
     void DrawColliderGizmos();
     void DrawAudioGizmos();
     bool m_ShowAudioGizmos = true;
+    void DrawReverbZoneGizmos();
+    bool m_ShowReverbZones = true;
+    void CreateAudioReverbZoneEntity();
+    void DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc);
+    void DrawAudioSourceReverbUI(AudioSourceComponent &ac);
     bool m_PendingSaveProbes = false;
     bool m_HasUnsavedChanges      = false;   
     bool m_RequestDiscardConfirm  = false;   

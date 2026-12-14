@@ -496,11 +496,17 @@ bool PropertyWidgets::Draw(void* obj, const PropertyInfo& prop)
         {
             const bool isAudio = (prop.AssetType == "Audio");
             const bool isTexture = (prop.AssetType == "Texture");
-            std::vector<std::string> exts = isAudio
-                                                ? std::vector<std::string>{".wav", ".mp3", ".ogg", ".flac"}
-                                                : std::vector<std::string>{".png", ".jpg", ".jpeg",
-                                                                           ".tga", ".bmp", ".hdr"};
-            const std::string title = isAudio ? "Select Audio Clip" : "Select Texture";
+            const bool isReverb = (prop.AssetType == "AudioReverb");
+            std::vector<std::string> exts;
+            if (isReverb)
+                exts = {".bxdata"};
+            else if (isAudio)
+                exts = {".wav", ".mp3", ".ogg", ".flac"};
+            else
+                exts = {".png", ".jpg", ".jpeg", ".tga", ".bmp", ".hdr"};
+            const std::string title = isReverb  ? "Select Reverb Preset"
+                                      : isAudio ? "Select Audio Clip"
+                                                : "Select Texture";
             OpenFileBrowser(title, exts,
                             [path, isTexture](const std::string &chosen)
                             {

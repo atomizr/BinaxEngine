@@ -80,6 +80,7 @@ set(SOURCES
     src/Serialization/MaterialSerializer.cpp
     src/Serialization/PostProcessSerializer.cpp
     src/Serialization/MeshCache.cpp
+    src/Serialization/AudioReverbSerializer.cpp
     src/Reflect/Reflection.cpp
     src/Reflect/ComponentRegistry.cpp
     src/Reflect/EngineReflection.cpp
@@ -88,6 +89,7 @@ set(SOURCES
     src/Physics/RagdollSystem.cpp
     src/Audio/MiniAudioImpl.cpp
     src/Audio/AudioEngine.cpp
+    src/Audio/AudioReverbLibrary.cpp
 
     ${THIRDPARTY_DIR}/glad/src/glad.c
     ${THIRDPARTY_DIR}/imgui/imgui.cpp

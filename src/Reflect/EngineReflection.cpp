@@ -18,6 +18,7 @@
 #include "ECS/Components/SphereColliderComponent.h"
 #include "ECS/Components/CapsuleColliderComponent.h"
 #include "ECS/Components/RagdollComponent.h"
+#include "ECS/Components/AudioReverbZoneComponent.h"
 #include "ECS/Components/AudioSourceComponent.h"
 
 using namespace Binax;
@@ -440,6 +441,63 @@ BINAX_REFLECT(Binax::AudioSourceComponent)
         .SetRange(0.0f, 5.0f)
         .SetSpeed(0.05f)
         .SetVisibleWhen(is3D);
+    info.Add(&AudioSourceComponent::ReverbMode, "Reverb Mode", PropertyKind::Enum).SetEnums({{static_cast<int>(AudioReverbMode::AutoByZone), "Auto By Zone"}, {static_cast<int>(AudioReverbMode::OverrideZone), "Override Zone"}, {static_cast<int>(AudioReverbMode::IgnoreZones), "Ignore Zones"}});
+    info.Add(&AudioSourceComponent::ReverbZonePath, "Reverb Zone", PropertyKind::Asset)
+        .SetAssetType("AudioReverb")
+        .SetVisibleWhen([](const void *obj) -> bool
+                        { return static_cast<const AudioSourceComponent *>(obj)->ReverbMode ==
+                                 AudioReverbMode::OverrideZone; });
+}
+BINAX_REFLECT(Binax::AudioReverbZoneComponent)
+{
+    info.Add(&AudioReverbZoneComponent::Enabled, "Enabled", PropertyKind::Bool);
+    info.Add(&AudioReverbZoneComponent::PresetPath, "Preset Path", PropertyKind::Asset)
+        .SetAssetType("AudioReverb");
+    info.Add(&AudioReverbZoneComponent::BoxSize, "Box Size", PropertyKind::Vec3)
+        .SetSpeed(0.1f);
+    info.Add(&AudioReverbZoneComponent::FadeDistance, "Fade Distance", PropertyKind::Float)
+        .SetRange(0.0f, 200.0f)
+        .SetSpeed(0.1f);
+    info.Add(&AudioReverbZoneComponent::Priority, "Priority", PropertyKind::Int)
+        .SetRange(-100.0f, 100.0f)
+        .SetSpeed(1.0f);
+    info.Add(&AudioReverbZoneComponent::PresetName, "Preset Name", PropertyKind::String);
+    info.Add(&AudioReverbZoneComponent::Room, "Room (mB)", PropertyKind::Float)
+        .SetRange(-10000.0f, 0.0f)
+        .SetSpeed(10.0f);
+    info.Add(&AudioReverbZoneComponent::RoomHF, "Room HF (mB)", PropertyKind::Float)
+        .SetRange(-10000.0f, 0.0f)
+        .SetSpeed(10.0f);
+    info.Add(&AudioReverbZoneComponent::DecayTime, "Decay Time (s)", PropertyKind::Float)
+        .SetRange(0.1f, 20.0f)
+        .SetSpeed(0.01f);
+    info.Add(&AudioReverbZoneComponent::DecayHFRatio, "Decay HF Ratio", PropertyKind::Float)
+        .SetRange(0.1f, 2.0f)
+        .SetSpeed(0.01f);
+    info.Add(&AudioReverbZoneComponent::Reflections, "Reflections (mB)", PropertyKind::Float)
+        .SetRange(-10000.0f, 1000.0f)
+        .SetSpeed(10.0f);
+    info.Add(&AudioReverbZoneComponent::ReflectionsDelay, "Reflections Delay (s)", PropertyKind::Float)
+        .SetRange(0.0f, 0.3f)
+        .SetSpeed(0.001f);
+    info.Add(&AudioReverbZoneComponent::Reverb, "Reverb (mB)", PropertyKind::Float)
+        .SetRange(-10000.0f, 2000.0f)
+        .SetSpeed(10.0f);
+    info.Add(&AudioReverbZoneComponent::ReverbDelay, "Reverb Delay (s)", PropertyKind::Float)
+        .SetRange(0.0f, 0.1f)
+        .SetSpeed(0.001f);
+    info.Add(&AudioReverbZoneComponent::Diffusion, "Diffusion (%)", PropertyKind::Float)
+        .SetRange(0.0f, 100.0f)
+        .SetSpeed(0.5f);
+    info.Add(&AudioReverbZoneComponent::Density, "Density (%)", PropertyKind::Float)
+        .SetRange(0.0f, 100.0f)
+        .SetSpeed(0.5f);
+    info.Add(&AudioReverbZoneComponent::HFReference, "HF Reference (Hz)", PropertyKind::Float)
+        .SetRange(20.0f, 20000.0f)
+        .SetSpeed(50.0f);
+    info.Add(&AudioReverbZoneComponent::WetMix, "Wet Mix", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f)
+        .SetSpeed(0.01f);
 }
 
 namespace Binax::Reflect
@@ -470,5 +528,6 @@ namespace Binax::Reflect
         cr.Register<CapsuleColliderComponent>("Capsule Collider");
         cr.Register<RagdollComponent>("Ragdoll");
         cr.Register<AudioSourceComponent>("Audio Source");
+        cr.Register<AudioReverbZoneComponent>("Audio Reverb Zone");
     }
 }

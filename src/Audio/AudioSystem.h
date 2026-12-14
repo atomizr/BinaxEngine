@@ -11,6 +11,7 @@
 #include "ECS/Components/WorldTransform.h"
 #include "ECS/Components/EntityFlags.h"
 #include "Utils/Log.h"
+#include "Audio/AudioReverbZoneSolver.h"
 
 namespace Binax
 {
@@ -61,7 +62,7 @@ namespace Binax
             }
 
             const float invDt = 1.0f / std::max(delta, 1e-4f);
-
+            const glm::vec3 listenerPos = audio.GetListenerPosition();
             auto view = registry.view<Transform, AudioSourceComponent>();
             for (auto e : view)
             {
@@ -107,7 +108,10 @@ namespace Binax
                         desc.Rolloff = ac.Rolloff;
                         desc.DopplerFactor = ac.DopplerFactor;
                         desc.Position = pos;
-
+                        const AudioReverbResult rvInit = AudioReverbZoneSolver::Solve(
+                            registry, ac, pos, listenerPos);
+                        desc.Reverb = rvInit.Settings;
+                        desc.ReverbWeight = rvInit.Weight;
                         BINAX_LOG_INFO("AudioSystem: creating sound for entity {} "
                                        "(playOnStart={}, wasPlaying={})",
                                        static_cast<uint32_t>(e),
@@ -167,6 +171,9 @@ namespace Binax
                                        ac.MinDistance, ac.MaxDistance, ac.Rolloff, ac.DopplerFactor);
                 audio.SetPosition(e, pos);
                 audio.SetVelocity(e, vel);
+                const AudioReverbResult rv = AudioReverbZoneSolver::Solve(
+                    registry, ac, pos, listenerPos);
+                audio.SetReverb(e, rv.Settings, rv.Weight);
             }
         }
 

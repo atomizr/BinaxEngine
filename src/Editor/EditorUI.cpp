@@ -27,6 +27,10 @@
 #include "ECS/Components/RagdollComponent.h"
 #include "ECS/Components/AudioSourceComponent.h"
 #include "Physics/RagdollSystem.h"
+#include "ECS/Components/AudioReverbZoneComponent.h"
+#include "Audio/AudioReverbLibrary.h"
+#include "Serialization/AudioReverbSerializer.h"
+#include "Audio/AudioReverbZoneSolver.h"
 #include "Physics/PhysicsWorld.h"
 #include "Renderer/Skeleton.h"
 #include "Renderer/AnimationClip.h"
@@ -900,6 +904,10 @@ void EditorUI::DrawViewport()
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Show audio range gizmos (min / max distance) for selected sources");
         ImGui::SameLine();
+        ImGui::Checkbox("Reverb", &m_ShowReverbZones);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Show reverb zone boxes (inner = full effect, outer = fade shell)");
+        ImGui::SameLine();
 
         // ---- View Mode: Base / Wireframe (editor-only) ----------
         ImGui::SetNextItemWidth(110.0f);
@@ -995,6 +1003,7 @@ void EditorUI::DrawViewport()
         DrawReflectionProbeGizmos();
         DrawColliderGizmos();
         DrawAudioGizmos();
+        DrawReverbZoneGizmos();
 
         if (m_ViewportHovered || ImGuizmo::IsUsing())
             DrawGizmo();
@@ -1426,6 +1435,8 @@ void EditorUI::DrawHierarchy()
 
         if (ImGui::MenuItem("Audio Source"))
             CreateAudioSourceEntity();
+        if (ImGui::MenuItem("Audio Reverb Zone"))
+            CreateAudioReverbZoneEntity();
         if (ImGui::MenuItem("Reflection Box"))
             CreateReflectionProbeEntity();
 
@@ -1891,6 +1902,11 @@ void EditorUI::DrawInspector()
                                     RagdollSystem::IsSleeping(m_SelectedEntity) ? "yes" : "no");
             }
         }
+        if (entry.Name == "Audio Reverb Zone" &&
+            m_Registry.any_of<AudioReverbZoneComponent>(m_SelectedEntity))
+        {
+            DrawAudioReverbZoneUI(m_Registry.get<AudioReverbZoneComponent>(m_SelectedEntity));
+        }
         if (entry.Name == "Audio Source" &&
             m_Registry.any_of<AudioSourceComponent>(m_SelectedEntity))
         {
@@ -1933,6 +1949,8 @@ void EditorUI::DrawInspector()
                     ImGui::SameLine();
                     if (ImGui::Button("Stop", ImVec2(80, 0)))
                         audio.Stop(m_SelectedEntity);
+                    ImGui::Separator();
+                    DrawAudioSourceReverbUI(m_Registry.get<AudioSourceComponent>(m_SelectedEntity));
                 }
             }
         }
@@ -3213,6 +3231,315 @@ void EditorUI::DrawAudioGizmos()
                         ImVec2(iconPos.x + 6.0f, iconPos.y), iconCol, 1.5f);
             dl->AddLine(ImVec2(iconPos.x, iconPos.y - 6.0f),
                         ImVec2(iconPos.x, iconPos.y + 6.0f), iconCol, 1.5f);
+        }
+    }
+}
+
+void EditorUI::CreateAudioReverbZoneEntity()
+{
+    const entt::entity entity = m_Registry.create();
+    m_Registry.emplace<Transform>(entity,
+                                  glm::vec3(0.0f, 2.0f, 0.0f),
+                                  glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                  glm::vec3(1.0f));
+    m_Registry.emplace<EntityFlags>(entity);
+    m_Registry.emplace<AudioReverbZoneComponent>(entity);
+    m_Registry.emplace<NameComponent>(entity, MakeUniqueName("Audio Reverb Zone"));
+    SelectOnly(entity);
+    BINAX_LOG_INFO("Created Audio Reverb Zone entity {}", (uint32_t)entity);
+    Notify(ImGuiToastType_Success, 2000, "Audio Reverb Zone created");
+    InvalidateHierarchyCache();
+    RecordUndo();
+}
+void EditorUI::DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc)
+{
+    auto &lib = AudioReverbLibrary::Get();
+    ImGui::Separator();
+    ImGui::TextUnformatted("Preset Asset");
+    const std::string currentFile = zc.PresetPath.empty()
+                                        ? std::string()
+                                        : Paths::ToUtf8(Paths::FromUtf8(zc.PresetPath).filename());
+    std::string preview = currentFile.empty() ? "None (Empty)" : currentFile;
+    for (const auto &e : lib.GetAll())
+    {
+        if (!currentFile.empty() && e.FileName == currentFile)
+        {
+            preview = e.Settings.Name + "  (" + e.FileName + ")";
+            break;
+        }
+    }
+    ImGui::SetNextItemWidth(260.0f);
+    if (ImGui::BeginCombo("##ReverbPresetAsset", preview.c_str()))
+    {
+        if (ImGui::Selectable("None (Empty)", zc.PresetPath.empty()))
+        {
+            zc.PresetPath.clear();
+            m_InspectorPendingRec = true;
+        }
+        for (const auto &e : lib.GetAll())
+        {
+            const bool sel = (!currentFile.empty() && e.FileName == currentFile);
+            const std::string label = e.Settings.Name + "  (" + e.FileName + ")";
+            if (ImGui::Selectable(label.c_str(), sel))
+            {
+                zc.PresetPath = e.Path;
+                zc.LoadPreset();
+                m_InspectorPendingRec = true;
+            }
+            if (sel)
+                ImGui::SetItemDefaultFocus();
+        }
+        if (lib.GetCount() == 0)
+            ImGui::TextDisabled("No audioreverbzone_*.bxdata found");
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("...##ReverbBrowse"))
+    {
+        entt::registry *reg = &m_Registry;
+        const entt::entity target = m_SelectedEntity;
+        PropertyWidgets::OpenFileBrowser("Select Reverb Preset", {".bxdata"},
+                                         [reg, target](const std::string &chosen)
+                                         {
+                                             if (!reg->valid(target) ||
+                                                 !reg->any_of<AudioReverbZoneComponent>(target))
+                                                 return;
+                                             auto &c = reg->get<AudioReverbZoneComponent>(target);
+                                             c.PresetPath = chosen;
+                                             c.LoadPreset();
+                                         });
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Browse for audioreverbzone_*.bxdata");
+    ImGui::SetNextItemWidth(260.0f);
+    if (ImGui::BeginCombo("##ReverbBuiltin", "Apply Built-in Preset..."))
+    {
+        for (int i = 0; i < kAudioReverbPresetCount; ++i)
+        {
+            const auto preset = static_cast<AudioReverbPreset>(i);
+            if (ImGui::Selectable(AudioReverbPresetName(preset)))
+            {
+                zc.ApplyBuiltin(preset);
+                m_InspectorPendingRec = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Fill sliders from a built-in preset (Off / Room / Corridor / Hall / Cave / SewerPipe / Bunker / Underwater)");
+    if (ImGui::Button("Load Preset", ImVec2(120, 0)))
+    {
+        if (zc.LoadPreset())
+        {
+            Notify(ImGuiToastType_Success, 2000,
+                   "Loaded preset '%s'", zc.PresetName.c_str());
+            m_InspectorPendingRec = true;
+        }
+        else
+        {
+            Notify(ImGuiToastType_Warning, 2500,
+                   "Preset not loaded - pick an existing .bxdata");
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save Preset", ImVec2(120, 0)))
+    {
+        if (zc.SavePreset())
+        {
+            Notify(ImGuiToastType_Success, 2500,
+                   "Saved audioreverbzone_%s.bxdata", zc.PresetName.c_str());
+            m_InspectorPendingRec = true;
+        }
+        else
+        {
+            Notify(ImGuiToastType_Error, 2500, "Failed to save reverb preset");
+        }
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Write current sliders to resources/audioreverb/audioreverbzone_<Preset Name>.bxdata");
+    ImGui::TextDisabled("Box %.1f x %.1f x %.1f m | fade %.1f m | priority %d | wet %.2f",
+                        zc.BoxSize.x, zc.BoxSize.y, zc.BoxSize.z,
+                        zc.FadeDistance, zc.Priority, zc.WetMix);
+    if (!zc.Enabled)
+        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "Zone disabled");
+}
+void EditorUI::DrawAudioSourceReverbUI(AudioSourceComponent &ac)
+{
+    auto &lib = AudioReverbLibrary::Get();
+    if (ac.ReverbMode == AudioReverbMode::OverrideZone)
+    {
+        const std::string currentFile = ac.ReverbZonePath.empty()
+                                            ? std::string()
+                                            : Paths::ToUtf8(Paths::FromUtf8(ac.ReverbZonePath).filename());
+        std::string preview = currentFile.empty() ? "None (Empty)" : currentFile;
+        for (const auto &e : lib.GetAll())
+        {
+            if (!currentFile.empty() && e.FileName == currentFile)
+            {
+                preview = e.Settings.Name + "  (" + e.FileName + ")";
+                break;
+            }
+        }
+        ImGui::SetNextItemWidth(260.0f);
+        if (ImGui::BeginCombo("##SourceReverbPreset", preview.c_str()))
+        {
+            if (ImGui::Selectable("None (Empty)", ac.ReverbZonePath.empty()))
+            {
+                ac.ReverbZonePath.clear();
+                m_InspectorPendingRec = true;
+            }
+            for (const auto &e : lib.GetAll())
+            {
+                const bool sel = (!currentFile.empty() && e.FileName == currentFile);
+                const std::string label = e.Settings.Name + "  (" + e.FileName + ")";
+                if (ImGui::Selectable(label.c_str(), sel))
+                {
+                    ac.ReverbZonePath = e.Path;
+                    m_InspectorPendingRec = true;
+                }
+                if (sel)
+                    ImGui::SetItemDefaultFocus();
+            }
+            if (lib.GetCount() == 0)
+                ImGui::TextDisabled("No audioreverbzone_*.bxdata found");
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("...##SourceReverbBrowse"))
+        {
+            entt::registry *reg = &m_Registry;
+            const entt::entity target = m_SelectedEntity;
+            PropertyWidgets::OpenFileBrowser("Select Reverb Preset", {".bxdata"},
+                                             [reg, target](const std::string &chosen)
+                                             {
+                                                 if (!reg->valid(target) ||
+                                                     !reg->any_of<AudioSourceComponent>(target))
+                                                     return;
+                                                 reg->get<AudioSourceComponent>(target).ReverbZonePath = chosen;
+                                             });
+        }
+    }
+    else if (ac.ReverbMode == AudioReverbMode::IgnoreZones)
+    {
+        ImGui::TextDisabled("Dry signal - zones ignored (UI / music)");
+    }
+    else
+    {
+        ImGui::TextDisabled("Zone picked automatically by source position");
+    }
+    const glm::vec3 srcPos = glm::vec3(
+        TransformSystem::GetWorldMatrix(m_Registry, m_SelectedEntity)[3]);
+    const glm::vec3 listenerPos = glm::vec3(glm::inverse(m_ViewMatrix)[3]);
+    const AudioReverbResult rv = AudioReverbZoneSolver::Solve(
+        m_Registry, ac, srcPos, listenerPos);
+    ImGui::Text("Reverb: %s",
+                rv.Weight > 0.0f ? rv.Settings.Name.c_str() : "dry");
+    ImGui::SameLine();
+    ImGui::TextDisabled("(wet %.0f%%)", rv.EffectiveWet() * 100.0f);
+    if (rv.Zone != entt::null)
+        ImGui::TextDisabled("Zone: %s  [priority %d]",
+                            GetEntityName(rv.Zone).c_str(),
+                            m_Registry.get<AudioReverbZoneComponent>(rv.Zone).Priority);
+    else if (rv.FromOverride)
+        ImGui::TextDisabled("Zone: override preset");
+    else
+        ImGui::TextDisabled("Zone: none");
+}
+void EditorUI::DrawReverbZoneGizmos()
+{
+    if (!m_ShowReverbZones)
+        return;
+    if (!m_Viewport)
+        return;
+    const ImVec2 vpPos(m_ViewportScreenX, m_ViewportScreenY);
+    const ImVec2 vpSize(m_ViewportScreenW, m_ViewportScreenH);
+    if (vpSize.x <= 0.0f || vpSize.y <= 0.0f)
+        return;
+    const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    auto worldToScreen = [&](const glm::vec3 &p, ImVec2 &out) -> bool
+    {
+        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
+        if (clip.w <= 1e-4f)
+            return false;
+        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+        if (ndc.x < -1.5f || ndc.x > 1.5f ||
+            ndc.y < -1.5f || ndc.y > 1.5f)
+            return false;
+        out.x = vpPos.x + (ndc.x * 0.5f + 0.5f) * vpSize.x;
+        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        return true;
+    };
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    auto drawLine3D = [&](const glm::vec3 &a, const glm::vec3 &b,
+                          ImU32 col, float thick)
+    {
+        ImVec2 sa, sb;
+        if (worldToScreen(a, sa) && worldToScreen(b, sb))
+            dl->AddLine(sa, sb, col, thick);
+    };
+    static const int kEdges[12][2] = {
+        {0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7}, {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    auto drawBox = [&](const glm::mat4 &world, const glm::vec3 &half,
+                       ImU32 col, float thick)
+    {
+        glm::vec3 corners[8];
+        for (int i = 0; i < 8; ++i)
+        {
+            const glm::vec3 local(
+                (i & 1) ? half.x : -half.x,
+                (i & 2) ? half.y : -half.y,
+                (i & 4) ? half.z : -half.z);
+            corners[i] = glm::vec3(world * glm::vec4(local, 1.0f));
+        }
+        for (int i = 0; i < 12; ++i)
+            drawLine3D(corners[kEdges[i][0]], corners[kEdges[i][1]], col, thick);
+    };
+    auto view = m_Registry.view<Transform, AudioReverbZoneComponent>();
+    for (auto entity : view)
+    {
+        const auto &zc = view.get<AudioReverbZoneComponent>(entity);
+        const bool entityEnabled = !m_Registry.any_of<EntityFlags>(entity) ||
+                                   m_Registry.get<EntityFlags>(entity).Enabled;
+        const bool selected = (m_SelectedEntity == entity) ||
+                              (m_SelectedEntities.count(entity) > 0);
+        if (!selected && (!zc.Enabled || !entityEnabled))
+            continue;
+        const glm::mat4 world = TransformSystem::GetWorldMatrix(m_Registry, entity);
+        const glm::vec3 innerHalf = glm::max(zc.BoxSize, glm::vec3(0.0f)) * 0.5f;
+        const float fade = glm::max(zc.FadeDistance, 0.0f);
+        const glm::vec3 outerHalf = innerHalf + glm::vec3(fade);
+        const bool active = zc.Enabled && entityEnabled;
+        ImU32 innerCol;
+        ImU32 outerCol;
+        float innerThick;
+        if (selected)
+        {
+            innerCol = active ? IM_COL32(70, 200, 255, 255)
+                              : IM_COL32(120, 130, 140, 200);
+            outerCol = IM_COL32(70, 200, 255, 110);
+            innerThick = 2.0f;
+        }
+        else
+        {
+            innerCol = IM_COL32(70, 200, 255, 70);
+            outerCol = IM_COL32(70, 200, 255, 35);
+            innerThick = 1.0f;
+        }
+        drawBox(world, innerHalf, innerCol, innerThick);
+        if (fade > 1e-4f)
+            drawBox(world, outerHalf, outerCol, 1.0f);
+        if (selected)
+        {
+            ImVec2 iconPos;
+            if (worldToScreen(glm::vec3(world[3]), iconPos))
+            {
+                const ImU32 iconCol = IM_COL32(70, 200, 255, 255);
+                dl->AddLine(ImVec2(iconPos.x - 6.0f, iconPos.y),
+                            ImVec2(iconPos.x + 6.0f, iconPos.y), iconCol, 1.5f);
+                dl->AddLine(ImVec2(iconPos.x, iconPos.y - 6.0f),
+                            ImVec2(iconPos.x, iconPos.y + 6.0f), iconCol, 1.5f);
+                dl->AddCircle(iconPos, 9.0f, IM_COL32(70, 200, 255, 140), 20, 1.0f);
+            }
         }
     }
 }

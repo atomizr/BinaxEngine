@@ -60,6 +60,7 @@
 #include "Renderer/BonePaletteBuffer.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioSystem.h"
+#include "Audio/AudioReverbLibrary.h"
 
 #ifdef _WIN32
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -341,6 +342,14 @@ int main()
             Binax::Paths::Resolve(Binax::AssetFiles::kSkeletonsDir));
         Binax::AnimationLibrary::Get().LoadAll(
             Binax::Paths::Resolve(Binax::AssetFiles::kAnimationsDir));
+
+        {
+            auto &reverbLib = Binax::AudioReverbLibrary::Get();
+            const std::string reverbDir =
+                Binax::Paths::Resolve(Binax::AssetFiles::kAudioReverbDir);
+            reverbLib.EnsureBuiltins(reverbDir);
+            reverbLib.LoadAll(reverbDir);
+        }
 
         entt::registry registry;
 
@@ -918,6 +927,7 @@ int main()
         Binax::RagdollSystem::Shutdown();
         Binax::PhysicsWorld::Get().Shutdown();
         Binax::AudioEngine::Get().Shutdown();
+        Binax::AudioReverbLibrary::Get().Clear();
 
         Binax::InstanceBuffer::Get().Clear();
         Binax::InstanceBuffer::Get().Clear();

@@ -13,4 +13,7 @@ inline constexpr const char *kSkeletonsDir = "resources/skeletons";
 inline constexpr const char *kSkeletonExt = ".bxskel";
 inline constexpr const char *kAnimationsDir = "resources/animations";
 inline constexpr const char *kAnimationExt = ".bxanim";
+inline constexpr const char *kAudioReverbDir = "resources/audioreverb";
+inline constexpr const char *kAudioReverbPrefix = "audioreverbzone_";
+inline constexpr const char *kAudioReverbExt = ".bxdata";
 }

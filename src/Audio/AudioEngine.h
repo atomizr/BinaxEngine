@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include "Audio/AudioReverbSettings.h"
 
 namespace Binax {
 
@@ -28,8 +29,10 @@ struct AudioSoundDesc
     float     MinDistance   = 1.0f;
     float     MaxDistance   = 25.0f;
     float     Rolloff       = 1.0f;
-    float     DopplerFactor = 1.0f;
-    glm::vec3 Position{ 0.0f };
+    float DopplerFactor = 1.0f;
+    glm::vec3 Position{0.0f};
+    AudioReverbSettings Reverb;
+    float ReverbWeight = 0.0f;
 };
 
 class AudioEngine
@@ -69,6 +72,8 @@ public:
     void SetBusVolume(AudioBus bus, float volume);
 
     bool PlayTestTone(float frequency = 440.0f, float seconds = 1.0f);
+    void SetReverb(entt::entity entity, const AudioReverbSettings &settings, float weight);
+    glm::vec3 GetListenerPosition() const;
 
     uint32_t GetSoundCount() const;
 

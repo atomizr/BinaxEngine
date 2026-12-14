@@ -1,4 +1,5 @@
 #include "Audio/AudioEngine.h"
+#include "Audio/AudioReverbDsp.h"
 #include "Utils/Log.h"
 #include "Utils/Paths.h"
 #include "Utils/FileIO.h"
@@ -216,8 +217,72 @@ namespace Binax
         static const ma_vfs_callbacks kBinaxVfsCallbacks = {
             VfsOpen, VfsOpenW, VfsClose, VfsRead,
             VfsWrite, VfsSeek, VfsTell, VfsInfo};
-
-    } // anonymous namespace
+        struct BinaxReverbNode
+        {
+            ma_node_base Base;
+            AudioReverbDsp *Dsp = nullptr;
+            ma_uint32 Channels = 2;
+        };
+        static void ReverbOnProcess(ma_node *pNode,
+                                    const float **ppFramesIn, ma_uint32 *pFrameCountIn,
+                                    float **ppFramesOut, ma_uint32 *pFrameCountOut)
+        {
+            BinaxReverbNode *node = static_cast<BinaxReverbNode *>(pNode);
+            if (!node || !ppFramesOut || !pFrameCountOut)
+                return;
+            float *out = ppFramesOut[0];
+            if (!out)
+                return;
+            const ma_uint32 outFrames = *pFrameCountOut;
+            if (outFrames == 0)
+            {
+                if (pFrameCountIn)
+                    *pFrameCountIn = 0;
+                return;
+            }
+            const ma_uint32 ch = (node->Channels > 0) ? node->Channels : 1u;
+            ma_uint32 inFrames = pFrameCountIn ? *pFrameCountIn : 0u;
+            if (inFrames > outFrames)
+                inFrames = outFrames;
+            const float *in = (ppFramesIn && inFrames > 0) ? ppFramesIn[0] : nullptr;
+            if (inFrames > 0)
+            {
+                const size_t inBytes = sizeof(float) * static_cast<size_t>(inFrames) * ch;
+                if (in && in != out)
+                    std::memcpy(out, in, inBytes);
+                else if (!in)
+                    std::memset(out, 0, inBytes);
+            }
+            if (outFrames > inFrames)
+            {
+                std::memset(out + static_cast<size_t>(inFrames) * ch, 0,
+                            sizeof(float) * static_cast<size_t>(outFrames - inFrames) * ch);
+            }
+            if (node->Dsp)
+                node->Dsp->Process(out, outFrames, ch);
+            else
+                std::memset(out, 0, sizeof(float) * static_cast<size_t>(outFrames) * ch);
+            if (pFrameCountIn)
+                *pFrameCountIn = inFrames;
+            *pFrameCountOut = outFrames;
+        }
+        static ma_result ReverbOnGetRequiredInputFrameCount(ma_node *pNode,
+                                                            ma_uint32 outputFrameCount,
+                                                            ma_uint32 *pInputFrameCount)
+        {
+            (void)pNode;
+            if (!pInputFrameCount)
+                return MA_INVALID_ARGS;
+            *pInputFrameCount = outputFrameCount;
+            return MA_SUCCESS;
+        }
+        static const ma_node_vtable kReverbVtable = {
+            ReverbOnProcess,
+            ReverbOnGetRequiredInputFrameCount,
+            1,
+            1,
+            MA_NODE_FLAG_CONTINUOUS_PROCESSING | MA_NODE_FLAG_ALLOW_NULL_INPUT};
+    }
 
     struct AudioEngine::Impl
     {
@@ -229,11 +294,31 @@ namespace Binax
         bool GroupValid[kBusGroupCount]{};
         bool Initialized = false;
         std::string DeviceInfo;
-
+        ma_uint32 Channels = 2;
+        glm::vec3 ListenerPos{0.0f};
         struct Record
         {
             ma_sound Sound{};
+            ma_splitter_node Splitter{};
+            BinaxReverbNode Reverb{};
+            AudioReverbDsp Dsp;
             bool Valid = false;
+            bool FxValid = false;
+            void Teardown()
+            {
+                if (Valid)
+                {
+                    ma_sound_uninit(&Sound);
+                    Valid = false;
+                }
+                if (FxValid)
+                {
+                    ma_node_uninit(&Reverb, nullptr);
+                    ma_splitter_node_uninit(&Splitter, nullptr);
+                    Reverb.Dsp = nullptr;
+                    FxValid = false;
+                }
+            }
         };
         std::unordered_map<entt::entity, Record> Sounds;
 
@@ -246,6 +331,42 @@ namespace Binax
         {
             auto it = Sounds.find(e);
             return (it != Sounds.end() && it->second.Valid) ? &it->second : nullptr;
+        }
+        bool InitFx(Record &rec, ma_node *target, ma_uint32 channels, ma_uint32 rate,
+                    const AudioReverbSettings &settings, float weight)
+        {
+            ma_node_graph *graph = ma_engine_get_node_graph(&Engine);
+            if (!graph || !target || channels == 0 || rate == 0)
+                return false;
+            ma_splitter_node_config sc = ma_splitter_node_config_init(channels);
+            sc.outputBusCount = 2;
+            if (ma_splitter_node_init(graph, &sc, nullptr, &rec.Splitter) != MA_SUCCESS)
+                return false;
+            rec.Dsp.Init(rate);
+            rec.Dsp.SetSettings(settings);
+            rec.Dsp.SetWet(weight);
+            rec.Reverb.Dsp = &rec.Dsp;
+            rec.Reverb.Channels = channels;
+            ma_uint32 chans[1] = {channels};
+            ma_node_config nc = ma_node_config_init();
+            nc.vtable = &kReverbVtable;
+            nc.inputBusCount = 1;
+            nc.outputBusCount = 1;
+            nc.pInputChannels = chans;
+            nc.pOutputChannels = chans;
+            if (ma_node_init(graph, &nc, nullptr, &rec.Reverb) != MA_SUCCESS)
+            {
+                ma_splitter_node_uninit(&rec.Splitter, nullptr);
+                rec.Reverb.Dsp = nullptr;
+                return false;
+            }
+            ma_node_attach_output_bus(&rec.Splitter, 0, target, 0);
+            ma_node_attach_output_bus(&rec.Splitter, 1, &rec.Reverb, 0);
+            ma_node_attach_output_bus(&rec.Reverb, 0, target, 0);
+            ma_node_set_output_bus_volume(&rec.Splitter, 0, 1.0f);
+            ma_node_set_output_bus_volume(&rec.Splitter, 1, 1.0f);
+            rec.FxValid = true;
+            return true;
         }
     };
 
@@ -326,6 +447,7 @@ namespace Binax
         const ma_uint32 ch = dev ? dev->playback.channels : 2u;
         const ma_backend backend =
             (dev && dev->pContext) ? dev->pContext->backend : ma_backend_null;
+        m_Impl->Channels = (ch > 0) ? ch : 2u;
         m_Impl->DeviceInfo = std::to_string(rate) + " Hz / " +
                              std::to_string(ch) + " ch / " +
                              BackendName(backend);
@@ -354,8 +476,7 @@ namespace Binax
         StopTestTone();
 
         for (auto &entry : m_Impl->Sounds)
-            if (entry.second.Valid)
-                ma_sound_uninit(&entry.second.Sound);
+            entry.second.Teardown();
         m_Impl->Sounds.clear();
 
         if (m_Impl->Initialized)
@@ -394,25 +515,37 @@ namespace Binax
         const std::string resolved = Paths::Resolve(desc.Path);
         BINAX_LOG_INFO("AudioEngine: resolving '{}' -> '{}'", desc.Path, resolved);
 
-        ma_sound_group *group = nullptr;
+        ma_node_graph *graph = ma_engine_get_node_graph(&m_Impl->Engine);
         const int gi = BusGroupIndex(desc.Bus);
-        if (gi >= 0 && m_Impl->GroupValid[gi])
-            group = &m_Impl->Groups[gi];
-
+        const bool useBus = (gi >= 0 && m_Impl->GroupValid[gi]);
+        ma_node *target = useBus
+                              ? static_cast<ma_node *>(&m_Impl->Groups[gi])
+                              : (graph ? ma_node_graph_get_endpoint(graph) : nullptr);
         Impl::Record &rec = m_Impl->Sounds[entity];
         const ma_sound_flags flags = desc.Stream
                                          ? MA_SOUND_FLAG_STREAM
                                          : MA_SOUND_FLAG_DECODE;
-
-        BINAX_LOG_INFO("AudioEngine: init_from_file '{}' (flags=0x{}, group={})",
+        const bool fxOk = m_Impl->InitFx(rec, target, m_Impl->Channels,
+                                         ma_engine_get_sample_rate(&m_Impl->Engine),
+                                         desc.Reverb, desc.ReverbWeight);
+        if (!fxOk)
+            BINAX_LOG_WARN("AudioEngine: reverb chain unavailable for '{}' - dry only", resolved);
+        BINAX_LOG_INFO("AudioEngine: init_ex '{}' (flags=0x{}, target={}, reverb={})",
                        resolved,
                        static_cast<uint32_t>(flags),
-                       group ? "bus" : "master");
-
-        const ma_result res = ma_sound_init_from_file(
-            &m_Impl->Engine, resolved.c_str(), flags, group, nullptr, &rec.Sound);
+                       useBus ? "bus" : "master",
+                       fxOk);
+        ma_sound_config scfg = ma_sound_config_init_2(&m_Impl->Engine);
+        scfg.pFilePath = resolved.c_str();
+        scfg.flags = flags;
+        scfg.pInitialAttachment = fxOk
+                                      ? static_cast<ma_node *>(&rec.Splitter)
+                                      : target;
+        scfg.initialAttachmentInputBusIndex = 0;
+        const ma_result res = ma_sound_init_ex(&m_Impl->Engine, &scfg, &rec.Sound);
         if (res != MA_SUCCESS)
         {
+            rec.Teardown();
             m_Impl->Sounds.erase(entity);
             BINAX_LOG_ERROR("AudioEngine: FAILED to load '{}' — {} (code {})",
                             resolved, ma_result_description(res), static_cast<int>(res));
@@ -455,8 +588,7 @@ namespace Binax
         auto it = m_Impl->Sounds.find(entity);
         if (it == m_Impl->Sounds.end())
             return;
-        if (it->second.Valid)
-            ma_sound_uninit(&it->second.Sound);
+        it->second.Teardown();
         m_Impl->Sounds.erase(it);
     }
 
@@ -593,6 +725,7 @@ namespace Binax
             return;
         ma_engine_listener_set_position(&m_Impl->Engine, 0,
                                         position.x, position.y, position.z);
+        m_Impl->ListenerPos = position;
         ma_engine_listener_set_direction(&m_Impl->Engine, 0,
                                          forward.x, forward.y, forward.z);
         ma_engine_listener_set_world_up(&m_Impl->Engine, 0,
@@ -621,6 +754,22 @@ namespace Binax
         if (gi >= 0 && m_Impl->GroupValid[gi])
             ma_sound_group_set_volume(&m_Impl->Groups[gi],
                                       std::max(volume, 0.0f));
+    }
+
+    void AudioEngine::SetReverb(entt::entity entity,
+                                const AudioReverbSettings &settings, float weight)
+    {
+        if (!IsInitialized())
+            return;
+        auto *rec = m_Impl->Find(entity);
+        if (!rec || !rec->FxValid)
+            return;
+        rec->Dsp.SetSettings(settings);
+        rec->Dsp.SetWet(weight);
+    }
+    glm::vec3 AudioEngine::GetListenerPosition() const
+    {
+        return m_Impl ? m_Impl->ListenerPos : glm::vec3(0.0f);
     }
 
     bool AudioEngine::PlayTestTone(float frequency, float seconds)
