@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -33,7 +33,7 @@ namespace Binax
                 bool LoadFailed = false;
             };
             static std::unordered_map<entt::entity, Runtime> s_Runtime;
-            // Entities that already had a failure logged — avoid spam
+            
             static std::unordered_set<entt::entity> s_LoggedFailures;
 
             auto isEnabled = [&registry](entt::entity e)
@@ -42,7 +42,7 @@ namespace Binax
                        registry.get<EntityFlags>(e).Enabled;
             };
 
-            // Prune stale entries
+            
             for (auto it = s_Runtime.begin(); it != s_Runtime.end();)
             {
                 const entt::entity e = it->first;
@@ -148,7 +148,7 @@ namespace Binax
 
                 Runtime &rt = s_Runtime[e];
 
-                // Skip per-frame updates for sounds that never loaded
+                
                 if (rt.LoadFailed)
                     continue;
 

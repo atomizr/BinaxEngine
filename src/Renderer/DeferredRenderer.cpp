@@ -2130,11 +2130,10 @@ void DeferredRenderer::ForwardTransparentPass(
     sortedGPU.reserve(order.size());
     for (size_t idx : order)
         sortedGPU.push_back(frame.TransparentInstances[idx].GPU);
-
-    InstanceBuffer::Get().Upload(sortedGPU);
-
-    
+    InstanceBuffer::GetTransparent().Upload(sortedGPU);
     m_HDRFBO->Bind();
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                           GL_TEXTURE_2D, m_GBuffer->GetDepthAttachment(), 0);
     glViewport(0, 0, (GLsizei)m_GBuffer->GetWidth(), (GLsizei)m_GBuffer->GetHeight());
 
     glEnable(GL_DEPTH_TEST);
@@ -2143,11 +2142,9 @@ void DeferredRenderer::ForwardTransparentPass(
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_CULL_FACE);
-
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::GetTransparent().GetSSBO());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, MaterialLibrary::Get().GetMaterialSSBO());
     BindBonePalette();
-
     m_ForwardShader->Bind();
     m_ForwardShader->SetMat4("u_View",       viewMatrix);
     m_ForwardShader->SetMat4("u_Projection", projectionMatrix);
@@ -2218,13 +2215,14 @@ void DeferredRenderer::ForwardTransparentPass(
 
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                           GL_TEXTURE_2D, 0, 0);
     m_HDRFBO->Unbind();
 }
-
-void DeferredRenderer::RenderOutlinePass(const FrameRenderData& frame,
-                                         const std::vector<entt::entity>& selectedEntities,
-                                         const glm::mat4& viewMatrix,
-                                         const glm::mat4& projectionMatrix,
+void DeferredRenderer::RenderOutlinePass(const FrameRenderData &frame,
+                                         const std::vector<entt::entity> &selectedEntities,
+                                         const glm::mat4 &viewMatrix,
+                                         const glm::mat4 &projectionMatrix,
                                          uint32_t width, uint32_t height)
 {
     m_HasOutline = false;
@@ -2313,11 +2311,10 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData& frame,
 
     glDisable(GL_POLYGON_OFFSET_FILL);
     glDepthMask(GL_TRUE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                           GL_TEXTURE_2D, 0, 0);
     m_OutlineFBO->Unbind();
-
-    
-    
-        glDisable(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE);
     glClearColor(prevClearColor[0], prevClearColor[1],
                  prevClearColor[2], prevClearColor[3]);
 
@@ -2361,115 +2358,7 @@ void DeferredRenderer::ReloadShaders()
 
     BINAX_LOG_INFO("Shaders reloaded from disk");
 }
-
-void DeferredRenderer::RebakeProbeAmbient(uint32_t probeIdx,
-                                          const glm::vec3 &probePos,
-                                          const FrameRenderData &frame,
-                                          const SkyboxParams &skybox,
-                                          const glm::vec3 &ambientColor,
-                                          float ambientIntensity)
-{
-    auto &lib = ReflectionProbeLibrary::Get();
-    if (probeIdx == 0 || probeIdx > lib.GetCount())
-        return;
-    if (!m_ForwardShader || frame.Instances.empty())
-        return;
-
-    MaterialLibrary::Get().Flush();
-
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, MaterialLibrary::Get().GetMaterialSSBO());
-    BindBonePalette();
-
-    GLfloat prevClear[4];
-    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
-
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_BACK);
-    glFrontFace(GL_CCW);
-
-    static const glm::vec3 kDirs[6] = {
-        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-    static const glm::vec3 kUps[6] = {
-        {0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
-
-    const float farPlane = 500.0f;
-    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, 0.1f, farPlane);
-
-    const glm::vec3 ambCol = glm::max(ambientColor, glm::vec3(0.0f));
-    const float ambInt = glm::max(ambientIntensity, 0.0f);
-
-    for (int f = 0; f < 6; ++f)
-    {
-        if (!lib.BindCubeFace(probeIdx, (uint32_t)f))
-            break;
-
-        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-        const glm::mat4 view = glm::lookAt(probePos, probePos + kDirs[f], kUps[f]);
-
-        
-        
-        m_ForwardShader->Bind();
-        m_ForwardShader->SetMat4("u_View", view);
-        m_ForwardShader->SetMat4("u_Projection", proj);
-        m_ForwardShader->SetVec3("u_CameraPosition", probePos);
-        m_ForwardShader->SetVec3("u_AmbientColor", ambCol);
-        m_ForwardShader->SetFloat("u_AmbientIntensity", ambInt);
-        m_ForwardShader->SetInt("u_LightCount", 0);
-
-        if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
-        {
-            skybox.CubemapPtr->Bind(4);
-            m_ForwardShader->SetInt("u_EnvironmentMap", 4);
-            m_ForwardShader->SetInt("u_HasEnvironment", 1);
-            m_ForwardShader->SetFloat("u_SkyboxRotation", skybox.RotationRadians);
-            m_ForwardShader->SetFloat("u_SkyboxBrightness", skybox.Brightness);
-        }
-        else
-        {
-            m_ForwardShader->SetInt("u_HasEnvironment", 0);
-        }
-
-        MeshLibrary::Get().BindVAO();
-        for (size_t i = 0; i < frame.Instances.size(); ++i)
-        {
-            const InstanceGPU &inst = frame.Instances[i];
-            if (!MeshLibrary::Get().IsValid(inst.MeshId))
-                continue;
-            const MeshGPU &mesh = MeshLibrary::Get().Get(inst.MeshId);
-            if (mesh.IndexCount == 0)
-                continue;
-
-            m_ForwardShader->SetUInt("u_InstanceIndex", (uint32_t)i);
-            const void *indexOffset =
-                (const void *)(uintptr_t)(mesh.BaseIndex * sizeof(uint32_t));
-            glDrawElementsBaseVertex(GL_TRIANGLES,
-                                     (GLsizei)mesh.IndexCount,
-                                     GL_UNSIGNED_INT,
-                                     indexOffset,
-                                     (GLint)mesh.BaseVertex);
-        }
-        glBindVertexArray(0);
-
-        if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
-            skybox.CubemapPtr->Unbind(4);
-
-        m_ForwardShader->Unbind();
-    }
-
-    lib.Unbind();
-    lib.GenerateMipmaps();
-
-    glDisable(GL_CULL_FACE);
-    glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-}
+ 
 
 void DeferredRenderer::RenderWireframeOverlay(const FrameRenderData &frame,
                                               const glm::mat4 &viewMatrix,

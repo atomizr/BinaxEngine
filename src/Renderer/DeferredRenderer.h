@@ -190,10 +190,12 @@ public:
     }
     bool IsTAAEnabled() const { return m_TAAEnabled; }
     void ReloadShaders();
-    
-    
-    
-    
+    void SetAmbientLight(const glm::vec3 &color, float intensity)
+    {
+        m_LastAmbientColor = glm::max(color, glm::vec3(0.0f));
+        m_LastAmbientIntensity = glm::max(intensity, 0.0f);
+    }
+
     void RenderWireframeOverlay(const FrameRenderData &frame,
                                 const glm::mat4 &viewMatrix,
                                 const glm::mat4 &projectionMatrix,
@@ -202,14 +204,6 @@ public:
                                 uint32_t height,
                                 const glm::vec3 &wireColor,
                                 float opacity);
-    
-    
-    void RebakeProbeAmbient(uint32_t probeIdx,
-                            const glm::vec3 &probePos,
-                            const FrameRenderData &frame,
-                            const SkyboxParams &skybox,
-                            const glm::vec3 &ambientColor,
-                            float ambientIntensity);
 
     void RenderOutlinePass(const FrameRenderData& frame,
                            const std::vector<entt::entity>& selectedEntities,

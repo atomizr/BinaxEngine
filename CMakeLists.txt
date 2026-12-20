@@ -41,6 +41,30 @@ if (NOT EXISTS ${JOLT_INCLUDE}/Jolt/Jolt.h)
 endif()
 # <<< JOLT
 
+# >>> LUA & SOL2 — исходники Lua 5.4.7 и заголовки sol2
+set(LUA_DIR      ${THIRDPARTY_DIR}/lua/src)
+set(SOL2_INCLUDE ${THIRDPARTY_DIR}/sol2/include)
+
+if (NOT EXISTS ${LUA_DIR}/lua.h)
+    message(FATAL_ERROR "Lua headers not found at ${LUA_DIR}/lua.h")
+endif()
+if (NOT EXISTS ${SOL2_INCLUDE}/sol/sol.hpp)
+    message(FATAL_ERROR "sol2 headers not found at ${SOL2_INCLUDE}/sol/sol.hpp")
+endif()
+
+file(GLOB LUA_SOURCES CONFIGURE_DEPENDS "${LUA_DIR}/*.c")
+list(REMOVE_ITEM LUA_SOURCES
+    "${LUA_DIR}/lua.c"
+    "${LUA_DIR}/luac.c"
+)
+
+add_library(lua_static STATIC ${LUA_SOURCES})
+target_include_directories(lua_static PUBLIC ${LUA_DIR})
+if (WIN32)
+    target_compile_definitions(lua_static PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+# <<< LUA & SOL2
+
 set(SOURCES
     src/main.cpp
     src/Core/Input.cpp
@@ -90,6 +114,9 @@ set(SOURCES
     src/Audio/MiniAudioImpl.cpp
     src/Audio/AudioEngine.cpp
     src/Audio/AudioReverbLibrary.cpp
+    src/Scripting/ScriptEngine.cpp
+    src/Scripting/ScriptBindings.cpp
+    src/Scripting/ScriptSystem.cpp
 
     ${THIRDPARTY_DIR}/glad/src/glad.c
     ${THIRDPARTY_DIR}/imgui/imgui.cpp
@@ -134,16 +161,19 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${THIRDPARTY_DIR}/stb
     ${ASSIMP_INCLUDE}          # >>> ASSIMP
     ${JOLT_INCLUDE}            # >>> JOLT
+    ${LUA_DIR}                 # >>> LUA
+    ${SOL2_INCLUDE}            # >>> SOL2
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
-  IMGUI_IMPL_OPENGL_LOADER_GLAD
-  JPH_SHARED_LIBRARY
-  JPH_DEBUG_RENDERER
-  JPH_PROFILE_ENABLED
-  JPH_FLOATING_POINT_EXCEPTIONS_ENABLED
-  JPH_OBJECT_STREAM
-  JPH_OBJECT_LAYER_BITS=16
+    IMGUI_IMPL_OPENGL_LOADER_GLAD
+    JPH_SHARED_LIBRARY
+    JPH_DEBUG_RENDERER
+    JPH_PROFILE_ENABLED
+    JPH_FLOATING_POINT_EXCEPTIONS_ENABLED
+    JPH_OBJECT_STREAM
+    JPH_OBJECT_LAYER_BITS=16
+    SOL_ALL_SAFETIES_ON=1
 )
 
 if (WIN32)
@@ -165,6 +195,7 @@ target_link_libraries(${PROJECT_NAME}
     ${OPENGL_LIBRARIES}
     ${ASSIMP_LIBRARY}          # >>> ASSIMP
     ${JOLT_LIBRARY}            # >>> JOLT
+    lua_static                 # >>> LUA
 )
 
 # >>> ASSIMP — копировать DLL рядом с BinaxEngine.exe
@@ -236,5 +267,9 @@ if(MSVC)
     set(RE_LINKER_FLAGS "/DEBUG:NONE /OPT:REF /OPT:ICF /MANIFEST:NO")
     set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} ${RE_LINKER_FLAGS}")
 
-    target_compile_options(${PROJECT_NAME} PRIVATE /wd4005)
+    target_compile_options(${PROJECT_NAME} PRIVATE
+        /wd4005
+        /bigobj
+        /MP
+    )
 endif()

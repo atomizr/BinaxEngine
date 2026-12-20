@@ -20,6 +20,9 @@
 #include "ECS/Components/RagdollComponent.h"
 #include "ECS/Components/AudioReverbZoneComponent.h"
 #include "ECS/Components/AudioSourceComponent.h"
+#include "ECS/Components/ScriptComponent.h"
+#include "ECS/Components/CharacterControllerComponent.h"
+#include "ECS/Components/PlayerCameraComponent.h"
 
 using namespace Binax;
 
@@ -500,6 +503,114 @@ BINAX_REFLECT(Binax::AudioReverbZoneComponent)
         .SetSpeed(0.01f);
 }
 
+BINAX_REFLECT(Binax::ScriptComponent)
+{
+    info.Add(&ScriptComponent::ScriptPath, "Script Path", PropertyKind::Asset)
+        .SetAssetType("Lua");
+}
+
+BINAX_REFLECT(Binax::CharacterControllerComponent)
+{
+    info.Add(&CharacterControllerComponent::Enabled, "Enabled", PropertyKind::Bool);
+    info.Add(&CharacterControllerComponent::Radius, "Radius", PropertyKind::Float)
+        .SetRange(0.05f, 2.0f)
+        .SetSpeed(0.01f);
+    info.Add(&CharacterControllerComponent::HalfHeight, "Half Height", PropertyKind::Float)
+        .SetRange(0.0f, 3.0f)
+        .SetSpeed(0.01f);
+    info.Add(&CharacterControllerComponent::Offset, "Capsule Offset", PropertyKind::Vec3)
+        .SetSpeed(0.05f);
+    info.Add(&CharacterControllerComponent::SkinWidth, "Skin Width", PropertyKind::Float)
+        .SetRange(0.002f, 0.2f)
+        .SetSpeed(0.005f);
+    info.Add(&CharacterControllerComponent::StepOffset, "Step Offset", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f)
+        .SetSpeed(0.01f);
+    info.Add(&CharacterControllerComponent::MaxSlopeAngle, "Max Slope (deg)", PropertyKind::Float)
+        .SetRange(0.0f, 80.0f)
+        .SetSpeed(1.0f);
+    info.Add(&CharacterControllerComponent::Gravity, "Gravity", PropertyKind::Float)
+        .SetRange(-60.0f, 0.0f)
+        .SetSpeed(0.5f);
+    info.Add(&CharacterControllerComponent::JumpSpeed, "Jump Speed", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f)
+        .SetSpeed(0.1f);
+    info.Add(&CharacterControllerComponent::GroundSnap, "Ground Snap", PropertyKind::Float)
+        .SetRange(0.01f, 0.5f)
+        .SetSpeed(0.01f);
+    info.Add(&CharacterControllerComponent::MoveSpeed, "Move Speed", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f)
+        .SetSpeed(0.1f);
+    info.Add(&CharacterControllerComponent::SprintMultiplier, "Sprint Multiplier", PropertyKind::Float)
+        .SetRange(1.0f, 5.0f)
+        .SetSpeed(0.1f);
+    info.Add(&CharacterControllerComponent::Acceleration, "Acceleration", PropertyKind::Float)
+        .SetRange(1.0f, 100.0f)
+        .SetSpeed(1.0f);
+    info.Add(&CharacterControllerComponent::AirControl, "Air Control", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f)
+        .SetSpeed(0.05f);
+    info.Add(&CharacterControllerComponent::UseBuiltInInput, "Built-in WASD", PropertyKind::Bool);
+    info.Add(&CharacterControllerComponent::Grounded, "Grounded", PropertyKind::Bool)
+        .SetReadOnly()
+        .SetTransient();
+    info.Add(&CharacterControllerComponent::Velocity, "Velocity", PropertyKind::Vec3)
+        .SetReadOnly()
+        .SetTransient();
+    info.Add(&CharacterControllerComponent::GroundNormal, "Ground Normal", PropertyKind::Vec3)
+        .SetReadOnly()
+        .SetTransient();
+}
+
+BINAX_REFLECT(Binax::PlayerCameraComponent)
+{
+    info.Add(&PlayerCameraComponent::MouseSensitivity, "Mouse Sensitivity", PropertyKind::Float)
+        .SetRange(0.01f, 1.0f)
+        .SetSpeed(0.005f);
+    info.Add(&PlayerCameraComponent::PitchMin, "Pitch Min", PropertyKind::Float)
+        .SetRange(-89.0f, 0.0f)
+        .SetSpeed(1.0f);
+    info.Add(&PlayerCameraComponent::PitchMax, "Pitch Max", PropertyKind::Float)
+        .SetRange(0.0f, 89.0f)
+        .SetSpeed(1.0f);
+    info.Add(&PlayerCameraComponent::InvertY, "Invert Y", PropertyKind::Bool);
+    info.Add(&PlayerCameraComponent::FreeFly, "Free Fly", PropertyKind::Bool);
+    info.Add(&PlayerCameraComponent::MoveSpeed, "Move Speed", PropertyKind::Float)
+        .SetRange(0.0f, 30.0f)
+        .SetSpeed(0.1f);
+    info.Add(&PlayerCameraComponent::SprintMultiplier, "Sprint Multiplier", PropertyKind::Float)
+        .SetRange(1.0f, 5.0f)
+        .SetSpeed(0.1f);
+    info.Add(&PlayerCameraComponent::VerticalSpeed, "Vertical Speed", PropertyKind::Float)
+        .SetRange(0.0f, 30.0f)
+        .SetSpeed(0.1f);
+    info.Add(&PlayerCameraComponent::Yaw, "Yaw", PropertyKind::Float)
+        .SetReadOnly()
+        .SetTransient()
+        .SetVisibleWhen([](const void *)
+                        { return false; });
+    info.Add(&PlayerCameraComponent::Pitch, "Pitch", PropertyKind::Float)
+        .SetReadOnly()
+        .SetTransient()
+        .SetVisibleWhen([](const void *)
+                        { return false; });
+    info.Add(&PlayerCameraComponent::Initialized, "Initialized", PropertyKind::Bool)
+        .SetReadOnly()
+        .SetTransient()
+        .SetVisibleWhen([](const void *)
+                        { return false; });
+    info.Add(&PlayerCameraComponent::HasPrevMouse, "Has Prev Mouse", PropertyKind::Bool)
+        .SetReadOnly()
+        .SetTransient()
+        .SetVisibleWhen([](const void *)
+                        { return false; });
+    info.Add(&PlayerCameraComponent::PrevMouse, "Prev Mouse", PropertyKind::Vec2)
+        .SetReadOnly()
+        .SetTransient()
+        .SetVisibleWhen([](const void *)
+                        { return false; });
+}
+
 namespace Binax::Reflect
 {
     void RegisterEngineComponents()
@@ -529,5 +640,8 @@ namespace Binax::Reflect
         cr.Register<RagdollComponent>("Ragdoll");
         cr.Register<AudioSourceComponent>("Audio Source");
         cr.Register<AudioReverbZoneComponent>("Audio Reverb Zone");
+        cr.Register<ScriptComponent>("Script");
+        cr.Register<PlayerCameraComponent>("Player Camera");
+        cr.Register<CharacterControllerComponent>("Character Controller");
     }
 }

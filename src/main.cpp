@@ -5,8 +5,11 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
 #include <entt/entt.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtx/matrix_decompose.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -15,7 +18,7 @@
 #include <vector>
 #include <string>
 #include <exception>
-
+#include <stdexcept>
 #include "Core/Window.h"
 #include "Core/Input.h"
 #include "Core/Timer.h"
@@ -44,6 +47,7 @@
 #include "ECS/Systems/RenderSystem.h"
 #include "ECS/Systems/TransformSystem.h"
 #include "Editor/EditorUI.h"
+#include "ECS/Systems/CharacterControllerSystem.h"
 #include "Editor/Viewport.h"
 #include "Editor/EditorCamera.h"
 #include "Serialization/SceneSerializer.h"
@@ -61,179 +65,213 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioSystem.h"
 #include "Audio/AudioReverbLibrary.h"
+#include "Core/GameMode.h"
+#include "ECS/Components/PlayerCameraComponent.h"
+#include "ECS/Systems/PlayerCameraSystem.h"
+#include "Scripting/ScriptEngine.h"
+#include "Scripting/ScriptSystem.h"
 
 #ifdef _WIN32
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  include <windows.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
-namespace {
-
-entt::entity CreateEditorCameraEntity(entt::registry& registry, float aspect)
+namespace
 {
-    auto e = registry.create();
-    registry.emplace<Binax::NameComponent>(e, "EditorCamera");
-    registry.emplace<Binax::Transform>(e,
-                                       glm::vec3(0.0f, 1.0f, 3.0f),
-                                       glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
-                                       glm::vec3(1.0f));
-    registry.emplace<Binax::EditorCameraComponent>(e);
-    registry.emplace<Binax::CameraComponent>(e,
-                                             Binax::ProjectionType::Perspective,
-                                             45.0f, 0.1f, 100.0f, 5.0f,
-                                             aspect,
-                                             true);
-    registry.emplace<Binax::SystemEntityTag>(e);
-    return e;
-}
 
-entt::entity CreateSkyboxEntity(entt::registry& registry)
-{
-    auto e = registry.create();
-    registry.emplace<Binax::NameComponent>(e, "Skybox");
-    registry.emplace<Binax::SkyboxComponent>(e);
-    return e;
-}
-
-void EnsureSkyboxExists(entt::registry& registry)
-{
-    auto view = registry.view<Binax::SkyboxComponent>();
-    if (view.begin() == view.end())
-        CreateSkyboxEntity(registry);
-}
-
-entt::entity CreatePostProcessCfgEntity(entt::registry& registry)
-{
-    auto e = registry.create();
-    registry.emplace<Binax::NameComponent>(e, "PostProcessingCfg");
-    registry.emplace<Binax::Transform>(e);
-    registry.emplace<Binax::PostProcessComponent>(e);
-    registry.emplace<Binax::SystemEntityTag>(e);
-    return e;
-}
-
-void EnsurePostProcessCfgExists(entt::registry& registry)
-{
-    auto view = registry.view<Binax::PostProcessComponent>();
-    if (view.begin() == view.end())
-        CreatePostProcessCfgEntity(registry);
-}
-
-Binax::PostProcessSettings GatherPostProcessSettings(entt::registry& registry)
-{
-    Binax::PostProcessSettings s;
-
-    s.TonemapMode = static_cast<int>(Binax::TonemapMode::Linear);
-
-    auto view = registry.view<Binax::PostProcessComponent>();
-    for (auto e : view)
+    entt::entity CreateEditorCameraEntity(entt::registry &registry, float aspect)
     {
-        const auto& c = view.get<Binax::PostProcessComponent>(e);
-        if (!c.Enabled)
+        auto e = registry.create();
+        registry.emplace<Binax::NameComponent>(e, "EditorCamera");
+        registry.emplace<Binax::Transform>(e,
+                                           glm::vec3(0.0f, 1.0f, 3.0f),
+                                           glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                           glm::vec3(1.0f));
+        registry.emplace<Binax::EditorCameraComponent>(e);
+        registry.emplace<Binax::CameraComponent>(e,
+                                                 Binax::ProjectionType::Perspective,
+                                                 45.0f, 0.1f, 100.0f, 5.0f,
+                                                 aspect,
+                                                 true);
+        registry.emplace<Binax::SystemEntityTag>(e);
+        return e;
+    }
+
+    entt::entity CreateSkyboxEntity(entt::registry &registry)
+    {
+        auto e = registry.create();
+        registry.emplace<Binax::NameComponent>(e, "Skybox");
+        registry.emplace<Binax::SkyboxComponent>(e);
+        return e;
+    }
+
+    void EnsureSkyboxExists(entt::registry &registry)
+    {
+        auto view = registry.view<Binax::SkyboxComponent>();
+        if (view.begin() == view.end())
+            CreateSkyboxEntity(registry);
+    }
+
+    entt::entity CreatePostProcessCfgEntity(entt::registry &registry)
+    {
+        auto e = registry.create();
+        registry.emplace<Binax::NameComponent>(e, "PostProcessingCfg");
+        registry.emplace<Binax::Transform>(e);
+        registry.emplace<Binax::PostProcessComponent>(e);
+        registry.emplace<Binax::SystemEntityTag>(e);
+        return e;
+    }
+
+    void EnsurePostProcessCfgExists(entt::registry &registry)
+    {
+        auto view = registry.view<Binax::PostProcessComponent>();
+        if (view.begin() == view.end())
+            CreatePostProcessCfgEntity(registry);
+    }
+
+    void ApplyGameCameraPose(entt::registry &registry, entt::entity camEntity,
+                             Binax::EditorCamera &camera)
+    {
+        if (camEntity == entt::null || !registry.valid(camEntity) ||
+            !registry.any_of<Binax::Transform>(camEntity))
+            return;
+        const glm::mat4 world =
+            Binax::TransformSystem::GetWorldMatrix(registry, camEntity);
+        glm::vec3 scale(1.0f), translation(0.0f), skew(0.0f);
+        glm::vec4 perspective(0.0f);
+        glm::quat rotation(1.0f, 0.0f, 0.0f, 0.0f);
+        const bool ok = glm::decompose(world, scale, rotation, translation,
+                                       skew, perspective);
+        if (!ok ||
+            !std::isfinite(translation.x) ||
+            !std::isfinite(translation.y) ||
+            !std::isfinite(translation.z))
+        {
+            const auto &tr = registry.get<Binax::Transform>(camEntity);
+            camera.SetPosition(tr.Position);
+            camera.SetOrientation(tr.Rotation);
+            return;
+        }
+        const float qlen2 = rotation.w * rotation.w + rotation.x * rotation.x +
+                            rotation.y * rotation.y + rotation.z * rotation.z;
+        camera.SetPosition(translation);
+        camera.SetOrientation((qlen2 > 1e-12f)
+                                  ? glm::normalize(rotation)
+                                  : glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    }
+
+    Binax::PostProcessSettings GatherPostProcessSettings(entt::registry &registry)
+    {
+        Binax::PostProcessSettings s;
+        s.TonemapMode = static_cast<int>(Binax::TonemapMode::Linear);
+
+        auto view = registry.view<Binax::PostProcessComponent>();
+        for (auto e : view)
+        {
+            const auto &c = view.get<Binax::PostProcessComponent>(e);
+            if (!c.Enabled)
+                return s;
+
+            s.Enabled = true;
+            s.Exposure = c.Exposure;
+            s.TonemapMode = static_cast<int>(c.Tonemap);
+            s.Contrast = c.Contrast;
+            s.Saturation = c.Saturation;
+            s.Temperature = c.Temperature;
+            s.Tint = c.Tint;
+            s.Lift = c.Lift;
+            s.Gamma = c.Gamma;
+            s.Gain = c.Gain;
+
+            s.BloomEnabled = c.BloomEnabled;
+            s.BloomThreshold = c.BloomThreshold;
+            s.BloomIntensity = c.BloomIntensity;
+
+            s.SSAOEnabled = c.SSAOEnabled;
+            s.SSAORadius = c.SSAORadius;
+            s.SSAOIntensity = c.SSAOIntensity;
+            s.SSAOBias = c.SSAOBias;
+            s.SSAOPower = c.SSAOPower;
+            s.SSAOSamples = c.SSAOSamples;
+
+            s.VolumetricFogEnabled = c.VolumetricFogEnabled;
+            s.VolumetricFogColor = c.VolumetricFogColor;
+            s.VolumetricFogIntensity = c.VolumetricFogIntensity;
+            s.VolumetricFogDensity = c.VolumetricFogDensity;
+            s.VolumetricFogMinHeight = c.VolumetricFogMinHeight;
+            s.VolumetricFogMaxHeight = c.VolumetricFogMaxHeight;
+            s.VolumetricFogDistance = c.VolumetricFogDistance;
+            s.VolumetricFogSteps = c.VolumetricFogSteps;
+            s.VolumetricFogBlurIterations = c.VolumetricFogBlurIterations;
+            s.VolumetricFogScattering = c.VolumetricFogScattering;
+            s.VolumetricFogNoiseEnabled = c.VolumetricFogNoiseEnabled;
+            s.VolumetricFogNoiseSpeed = c.VolumetricFogNoiseSpeed;
+            s.VolumetricFogNoiseScale = c.VolumetricFogNoiseScale;
+            s.VolumetricFogNoiseIntensity = c.VolumetricFogNoiseIntensity;
+
+            s.MotionBlurEnabled = c.MotionBlurEnabled;
+            s.MotionBlurStrength = c.MotionBlurStrength;
+            s.MotionBlurSamples = c.MotionBlurSamples;
+
+            s.LensDistortionEnabled = c.LensDistortionEnabled;
+            s.LensDistortion = c.LensDistortion;
+            s.ChromaticAberrationEnabled = c.ChromaticAberrationEnabled;
+            s.ChromaticAberration = c.ChromaticAberration;
+            s.VignetteEnabled = c.VignetteEnabled;
+            s.VignetteIntensity = c.VignetteIntensity;
+            s.VignetteSmoothness = c.VignetteSmoothness;
+            s.FilmGrainEnabled = c.FilmGrainEnabled;
+            s.FilmGrainIntensity = c.FilmGrainIntensity;
+
+            s.FogEnabled = c.FogEnabled;
+            s.FogMode = static_cast<int>(c.Fog);
+            s.FogColor = c.FogColor;
+            s.FogDensity = c.FogDensity;
+            s.FogStart = c.FogStart;
+            s.FogEnd = c.FogEnd;
             return s;
-
-        s.Enabled  = true;
-        s.Exposure = c.Exposure;
-
-        s.TonemapMode = static_cast<int>(c.Tonemap);
-        s.Contrast    = c.Contrast;
-        s.Saturation  = c.Saturation;
-        s.Temperature = c.Temperature;
-        s.Tint        = c.Tint;
-        s.Lift        = c.Lift;
-        s.Gamma       = c.Gamma;
-        s.Gain        = c.Gain;
-
-        s.BloomEnabled   = c.BloomEnabled;
-        s.BloomThreshold = c.BloomThreshold;
-        s.BloomIntensity = c.BloomIntensity;
-
-        s.SSAOEnabled   = c.SSAOEnabled;
-        s.SSAORadius    = c.SSAORadius;
-        s.SSAOIntensity = c.SSAOIntensity;
-        s.SSAOBias      = c.SSAOBias;
-        s.SSAOPower     = c.SSAOPower;
-        s.SSAOSamples   = c.SSAOSamples;
-
-        s.VolumetricFogEnabled        = c.VolumetricFogEnabled;
-        s.VolumetricFogColor          = c.VolumetricFogColor;
-        s.VolumetricFogIntensity      = c.VolumetricFogIntensity;
-        s.VolumetricFogDensity        = c.VolumetricFogDensity;
-        s.VolumetricFogMinHeight      = c.VolumetricFogMinHeight;
-        s.VolumetricFogMaxHeight      = c.VolumetricFogMaxHeight;
-        s.VolumetricFogDistance       = c.VolumetricFogDistance;
-        s.VolumetricFogSteps          = c.VolumetricFogSteps;
-        s.VolumetricFogBlurIterations = c.VolumetricFogBlurIterations;
-        s.VolumetricFogScattering     = c.VolumetricFogScattering;
-        s.VolumetricFogNoiseEnabled   = c.VolumetricFogNoiseEnabled;
-        s.VolumetricFogNoiseSpeed     = c.VolumetricFogNoiseSpeed;
-        s.VolumetricFogNoiseScale     = c.VolumetricFogNoiseScale;
-        s.VolumetricFogNoiseIntensity = c.VolumetricFogNoiseIntensity;
-
-        s.MotionBlurEnabled  = c.MotionBlurEnabled;
-        s.MotionBlurStrength = c.MotionBlurStrength;
-        s.MotionBlurSamples  = c.MotionBlurSamples;
-
-        s.LensDistortionEnabled = c.LensDistortionEnabled;
-        s.LensDistortion        = c.LensDistortion;
-
-        s.ChromaticAberrationEnabled = c.ChromaticAberrationEnabled;
-        s.ChromaticAberration        = c.ChromaticAberration;
-
-        s.VignetteEnabled    = c.VignetteEnabled;
-        s.VignetteIntensity  = c.VignetteIntensity;
-        s.VignetteSmoothness = c.VignetteSmoothness;
-
-        s.FilmGrainEnabled   = c.FilmGrainEnabled;
-        s.FilmGrainIntensity = c.FilmGrainIntensity;
-
-        s.FogEnabled = c.FogEnabled;
-        s.FogMode    = static_cast<int>(c.Fog);
-        s.FogColor   = c.FogColor;
-        s.FogDensity = c.FogDensity;
-        s.FogStart   = c.FogStart;
-        s.FogEnd     = c.FogEnd;
-
+        }
         return s;
     }
 
-    return s;
-}
-
-Binax::SkyboxParams GatherSkyboxParams(entt::registry& registry)
-{
-    Binax::SkyboxParams params;
-
-    auto view = registry.view<Binax::SkyboxComponent>();
-    for (auto e : view)
+    Binax::SkyboxParams GatherSkyboxParams(entt::registry &registry)
     {
-        auto& sc = view.get<Binax::SkyboxComponent>(e);
+        Binax::SkyboxParams params;
+        auto view = registry.view<Binax::SkyboxComponent>();
+        for (auto e : view)
+        {
+            auto &sc = view.get<Binax::SkyboxComponent>(e);
+            if (!sc.Enabled)
+                return params;
 
-        if (!sc.Enabled) return params;
+            std::array<std::string, 6> faces = {
+                sc.FacePX, sc.FaceNX,
+                sc.FacePY, sc.FaceNY,
+                sc.FacePZ, sc.FaceNZ};
 
-        std::array<std::string, 6> faces = {
-            sc.FacePX, sc.FaceNX,
-            sc.FacePY, sc.FaceNY,
-            sc.FacePZ, sc.FaceNZ
-        };
+            bool complete = true;
+            for (const auto &p : faces)
+                if (p.empty())
+                {
+                    complete = false;
+                    break;
+                }
 
-        bool complete = true;
-        for (const auto& p : faces)
-            if (p.empty()) { complete = false; break; }
-        if (!complete) return params;
+            if (!complete)
+                return params;
 
-        params.CubemapPtr      = Binax::AssetRegistry::Get().GetCubemap(faces, true);
-        params.RotationRadians = glm::radians(sc.Rotation);
-        params.Brightness      = sc.Brightness;
+            params.CubemapPtr = Binax::AssetRegistry::Get().GetCubemap(faces, true);
+            params.RotationRadians = glm::radians(sc.Rotation);
+            params.Brightness = sc.Brightness;
+            return params;
+        }
         return params;
     }
-    return params;
-}
 
 }
 
@@ -250,14 +288,13 @@ int main()
     Binax::JobSystem::Get().Init();
 
     int exitCode = 0;
-
     try
     {
         Binax::Window::Props props;
-        props.Title  = "Binax Engine";
-        props.Width  = 1920;
+        props.Title = "Binax Engine";
+        props.Width = 1920;
         props.Height = 1080;
-        props.VSync  = true;
+        props.VSync = true;
 
         Binax::Window window(props);
         Binax::Input::SetWindow(window.GetGLFWWindow());
@@ -269,7 +306,7 @@ int main()
         }
 
         BINAX_LOG_INFO("OpenGL: {0}",
-            reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+                       reinterpret_cast<const char *>(glGetString(GL_VERSION)));
 
         if (!GLAD_GL_ARB_bindless_texture)
         {
@@ -292,16 +329,20 @@ int main()
             BINAX_LOG_INFO("Context version: {}.{} (bindless handles as uvec2)",
                            major, minor);
         }
+
         if (!Binax::PhysicsWorld::Get().Init())
             throw std::runtime_error("Failed to initialize Jolt Physics");
+
         if (!Binax::AudioEngine::Get().Init())
             BINAX_LOG_WARN("AudioEngine init failed - audio disabled (check output device)");
 
+        if (!Binax::ScriptEngine::Get().Init())
+            BINAX_LOG_WARN("ScriptEngine init failed - Lua scripting disabled");
+
         Binax::Timer timer;
         Binax::DeferredRenderer renderer(props.Width, props.Height);
-
-        
         Binax::LightingSettings lightingSettings;
+
         {
             const std::string newPath =
                 Binax::Paths::Resolve(Binax::AssetFiles::kLightingFile);
@@ -324,13 +365,12 @@ int main()
                 BINAX_LOG_INFO("No lighting config found - using defaults");
             }
         }
+
         {
             auto cube = Binax::Mesh::CreateCube();
             Binax::MeshLibrary::Get().Add("Cube", cube.Vertices, cube.Indices);
-
             auto quad = Binax::Mesh::CreateFullscreenQuad();
             Binax::MeshLibrary::Get().Add("FullscreenQuad", quad.Vertices, quad.Indices);
-
             Binax::MeshLibrary::Get().Flush();
             BINAX_LOG_INFO("Built-in meshes registered");
         }
@@ -338,8 +378,10 @@ int main()
         Binax::MaterialSerializer::LoadAll(
             Binax::MaterialLibrary::Get(),
             Binax::Paths::Resolve(Binax::AssetFiles::kMaterialsDir));
+
         Binax::SkeletonLibrary::Get().LoadAll(
             Binax::Paths::Resolve(Binax::AssetFiles::kSkeletonsDir));
+
         Binax::AnimationLibrary::Get().LoadAll(
             Binax::Paths::Resolve(Binax::AssetFiles::kAnimationsDir));
 
@@ -352,20 +394,17 @@ int main()
         }
 
         entt::registry registry;
-
         CreateEditorCameraEntity(registry, window.GetAspect());
         BINAX_LOG_INFO("EditorCamera created");
 
         EnsureSkyboxExists(registry);
         BINAX_LOG_INFO("Skybox entity ensured");
-
         EnsurePostProcessCfgExists(registry);
         BINAX_LOG_INFO("PostProcessingCfg entity ensured");
 
         {
             const std::string ppPath =
                 Binax::Paths::Resolve(Binax::AssetFiles::kPostProcessFile);
-
             std::error_code ec;
             if (std::filesystem::exists(Binax::Paths::FromUtf8(ppPath), ec) && !ec)
             {
@@ -382,7 +421,6 @@ int main()
         {
             const std::string levelPath =
                 Binax::Paths::Resolve(Binax::AssetFiles::kLevelFile);
-
             std::error_code ec;
             const bool levelExists =
                 std::filesystem::exists(Binax::Paths::FromUtf8(levelPath), ec) && !ec;
@@ -403,17 +441,11 @@ int main()
         EnsureSkyboxExists(registry);
         EnsurePostProcessCfgExists(registry);
 
-                EnsureSkyboxExists(registry);
-        EnsurePostProcessCfgExists(registry);
-
-        
         {
-            auto& lib = Binax::ReflectionProbeLibrary::Get();
+            auto &lib = Binax::ReflectionProbeLibrary::Get();
             lib.Clear();
 
             auto view = registry.view<Binax::ReflectionProbeComponent>();
-
-            
             uint32_t firstRes = 256;
             bool haveFirst = false;
             for (auto e : view)
@@ -421,42 +453,43 @@ int main()
                 if (!haveFirst)
                 {
                     firstRes = view.get<Binax::ReflectionProbeComponent>(e).Resolution;
-                    if (firstRes == 0) firstRes = 256;
+                    if (firstRes == 0)
+                        firstRes = 256;
                     haveFirst = true;
                 }
             }
 
             for (auto e : view)
             {
-                auto& rp = view.get<Binax::ReflectionProbeComponent>(e);
+                auto &rp = view.get<Binax::ReflectionProbeComponent>(e);
                 rp.Resolution = firstRes;
                 rp.ProbeIndex = lib.Create(firstRes);
-                rp.NeedsBake  = true;   
+                rp.NeedsBake = true;
             }
 
-            
             const std::string bakePath =
                 Binax::Paths::Resolve("resources/reflection_bakes.bxbake");
 
-            
             uint32_t expectedProbes = 0;
-            for (auto e : view) { (void)e; ++expectedProbes; }
+            for (auto e : view)
+            {
+                (void)e;
+                ++expectedProbes;
+            }
 
             if (haveFirst && lib.GetCount() > 0)
             {
                 if (lib.LoadFromFile(bakePath))
                 {
                     if (lib.GetResolution() == firstRes &&
-                        lib.GetCount()     == expectedProbes)
+                        lib.GetCount() == expectedProbes)
                     {
                         for (auto e : view)
                             view.get<Binax::ReflectionProbeComponent>(e).NeedsBake = false;
-
                         BINAX_LOG_INFO("Reflection probes restored from bake file");
                     }
                     else
                     {
-                        
                         lib.RecreateAtResolution(firstRes);
                         BINAX_LOG_INFO("Bake file mismatch, will re-bake");
                     }
@@ -468,12 +501,12 @@ int main()
         Binax::EditorCamera editorCamera(viewport.GetAspect());
         Binax::EditorUI editorUI(window.GetGLFWWindow(), registry);
         editorUI.SetViewport(&viewport);
-        editorUI.SetLightingSettingsPtr(&lightingSettings); 
+        editorUI.SetLightingSettingsPtr(&lightingSettings);
 
         Binax::FrameRenderData frameData;
 
         editorUI.GetShaderEditor().SetReloadCallback(
-            [&renderer](const std::string& )
+            [&renderer](const std::string &)
             {
                 renderer.ReloadShaders();
             });
@@ -491,23 +524,22 @@ int main()
         float smoothedFps = 0.0f;
 
         editorUI.AddPanelDrawer([&]()
-        {
-            const bool wantOverlay =
-                editorUI.IsViewportStatsVisible() && editorUI.HasViewport();
+                                {
+            if (!editorUI.IsViewportStatsVisible())
+                return;
 
+            const bool wantOverlay = editorUI.HasViewport();
             if (wantOverlay)
             {
                 const ImVec4 r = editorUI.GetViewportScreenRect();
-
                 ImGui::SetNextWindowPos(
                     ImVec2(r.x + r.z - 290.0f, r.y + 8.0f),
                     ImGuiCond_Always);
-
                 ImGui::SetNextWindowBgAlpha(0.92f);
             }
 
             ImGui::SetNextWindowSize(ImVec2(280.0f, 420.0f),
-                                     ImGuiCond_FirstUseEver);
+                ImGuiCond_FirstUseEver);
 
             bool open = true;
             ImGui::Begin("Stats", &open, ImGuiWindowFlags_NoCollapse);
@@ -520,10 +552,9 @@ int main()
             const float dt = timer.GetDelta();
             const float ms = dt * 1000.0f;
             const float instFps = (dt > 1e-6f) ? (1.0f / dt) : 0.0f;
-
             smoothedFps = (smoothedFps <= 0.0f)
-                              ? instFps
-                              : smoothedFps * 0.9f + instFps * 0.1f;
+                ? instFps
+                : smoothedFps * 0.9f + instFps * 0.1f;
 
             const float displayFps = iam_tween_float(
                 ImGui::GetID("fps_display"),
@@ -542,15 +573,14 @@ int main()
             fpsHistory[fpsOffset] = smoothedFps;
             fpsOffset = (fpsOffset + 1) % IM_ARRAYSIZE(fpsHistory);
             ImGui::PlotLines("##fps", fpsHistory, IM_ARRAYSIZE(fpsHistory), fpsOffset,
-                             nullptr, 0.0f, 240.0f, ImVec2(-1, 40));
+                nullptr, 0.0f, 240.0f, ImVec2(-1, 40));
 
             const float frameBudget = 16.6f;
             const float currentMs = 1000.0f / std::max(1.0f, smoothedFps);
             const float budget = std::clamp(currentMs / frameBudget, 0.0f, 1.0f);
-
             const ImU32 barCol = (budget < 0.7f) ? IM_COL32(76, 200, 100, 255)
                                : (budget < 1.0f) ? IM_COL32(255, 200, 60, 255)
-                                                 : IM_COL32(230, 70, 70, 255);
+                               : IM_COL32(230, 70, 70, 255);
             ImGui::PushStyleColor(ImGuiCol_PlotHistogram, barCol);
             ImGui::ProgressBar(budget, ImVec2(-1, 6), "");
             ImGui::PopStyleColor();
@@ -572,7 +602,7 @@ int main()
             ImGui::Text("Triangles:  %u", s.Triangles);
 
             {
-                auto &jobs = Binax::JobSystem::Get();
+                auto& jobs = Binax::JobSystem::Get();
                 static int s_AnimWorkers = -1;
                 if (s_AnimWorkers < 0)
                     s_AnimWorkers = (int)jobs.GetWorkerCount();
@@ -590,35 +620,53 @@ int main()
                 const uint32_t total = Binax::InstanceBuffer::Get().GetCount();
                 ImGui::Text("Visible:    %u (GPU)", s.VisibleInstances);
                 ImGui::Text("Culled:     %u",
-                            total > s.VisibleInstances ? total - s.VisibleInstances : 0u);
+                    total > s.VisibleInstances ? total - s.VisibleInstances : 0u);
             }
 
             ImGui::Text("TAA:        %s", s.TaaActive ? "on" : "off");
             ImGui::Text("PostFX:     %s", s.PostFXActive ? "on" : "off");
 
             ImGui::Separator();
-            ImGui::Separator();
+            ImGui::Text("View:       %s",
+                Binax::GameMode::IsActive() ? "GAME (F6)" : "editor (F6)");
             ImGui::Text("Physics:    %s",
-                        Binax::PhysicsWorld::Get().IsSimulating() ? "PLAY (F5)" : "edit (F5)");
+                Binax::PhysicsWorld::Get().IsSimulating() ? "PLAY (F5)" : "edit (F5)");
             ImGui::Text("Bodies:     %u", Binax::PhysicsWorld::Get().GetBodyCount());
             ImGui::Text("Step time:  %.2f ms", Binax::PhysicsWorld::Get().GetLastStepMs());
+
+            ImGui::Separator();
+            ImGui::Text("Lua:        %u running, %u failed",
+                Binax::ScriptSystem::GetRunningCount(),
+                Binax::ScriptSystem::GetFailedCount());
+            ImGui::Text("Script time: %.2f ms", Binax::ScriptSystem::GetLastUpdateMs());
+
+            {
+                bool autoReload = Binax::ScriptSystem::IsAutoReloadEnabled();
+                if (ImGui::Checkbox("Lua Auto Hot-Reload", &autoReload))
+                    Binax::ScriptSystem::SetAutoReload(autoReload);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Watch .lua files on disk and restart changed scripts during Play\n"
+                                      "Check runs every 0.5 s, inspector values are preserved");
+            }
+
             ImGui::Separator();
             ImGui::Text("Audio:      %s",
-                        Binax::AudioEngine::Get().IsInitialized() ? "on" : "off");
+                Binax::AudioEngine::Get().IsInitialized() ? "on" : "off");
             ImGui::Text("Sounds:     %u", Binax::AudioEngine::Get().GetSoundCount());
+
             ImGui::Separator();
             ImGui::Text("Meshes:     %u", Binax::MeshLibrary::Get().GetMeshCount());
             ImGui::Text("Materials:  %u", Binax::MaterialLibrary::Get().GetMaterialCount());
             ImGui::Text("Instances:  %u", Binax::InstanceBuffer::Get().GetCount());
+            ImGui::Text("Transparent:%u", (uint32_t)frameData.TransparentInstances.size());
 
             ImGui::End();
-
             if (!open)
-                editorUI.SetViewportStatsVisible(false);
-        });
+                editorUI.SetViewportStatsVisible(false); });
 
         std::vector<Binax::GPULight> collectedLights;
         collectedLights.reserve(Binax::kMaxLights);
+
         glClearColor(0.08f, 0.08f, 0.10f, 1.0f);
 
         while (!window.ShouldClose())
@@ -633,7 +681,6 @@ int main()
             window.Update();
 
             editorUI.SyncViewportSize();
-
             const float vpAspect = viewport.GetAspect();
             editorCamera.OnResize(vpAspect);
 
@@ -649,14 +696,43 @@ int main()
                 }
             }
 
-            if (Binax::Input::IsKeyPressed(GLFW_KEY_ESCAPE) &&
+            if (Binax::Input::IsKeyJustPressed(GLFW_KEY_ESCAPE) &&
                 !ImGui::GetIO().WantTextInput)
-                window.SetShouldClose(true);
+            {
+                if (Binax::GameMode::IsActive())
+                    Binax::GameMode::SetActive(false);
+                else
+                    window.SetShouldClose(true);
+            }
+
+            if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F6) &&
+                !ImGui::GetIO().WantTextInput)
+            {
+                if (Binax::GameMode::IsActive())
+                {
+                    Binax::GameMode::SetActive(false);
+                }
+                else if (Binax::GameMode::HasCamera(registry))
+                {
+                    Binax::GameMode::SetActive(true);
+                    if (!Binax::PhysicsWorld::Get().IsSimulating())
+                        Binax::PhysicsWorld::Get().StartSimulation(registry);
+                }
+                else
+                {
+                    BINAX_LOG_WARN("GameMode: create a Player Camera first "
+                                   "(+ New -> Player Camera)");
+                }
+            }
+
+            Binax::PlayerCameraSystem::Update(registry, delta);
+
+            if (Binax::GameMode::ConsumeEntered() || Binax::GameMode::ConsumeExited())
+                renderer.ResetTAAHistory();
 
             auto cameraView = registry.view<Binax::Transform,
                                             Binax::EditorCameraComponent,
                                             Binax::CameraComponent>();
-
             if (cameraView.begin() == cameraView.end())
             {
                 BINAX_LOG_ERROR("EditorCamera missing! Recreating...");
@@ -667,45 +743,75 @@ int main()
             }
 
             Binax::FXAAParams frameFXAA{};
-            Binax::TAAParams  frameTAA{};
+            Binax::TAAParams frameTAA{};
 
-            for (auto entity : cameraView)
+            bool gameMode = Binax::GameMode::IsActive();
+            if (gameMode && !Binax::GameMode::HasCamera(registry))
             {
-                auto& transform     = cameraView.get<Binax::Transform>(entity);
-                auto& editorCamComp = cameraView.get<Binax::EditorCameraComponent>(entity);
-                auto& camComp       = cameraView.get<Binax::CameraComponent>(entity);
-
-                camComp.AspectRatio = vpAspect;
-
-                editorCamera.SetPosition(transform.Position);
-                editorCamera.SetOrientation(transform.Rotation);
-                editorCamera.SetFOV(camComp.FOV);
-                editorCamera.SetNearFar(camComp.NearPlane, camComp.FarPlane);
-                editorCamera.SetMoveSpeed(editorCamComp.MoveSpeed);
-                editorCamera.SetRotationSpeed(editorCamComp.RotationSpeed);
-                editorCamera.SetSpeedMultiplier(editorCamComp.SpeedMultiplier);
-
-                frameFXAA.Enabled          = camComp.FXAAEnabled;
-                frameFXAA.EdgeThreshold    = camComp.FXAAEdgeThreshold;
-                frameFXAA.EdgeThresholdMin = camComp.FXAAEdgeThresholdMin;
-                frameFXAA.SubpixelBlending = camComp.FXAASubpixelBlending;
-
-                frameTAA.Enabled       = camComp.TAAEnabled;
-                frameTAA.HistoryWeight = camComp.TAAHistoryWeight;
-
-                break;
+                BINAX_LOG_WARN("GameMode: PlayerCamera disappeared - back to editor view");
+                Binax::GameMode::SetActive(false);
+                gameMode = false;
             }
 
-            editorCamera.SetMouseOver(editorUI.IsViewportHovered());
-            editorCamera.SetGizmoActive(editorUI.IsGizmoUsing());
-            editorCamera.Update(delta);
-
-            for (auto entity : cameraView)
+            if (gameMode)
             {
-                auto& transform = cameraView.get<Binax::Transform>(entity);
-                transform.Position = editorCamera.GetPosition();
-                transform.Rotation = editorCamera.GetOrientation();
-                break;
+                const entt::entity playerCam = Binax::GameMode::FindCameraEntity(registry);
+                auto &pcam = registry.get<Binax::CameraComponent>(playerCam);
+                pcam.AspectRatio = vpAspect;
+                ApplyGameCameraPose(registry, playerCam, editorCamera);
+                editorCamera.SetFOV(pcam.FOV);
+                editorCamera.SetNearFar(pcam.NearPlane, pcam.FarPlane);
+                frameFXAA.Enabled = pcam.FXAAEnabled;
+                frameFXAA.EdgeThreshold = pcam.FXAAEdgeThreshold;
+                frameFXAA.EdgeThresholdMin = pcam.FXAAEdgeThresholdMin;
+                frameFXAA.SubpixelBlending = pcam.FXAASubpixelBlending;
+                frameTAA.Enabled = pcam.TAAEnabled;
+                frameTAA.HistoryWeight = pcam.TAAHistoryWeight;
+            }
+            else
+            {
+                for (auto entity : cameraView)
+                {
+                    auto &transform = cameraView.get<Binax::Transform>(entity);
+                    auto &editorCamComp = cameraView.get<Binax::EditorCameraComponent>(entity);
+                    auto &camComp = cameraView.get<Binax::CameraComponent>(entity);
+                    camComp.AspectRatio = vpAspect;
+
+                    editorCamera.SetPosition(transform.Position);
+                    editorCamera.SetOrientation(transform.Rotation);
+                    editorCamera.SetFOV(camComp.FOV);
+                    editorCamera.SetNearFar(camComp.NearPlane, camComp.FarPlane);
+                    editorCamera.SetMoveSpeed(editorCamComp.MoveSpeed);
+                    editorCamera.SetRotationSpeed(editorCamComp.RotationSpeed);
+                    editorCamera.SetSpeedMultiplier(editorCamComp.SpeedMultiplier);
+
+                    frameFXAA.Enabled = camComp.FXAAEnabled;
+                    frameFXAA.EdgeThreshold = camComp.FXAAEdgeThreshold;
+                    frameFXAA.EdgeThresholdMin = camComp.FXAAEdgeThresholdMin;
+                    frameFXAA.SubpixelBlending = camComp.FXAASubpixelBlending;
+                    frameTAA.Enabled = camComp.TAAEnabled;
+                    frameTAA.HistoryWeight = camComp.TAAHistoryWeight;
+                    break;
+                }
+            }
+
+            editorCamera.SetMouseOver(!gameMode && editorUI.IsViewportHovered());
+            editorCamera.SetGizmoActive(!gameMode && editorUI.IsGizmoUsing());
+
+            if (!gameMode)
+            {
+                editorCamera.Update(delta);
+                for (auto entity : cameraView)
+                {
+                    auto &transform = cameraView.get<Binax::Transform>(entity);
+                    transform.Position = editorCamera.GetPosition();
+                    transform.Rotation = editorCamera.GetOrientation();
+                    break;
+                }
+            }
+            else
+            {
+                editorCamera.RefreshMatrices();
             }
 
             editorUI.SetCameraMatrices(editorCamera.GetViewMatrix(),
@@ -714,10 +820,12 @@ int main()
             {
                 static glm::vec3 s_PrevListenerPos = editorCamera.GetPosition();
                 static bool s_HasPrevListener = false;
+
                 const glm::vec3 listenerPos = editorCamera.GetPosition();
                 const glm::quat listenerRot = editorCamera.GetOrientation();
                 const glm::vec3 listenerFwd = listenerRot * glm::vec3(0.0f, 0.0f, -1.0f);
                 const glm::vec3 listenerUp = listenerRot * glm::vec3(0.0f, 1.0f, 0.0f);
+
                 glm::vec3 listenerVel(0.0f);
                 if (s_HasPrevListener && delta > 1e-5f)
                 {
@@ -728,6 +836,7 @@ int main()
                 }
                 s_PrevListenerPos = listenerPos;
                 s_HasPrevListener = true;
+
                 Binax::AudioEngine::Get().UpdateListener(
                     listenerPos, listenerFwd, listenerUp, listenerVel);
             }
@@ -741,6 +850,7 @@ int main()
 
             renderer.SetTAAEnabled(frameTAA.Enabled);
             renderer.ClearGBuffer();
+
             if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F5) && !ImGui::GetIO().WantTextInput)
             {
                 if (Binax::PhysicsWorld::Get().IsSimulating())
@@ -749,49 +859,72 @@ int main()
                     Binax::PhysicsWorld::Get().StartSimulation(registry);
                 renderer.ResetTAAHistory();
             }
+
+            Binax::ScriptSystem::Update(registry, delta);
+            Binax::CharacterControllerSystem::Update(registry, delta);
             Binax::PhysicsWorld::Get().Step(registry, delta);
             Binax::AnimationSystem::Update(registry, delta);
             Binax::RagdollSystem::Update(registry, delta);
             Binax::TransformSystem::UpdateWorldTransforms(registry);
-            Binax::AudioSystem::Update(registry, delta);
-            Binax::RenderSystem::BuildFrameData(registry, frameData);
+            if (gameMode)
+            {
+                const entt::entity playerCam = Binax::GameMode::FindCameraEntity(registry);
+                if (playerCam != entt::null)
+                {
+                    ApplyGameCameraPose(registry, playerCam, editorCamera);
+                    editorCamera.RefreshMatrices();
+                    editorUI.SetCameraMatrices(editorCamera.GetViewMatrix(),
+                                               editorCamera.GetProjectionMatrix());
+                }
+            }
 
-            
-            
+            Binax::AudioSystem::Update(registry, delta);
+
+            Binax::RenderSystem::BuildFrameData(registry, frameData);
             Binax::InstanceBuffer::Get().Upload(frameData.Instances);
 
             collectedLights.clear();
             Binax::RenderSystem::CollectLights(registry, collectedLights);
 
-            
             Binax::SkyboxParams skyboxParams = GatherSkyboxParams(registry);
             Binax::PostProcessSettings postSettings =
                 GatherPostProcessSettings(registry);
             postSettings.AmbientColor = lightingSettings.AmbientColor;
             postSettings.AmbientIntensity = lightingSettings.AmbientIntensity;
 
-            
             renderer.RenderShadowPass(frameData,
                                       editorCamera.GetViewMatrix(),
                                       editorCamera.GetProjectionMatrix(),
                                       collectedLights,
                                       lightingSettings);
 
-            
             {
                 static float probeTimer = 0.0f;
                 probeTimer += delta;
-
                 auto probeView = registry.view<Binax::Transform,
                                                Binax::ReflectionProbeComponent>();
+
+                renderer.SetAmbientLight(lightingSettings.AmbientColor,
+                                         lightingSettings.AmbientIntensity);
+
+                static glm::vec3 s_LastProbeAmbient(-1.0f);
+                static float s_LastProbeAmbientInt = -1.0f;
+                if (s_LastProbeAmbient != lightingSettings.AmbientColor ||
+                    s_LastProbeAmbientInt != lightingSettings.AmbientIntensity)
+                {
+                    s_LastProbeAmbient = lightingSettings.AmbientColor;
+                    s_LastProbeAmbientInt = lightingSettings.AmbientIntensity;
+                    for (auto pe : probeView)
+                        probeView.get<Binax::ReflectionProbeComponent>(pe).NeedsBake = true;
+                }
+
                 for (auto pe : probeView)
                 {
-                    auto& rpc = probeView.get<Binax::ReflectionProbeComponent>(pe);
-                    const auto& ptr = probeView.get<Binax::Transform>(pe);
+                    auto &rpc = probeView.get<Binax::ReflectionProbeComponent>(pe);
+                    const auto &ptr = probeView.get<Binax::Transform>(pe);
 
                     bool shouldBake = rpc.NeedsBake ||
-                        (rpc.Realtime && probeTimer >= 1.0f);
-
+                                      (rpc.Realtime && probeTimer >= 1.0f);
                     if (shouldBake && rpc.ProbeIndex > 0)
                     {
                         renderer.BakeReflectionProbe(
@@ -806,28 +939,13 @@ int main()
                     }
                 }
 
-                
-                
-                static glm::vec3 s_LastProbeAmbient(-1.0f);
-                static float s_LastProbeAmbientInt = -1.0f;
-                if (s_LastProbeAmbient != lightingSettings.AmbientColor ||
-                    s_LastProbeAmbientInt != lightingSettings.AmbientIntensity)
-                {
-                    s_LastProbeAmbient = lightingSettings.AmbientColor;
-                    s_LastProbeAmbientInt = lightingSettings.AmbientIntensity;
-                    for (auto pe : probeView)
-                        probeView.get<Binax::ReflectionProbeComponent>(pe).NeedsBake = true;
-                }
-
                 if (probeTimer >= 1.0f)
                     probeTimer = 0.0f;
 
-                
                 if (editorUI.ConsumePendingSaveProbes())
                 {
                     const std::string bakePath =
                         Binax::Paths::Resolve("resources/reflection_bakes.bxbake");
-
                     if (Binax::ReflectionProbeLibrary::Get().SaveToFile(bakePath))
                         BINAX_LOG_INFO("Baked reflections saved to '{}'", bakePath);
                     else
@@ -835,40 +953,12 @@ int main()
                 }
             }
 
-            
             renderer.GeometryPass(frameData,
                                   editorCamera.GetViewMatrix(),
                                   editorCamera.GetProjectionMatrix());
-            
-            
-            
-            {
-                static glm::vec3 s_RebakedAmbient(-1.0f);
-                static float s_RebakedAmbientInt = -1.0f;
-                if (s_RebakedAmbient != lightingSettings.AmbientColor ||
-                    s_RebakedAmbientInt != lightingSettings.AmbientIntensity)
-                {
-                    s_RebakedAmbient = lightingSettings.AmbientColor;
-                    s_RebakedAmbientInt = lightingSettings.AmbientIntensity;
-                    auto pv = registry.view<Binax::Transform,
-                                            Binax::ReflectionProbeComponent>();
-                    for (auto pe : pv)
-                    {
-                        const auto &rpc = pv.get<Binax::ReflectionProbeComponent>(pe);
-                        const auto &ptr = pv.get<Binax::Transform>(pe);
-                        if (rpc.ProbeIndex == 0)
-                            continue;
-                        renderer.RebakeProbeAmbient(
-                            rpc.ProbeIndex, ptr.Position, frameData, skyboxParams,
-                            lightingSettings.AmbientColor,
-                            lightingSettings.AmbientIntensity);
-                    }
-                }
-            }
 
-            
             {
-                const auto& selSet = editorUI.GetSelectedEntities();
+                const auto &selSet = editorUI.GetSelectedEntities();
                 std::vector<entt::entity> selVec(selSet.begin(), selSet.end());
                 renderer.RenderOutlinePass(
                     frameData,
@@ -892,10 +982,9 @@ int main()
                                   postSettings,
                                   timer.GetElapsed(),
                                   frameData);
+
             if (editorUI.IsWireframeMode())
             {
-                if (!frameData.TransparentInstances.empty())
-                    Binax::InstanceBuffer::Get().Upload(frameData.Instances);
                 renderer.RenderWireframeOverlay(
                     frameData,
                     editorCamera.GetViewMatrix(),
@@ -914,7 +1003,8 @@ int main()
             editorUI.Draw();
 
             static float animGcTimer = 0.0f;
-            if ((animGcTimer += delta) > 1.0f) {
+            if ((animGcTimer += delta) > 1.0f)
+            {
                 iam_gc(600);
                 iam_clip_gc(600);
                 animGcTimer = 0.0f;
@@ -924,22 +1014,22 @@ int main()
         }
 
         BINAX_LOG_INFO("Shutting down...");
+        Binax::ScriptSystem::Reset(registry);
+        Binax::ScriptEngine::Get().Shutdown();
         Binax::RagdollSystem::Shutdown();
         Binax::PhysicsWorld::Get().Shutdown();
         Binax::AudioEngine::Get().Shutdown();
         Binax::AudioReverbLibrary::Get().Clear();
-
         Binax::InstanceBuffer::Get().Clear();
-        Binax::InstanceBuffer::Get().Clear();
+        Binax::InstanceBuffer::GetTransparent().Clear();
         Binax::BonePaletteBuffer::Get().Clear();
         Binax::SkeletonLibrary::Get().Clear();
         Binax::AnimationLibrary::Get().Clear();
         Binax::AssetRegistry::Get().Clear();
         Binax::MaterialLibrary::Get().Clear();
 
-        
         {
-            auto& lib = Binax::ReflectionProbeLibrary::Get();
+            auto &lib = Binax::ReflectionProbeLibrary::Get();
             if (lib.GetCount() > 0)
             {
                 const std::string bakePath =
@@ -950,10 +1040,9 @@ int main()
         }
 
         Binax::MeshLibrary::Get().Clear();
-
         iam_clip_shutdown();
     }
-    catch (const std::exception& e)
+    catch (const std::exception &e)
     {
         BINAX_LOG_ERROR("Exception: {0}", e.what());
         exitCode = 1;

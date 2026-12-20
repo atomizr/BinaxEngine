@@ -1,4 +1,4 @@
-#include <glad/glad.h>
+﻿#include <glad/glad.h>
 #include "EditorUI.h"
 #include "Viewport.h"
 #include <imgui.h>
@@ -27,7 +27,12 @@
 #include "ECS/Components/RagdollComponent.h"
 #include "ECS/Components/AudioSourceComponent.h"
 #include "Physics/RagdollSystem.h"
+#include "ECS/Components/ScriptComponent.h"
+#include "Scripting/ScriptSystem.h"
 #include "ECS/Components/AudioReverbZoneComponent.h"
+#include "ECS/Components/CharacterControllerComponent.h"
+#include "Core/GameMode.h"
+#include "ECS/Components/PlayerCameraComponent.h"
 #include "Audio/AudioReverbLibrary.h"
 #include "Serialization/AudioReverbSerializer.h"
 #include "Audio/AudioReverbZoneSolver.h"
@@ -48,6 +53,8 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/matrix_decompose.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/matrix_inverse.hpp>
 #include <filesystem>
 #include <fstream>
 #include "ImGuizmo.h"
@@ -215,11 +222,11 @@ void EditorUI::SaveScene()
     const std::string ppPath      = Paths::Resolve(AssetFiles::kPostProcessFile);
 
     MaterialSerializer::SaveAll(MaterialLibrary::Get(), materialDir);
-    SceneSerializer::Serialize(m_Registry, levelPath);
+    SceneSerializer::SerializeToFile(m_Registry, levelPath);
     PostProcessSerializer::Save(m_Registry, ppPath);
 
-    // FIX #23: Ctrl+S сохраняет и shadow settings, и reflection bakes —
-    // иначе пользователь выходит с «потерянными» настройками.
+    
+    
     if (m_LightingSettings)
     {
         LightingSettingsSerializer::Save(
@@ -229,7 +236,7 @@ void EditorUI::SaveScene()
 
     m_PendingSaveProbes = true;
 
-    // FIX #34: после Ctrl+S нечего «терять»
+    
     m_HasUnsavedChanges = false;
 
     Notify(ImGuiToastType_Success, 3000, "Scene saved");
@@ -238,15 +245,17 @@ void EditorUI::SaveScene()
 void EditorUI::LoadScene()
 {
     PhysicsWorld::Get().StopSimulation(m_Registry);
+    ScriptSystem::Reset(m_Registry);
+    m_ScriptLastPath.clear();
     m_SelectedEntity = entt::null;
-    m_SelectedEntities.clear();          // ← FIX #2
+    m_SelectedEntities.clear();          
 
     m_EditingMaterial    = kInvalidMaterial;
     m_ShowMaterialEditor = false;
 
-    // FIX #31: сбрасываем «повисшие» отложенные действия — иначе
-    // DeleteEntity/DuplicateEntity из контекстного меню или ExecutePendingImport
-    // сработают на новую сцену с невалидными/чужими handle-ами.
+    
+    
+    
     m_PendingDelete       = entt::null;
     m_PendingDuplicate    = entt::null;
     m_PendingImport       = {};
@@ -266,9 +275,9 @@ void EditorUI::LoadScene()
         return;
     }
 
-    // FIX #13: снимок библиотеки — если десериализация сцены упадёт,
-    // откатываем к прежнему состоянию, чтобы не остаться с «новыми»
-    // материалами и «старыми» сущностями.
+    
+    
+    
     auto materialSnapshot = MaterialLibrary::Get().TakeSnapshot();
 
     {
@@ -326,7 +335,7 @@ void EditorUI::LoadScene()
 
     RebuildReflectionProbeLibrary();
     MarkCameraTeleported();
-    InvalidateHierarchyCache();          // ← FIX #63
+    InvalidateHierarchyCache();          
 
     m_HasUnsavedChanges = false;
     ResetUndo();
@@ -422,7 +431,7 @@ void EditorUI::SetParent(entt::entity child, entt::entity parent)
         }
     }
 
-    // FIX #6: сохраняем старое состояние для отката
+    
     const bool         hadParent = m_Registry.any_of<ParentComponent>(child);
     const entt::entity oldParent = hadParent
         ? m_Registry.get<ParentComponent>(child).Parent
@@ -454,7 +463,7 @@ void EditorUI::SetParent(entt::entity child, entt::entity parent)
     glm::quat rotation;
     if (!glm::decompose(local, scale, rotation, translation, skew, perspective))
     {
-        // FIX #6: откат, чтобы не оставить объект в противоречивом состоянии
+        
         rollback();
         BINAX_LOG_WARN("Reparent failed: matrix decompose failed, rolled back");
         return;
@@ -518,14 +527,12 @@ std::string EditorUI::GetEntityName(entt::entity entity) const
 
 void EditorUI::HandleShortcuts()
 {
-    
-    
-    if (ImGui::GetIO().WantTextInput || ImGui::IsAnyItemActive()) return;
-
-    
-    
-    
-    if (PropertyWidgets::IsFileBrowserOpen()) return;
+    if (GameMode::IsActive())
+        return;
+    if (ImGui::GetIO().WantTextInput || ImGui::IsAnyItemActive())
+        return;
+    if (PropertyWidgets::IsFileBrowserOpen())
+        return;
 
     const bool ctrl = Input::IsKeyPressed(GLFW_KEY_LEFT_CONTROL) ||
                       Input::IsKeyPressed(GLFW_KEY_RIGHT_CONTROL);
@@ -538,11 +545,11 @@ void EditorUI::HandleShortcuts()
 
     if (Input::IsKeyJustPressed(GLFW_KEY_DELETE))
     {
-        // FIX #27: удаляем все выделенные, а не только primary.
-        // Снимок — потому что DeleteEntity мутирует m_SelectedEntities.
-        // Пропускаем protected/system/invalid — иначе DeleteEntity
-        // выдаст N предупреждений в консоль при попытке удалить
-        // camera/skybox/postprocess.
+        
+        
+        
+        
+        
         const std::vector<entt::entity> snapshot(
             m_SelectedEntities.begin(), m_SelectedEntities.end());
         for (auto e : snapshot)
@@ -584,7 +591,7 @@ void EditorUI::HandleShortcuts()
 
     if (ctrl && Input::IsKeyJustPressed(GLFW_KEY_O))
     {
-        // FIX #34: не затираем изменения без подтверждения
+        
         if (m_HasUnsavedChanges)
             m_RequestDiscardConfirm = true;
         else
@@ -605,15 +612,15 @@ void EditorUI::HandleShortcuts()
 
 void EditorUI::RebuildReflectionProbeLibrary()
 {
-    // FIX #3: ProbeIndex / NeedsBake — transient, поэтому после
-    // загрузки сцены их надо пересобрать под актуальный набор probes.
+    
+    
     auto& lib = ReflectionProbeLibrary::Get();
     lib.Clear();
 
     auto view = m_Registry.view<ReflectionProbeComponent>();
 
-    // Все probes используют общий texture-array → одна resolution.
-    // Берём resolution первой пробы (или 256 по умолчанию).
+    
+    
     uint32_t firstRes = 256;
     for (auto e : view)
     {
@@ -626,7 +633,7 @@ void EditorUI::RebuildReflectionProbeLibrary()
         auto& rp = view.get<ReflectionProbeComponent>(e);
         rp.Resolution = firstRes;
         rp.ProbeIndex = lib.Create(firstRes);
-        rp.NeedsBake  = true;             // авто-bake на следующем кадре
+        rp.NeedsBake  = true;             
     }
 
     BINAX_LOG_INFO("Rebuilt reflection probe library: {} probes @ {}",
@@ -711,7 +718,7 @@ void EditorUI::FocusOnSelection()
 
     camTransform.Position = target - forward * glm::max(distance, 0.1f);
 
-    MarkCameraTeleported();   // ← FIX #5: TAA history инвалидируется
+    MarkCameraTeleported();   
 
     BINAX_LOG_INFO("Focus camera on '{0}'",
                    (m_SelectedEntity == entt::null)
@@ -756,8 +763,8 @@ std::string EditorUI::MakeUniqueName(const std::string& sourceName) const
     if (base.empty())
         base = "Object";
 
-    // FIX #55: строим set один раз — раньше IsNameTaken вызывался в цикле
-    // до 100k раз и каждый раз проходил по всему view (O(N²)).
+    
+    
     std::unordered_set<std::string> existingNames;
     existingNames.reserve(64);
 
@@ -783,11 +790,10 @@ void EditorUI::Draw()
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
-
     ImGuizmo::BeginFrame();
-
+    if (!ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing())
+        m_EditGestureActive = false;
     HandleShortcuts();
-
     DrawViewport();
     DrawHierarchy();
     DrawInspector();
@@ -796,6 +802,11 @@ void EditorUI::Draw()
         DrawMaterialEditor();
 
     PropertyWidgets::DrawFileBrowser();
+    if (PropertyWidgets::ConsumeExternalChange())
+    {
+        InvalidateHierarchyCache();
+        RecordUndo();
+    }
     DrawImportDialog();
     DrawLightingSettingsWindow();
     DrawDiscardConfirmDialog();
@@ -908,8 +919,12 @@ void EditorUI::DrawViewport()
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Show reverb zone boxes (inner = full effect, outer = fade shell)");
         ImGui::SameLine();
-
-        // ---- View Mode: Base / Wireframe (editor-only) ----------
+        ImGui::Checkbox("Cams", &m_ShowCameraFrustums);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Show camera frustums for all scene cameras\n"
+                              "Selected camera always shows its frustum\n"
+                              "Far plane is clipped to 15 m for readability");
+        ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
         {
             const char *viewModeItems[] = {"Base", "Wireframe"};
@@ -997,18 +1012,31 @@ void EditorUI::DrawViewport()
 
         ImGui::Dummy(vpSize);
 
-
         ViewportFocusGlow();
-        DrawLightGizmos();
-        DrawReflectionProbeGizmos();
-        DrawColliderGizmos();
-        DrawAudioGizmos();
-        DrawReverbZoneGizmos();
-
-        if (m_ViewportHovered || ImGuizmo::IsUsing())
-            DrawGizmo();
+        if (!GameMode::IsActive())
+        {
+            DrawLightGizmos();
+            DrawReflectionProbeGizmos();
+            DrawColliderGizmos();
+            DrawAudioGizmos();
+            DrawReverbZoneGizmos();
+            DrawCameraGizmos();
+            if (m_ViewportHovered || ImGuizmo::IsUsing())
+                DrawGizmo();
+        }
+        else
+        {
+            ImDrawList *gdl = ImGui::GetWindowDrawList();
+            gdl->AddRectFilled(
+                ImVec2(vpPos.x + 10.0f, vpPos.y + 10.0f),
+                ImVec2(vpPos.x + 104.0f, vpPos.y + 34.0f),
+                IM_COL32(190, 55, 55, 210), 4.0f);
+            gdl->AddText(ImVec2(vpPos.x + 20.0f, vpPos.y + 15.0f),
+                         IM_COL32(255, 255, 255, 255), "GAME   F6");
+        }
 
         if (m_PickCallback &&
+            !GameMode::IsActive() &&
             m_ViewportHovered &&
             !ImGuizmo::IsOver() &&
             !ImGuizmo::IsUsing() &&
@@ -1129,7 +1157,7 @@ void EditorUI::DrawLightGizmos()
 
         const auto& lc = view.get<LightComponent>(entity);
 
-        // --- FIX #1: гизмо должно совпадать с реальным world-space светом ---
+        
         const glm::mat4 world = TransformSystem::GetWorldMatrix(m_Registry, entity);
         const glm::vec3 worldPos(world[3]);
         glm::vec3 worldFwd = glm::vec3(world * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f));
@@ -1138,7 +1166,7 @@ void EditorUI::DrawLightGizmos()
             worldFwd = glm::normalize(worldFwd);
         else
             worldFwd = glm::vec3(0.0f, 0.0f, -1.0f);
-        // -------------------------------------------------------------------
+        
 
         const ImU32 color = IM_COL32(
             int(lc.Color.x * 255.0f),
@@ -1218,6 +1246,135 @@ void EditorUI::DrawLightGizmos()
     }
 }
 
+void EditorUI::DrawCameraGizmos()
+{
+    if (!m_Viewport)
+        return;
+    const ImVec2 vpPos(m_ViewportScreenX, m_ViewportScreenY);
+    const ImVec2 vpSize(m_ViewportScreenW, m_ViewportScreenH);
+    if (vpSize.x <= 0.0f || vpSize.y <= 0.0f)
+        return;
+    const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    auto worldToScreen = [&](const glm::vec3 &p, ImVec2 &out) -> bool
+    {
+        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
+        if (clip.w <= 1e-4f)
+            return false;
+        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+        if (ndc.x < -1.5f || ndc.x > 1.5f ||
+            ndc.y < -1.5f || ndc.y > 1.5f)
+            return false;
+        out.x = vpPos.x + (ndc.x * 0.5f + 0.5f) * vpSize.x;
+        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        return true;
+    };
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    auto drawLine3D = [&](const glm::vec3 &a, const glm::vec3 &b,
+                          ImU32 col, float thick)
+    {
+        ImVec2 sa, sb;
+        if (worldToScreen(a, sa) && worldToScreen(b, sb))
+            dl->AddLine(sa, sb, col, thick);
+    };
+    constexpr float kGizmoFarClip = 15.0f;
+    static const int kQuad[4][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}};
+    auto view = m_Registry.view<Transform, CameraComponent>();
+    for (auto entity : view)
+    {
+        if (IsEditorCamera(entity))
+            continue;
+        if (m_Registry.any_of<EntityFlags>(entity) &&
+            !m_Registry.get<EntityFlags>(entity).Enabled)
+            continue;
+        const auto &cam = view.get<CameraComponent>(entity);
+        const glm::mat4 world = TransformSystem::GetWorldMatrix(m_Registry, entity);
+        const glm::vec3 pos(world[3]);
+        const bool selected = (m_SelectedEntity == entity) ||
+                              (m_SelectedEntities.count(entity) > 0);
+        const ImU32 iconCol = selected ? IM_COL32(235, 237, 242, 255)
+                                       : IM_COL32(170, 180, 195, 210);
+        const float iconThick = selected ? 2.0f : 1.5f;
+        ImVec2 icon;
+        if (worldToScreen(pos, icon))
+        {
+            dl->AddRect(ImVec2(icon.x - 9.0f, icon.y - 6.0f),
+                        ImVec2(icon.x + 4.0f, icon.y + 6.0f),
+                        iconCol, 2.0f, 0, iconThick);
+            dl->AddTriangle(ImVec2(icon.x + 4.0f, icon.y - 3.0f),
+                            ImVec2(icon.x + 11.0f, icon.y - 6.0f),
+                            ImVec2(icon.x + 11.0f, icon.y + 6.0f),
+                            iconCol, iconThick);
+            dl->AddCircleFilled(ImVec2(icon.x - 2.5f, icon.y), 2.0f, iconCol, 8);
+        }
+        if (!selected && !m_ShowCameraFrustums)
+            continue;
+        const float aspect = (vpSize.y > 0.0f) ? (vpSize.x / vpSize.y) : 1.777f;
+        const float nearP = std::max(cam.NearPlane, 0.01f);
+        const float farP = std::min(std::max(cam.FarPlane, nearP + 0.05f),
+                                    kGizmoFarClip);
+        const glm::mat4 proj =
+            (cam.Projection == ProjectionType::Orthographic)
+                ? glm::ortho(-cam.OrthoSize * aspect, cam.OrthoSize * aspect,
+                             -cam.OrthoSize, cam.OrthoSize, nearP, farP)
+                : glm::perspective(glm::radians(glm::clamp(cam.FOV, 1.0f, 179.0f)),
+                                   aspect, nearP, farP);
+        const glm::mat4 invViewProj = glm::inverse(proj * glm::inverse(world));
+        glm::vec3 corner[8];
+        bool valid = true;
+        for (int i = 0; i < 8; ++i)
+        {
+            const glm::vec4 ndc((i & 1) ? 1.0f : -1.0f,
+                                (i & 2) ? 1.0f : -1.0f,
+                                (i & 4) ? 1.0f : -1.0f,
+                                1.0f);
+            const glm::vec4 h = invViewProj * ndc;
+            if (!std::isfinite(h.w) || std::abs(h.w) < 1e-6f)
+            {
+                valid = false;
+                break;
+            }
+            corner[i] = glm::vec3(h) / h.w;
+            if (!std::isfinite(corner[i].x) ||
+                !std::isfinite(corner[i].y) ||
+                !std::isfinite(corner[i].z))
+            {
+                valid = false;
+                break;
+            }
+        }
+        if (!valid)
+            continue;
+        const ImU32 nearCol = selected ? IM_COL32(235, 237, 242, 255)
+                                       : IM_COL32(150, 160, 175, 150);
+        const ImU32 farCol = selected ? IM_COL32(235, 237, 242, 170)
+                                      : IM_COL32(150, 160, 175, 90);
+        const ImU32 sideCol = selected ? IM_COL32(235, 237, 242, 120)
+                                       : IM_COL32(150, 160, 175, 60);
+        const float thick = selected ? 2.0f : 1.0f;
+        for (int i = 0; i < 4; ++i)
+        {
+            const int a = kQuad[i][0];
+            const int b = kQuad[i][1];
+            drawLine3D(corner[a], corner[b], nearCol, thick);
+            drawLine3D(corner[a + 4], corner[b + 4], farCol, thick);
+            drawLine3D(corner[a], corner[a + 4], sideCol, thick);
+        }
+        const glm::vec3 topMid = (corner[2] + corner[3]) * 0.5f;
+        const glm::vec3 topEdge = corner[3] - corner[2];
+        glm::vec3 up(world[1]);
+        const float upLen = glm::length(up);
+        up = (upLen > 1e-6f) ? (up / upLen) : glm::vec3(0.0f, 1.0f, 0.0f);
+        const float triSize = std::max(glm::length(topEdge) * 0.16f, 0.02f);
+        const glm::vec3 baseA = topMid - topEdge * 0.10f;
+        const glm::vec3 baseB = topMid + topEdge * 0.10f;
+        const glm::vec3 apex = topMid + up * triSize;
+        drawLine3D(baseA, baseB, nearCol, thick);
+        drawLine3D(baseB, apex, nearCol, thick);
+        drawLine3D(apex, baseA, nearCol, thick);
+        drawLine3D(pos, topMid, sideCol, 1.0f);
+    }
+}
+
 void EditorUI::DrawGizmo()
 {
     if (m_SelectedEntity == entt::null || !m_Registry.valid(m_SelectedEntity))
@@ -1292,9 +1449,9 @@ void EditorUI::DrawGizmo()
         glm::vec4 perspective;
         glm::quat rotation;
 
-        // FIX #18: раньше return decompose игнорировался — при вырожденной
-        // матрице (масштаб родителя ≈ 0) translation/scale/rotation содержали
-        // мусор. Теперь применяем трансформ только при успешной декомпозиции.
+        
+        
+        
         if (!glm::decompose(local, scale, rotation, translation, skew, perspective))
         {
             BINAX_LOG_WARN("Gizmo: matrix decompose failed, keeping previous transform");
@@ -1366,14 +1523,16 @@ void EditorUI::DrawGizmo()
         }
     }
 
-
     if (gizmoUsing)
     {
+        if (!m_GizmoWasUsing)
+            m_EditGestureActive = true;
         m_GizmoWasUsing = true;
     }
     else if (m_GizmoWasUsing)
     {
         m_GizmoWasUsing = false;
+        m_EditGestureActive = false;
         InvalidateHierarchyCache();
         RecordUndo();
     }
@@ -1397,8 +1556,8 @@ void EditorUI::DrawHierarchy()
     ImGui::Begin("Hierarchy", nullptr,
                  ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_MenuBar);
 
-    // ======================= Menu bar (File) ============================
-    // ======================= Menu bar (File + Settings) =================
+    
+    
     if (ImGui::BeginMenuBar())
     {
         if (ImGui::BeginMenu("File"))
@@ -1416,7 +1575,7 @@ void EditorUI::DrawHierarchy()
         ImGui::EndMenuBar();
     }
 
-    // ======================= + New (popup) ==============================
+    
     if (AnimatedButton("+ New", ImVec2(80, 28), true))
         ImGui::OpenPopup("CreateMenuPopup");
 
@@ -1435,6 +1594,12 @@ void EditorUI::DrawHierarchy()
 
         if (ImGui::MenuItem("Audio Source"))
             CreateAudioSourceEntity();
+        if (ImGui::MenuItem("Script"))
+            CreateScriptEntity();
+        if (ImGui::MenuItem("Player"))
+            CreatePlayerEntity();
+        if (ImGui::MenuItem("Player Camera"))
+            CreatePlayerCameraEntity();
         if (ImGui::MenuItem("Audio Reverb Zone"))
             CreateAudioReverbZoneEntity();
         if (ImGui::MenuItem("Reflection Box"))
@@ -1458,7 +1623,7 @@ void EditorUI::DrawHierarchy()
         ImGui::EndPopup();
     }
 
-    // ======================= Undo / Redo ================================
+    
     ImGui::SameLine();
     ImGui::BeginDisabled(!CanUndo());
     if (AnimatedButton("Undo", ImVec2(64, 28), false)) Undo();
@@ -1471,6 +1636,40 @@ void EditorUI::DrawHierarchy()
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::TextDisabled("|");
+    ImGui::SameLine();
+    {
+        const bool gm = GameMode::IsActive();
+        if (AnimatedButton(gm ? "Editor" : "Game", ImVec2(70, 28), gm))
+        {
+            if (gm)
+            {
+                GameMode::SetActive(false);
+            }
+            else if (GameMode::HasCamera(m_Registry))
+            {
+                GameMode::SetActive(true);
+                if (!PhysicsWorld::Get().IsSimulating())
+                    PhysicsWorld::Get().StartSimulation(m_Registry);
+                MarkCameraTeleported();
+            }
+            else
+            {
+                Notify(ImGuiToastType_Warning, 3000,
+                       "No Player Camera - create one via + New -> Player Camera");
+            }
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Toggle first-person Game View (F6)\nESC returns to the editor");
+    }
+    ImGui::SameLine();
+    if (AnimatedButton("Reload Scripts", ImVec2(120, 28), false))
+    {
+        const int n = ScriptSystem::ReloadAll(m_Registry);
+        Notify(ImGuiToastType_Info, 2000, "Reloaded %d script(s)", n);
+        InvalidateHierarchyCache();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Hot-reload all .lua scripts in the scene (keeps inspector values)");
     ImGui::SameLine();
     {
         const bool sim = PhysicsWorld::Get().IsSimulating();
@@ -1488,7 +1687,7 @@ void EditorUI::DrawHierarchy()
     }
     ImGui::Separator();
 
-    // ======================= Search =====================================
+    
     if (m_FocusSearch)
     {
         ImGui::SetKeyboardFocusHere();
@@ -1506,7 +1705,7 @@ void EditorUI::DrawHierarchy()
     }
     ImGui::Separator();
 
-    // ======================= Tree =======================================
+    
     if (m_HierarchySearch[0] != '\0')
     {
         const std::string filter = ToLowerAscii(m_HierarchySearch);
@@ -1546,7 +1745,7 @@ void EditorUI::DrawHierarchy()
     }
     else
     {
-        // FIX #63: используем кэш вместо перестройки каждый кадр
+        
         if (m_HierarchyDirty)
             RebuildHierarchyCache();
 
@@ -1555,18 +1754,39 @@ void EditorUI::DrawHierarchy()
             DrawEntityRow(entity, m_HierarchyCache, visited);
 
         const ImVec2 avail = ImGui::GetContentRegionAvail();
-        ImGui::Dummy(ImVec2(avail.x > 1.0f ? avail.x : 1.0f, 28.0f));
+        const ImVec2 emptySize(avail.x > 1.0f ? avail.x : 1.0f,
+                               avail.y > 28.0f ? avail.y : 28.0f);
+        ImGui::InvisibleButton("##HierarchyEmptySpace", emptySize);
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+            ClearSelection();
         if (ImGui::BeginDragDropTarget())
         {
-            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("BINAX_ENTITY"))
+            if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload("BINAX_ENTITY"))
             {
-                const auto dragged = *static_cast<const entt::entity*>(payload->Data);
+                const auto dragged = *static_cast<const entt::entity *>(payload->Data);
                 SetParent(dragged, entt::null);
             }
             ImGui::EndDragDropTarget();
         }
     }
 
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        !ImGui::IsAnyItemHovered() &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+    {
+        ClearSelection();
+    }
+
+    if ((m_SelectedEntity != entt::null || !m_SelectedEntities.empty()) &&
+        ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        !ImGui::IsAnyItemHovered() &&
+        !ImGui::IsAnyItemActive() &&
+        !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+    {
+        ClearSelection();
+    }
     if (m_PendingDuplicate != entt::null)
     {
         const entt::entity e = m_PendingDuplicate;
@@ -1585,16 +1805,16 @@ void EditorUI::DrawHierarchy()
 
 void EditorUI::RebuildHierarchyCache()
 {
-    // FIX #63: строим карту parents→children один раз, а не на каждый кадр.
+    
     m_HierarchyCache.clear();
     m_HierarchyRootsCache.clear();
 
     auto view = m_Registry.view<NameComponent>();
 
-    // FIX: убрали view.size_hint() — в текущей версии entt метод
-    // отсутствует для single-storage basic_view. reserve() был только
-    // perf-хинтом, без него контейнеры растут амортизированно.
-    // Альтернатива при желании: m_Registry.storage<entt::entity>().size()
+    
+    
+    
+    
 
     for (auto entity : view)
     {
@@ -1636,6 +1856,8 @@ void EditorUI::DrawEntityRow(
         flags |= ImGuiTreeNodeFlags_Selected;
     if (!hasChildren)
         flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+    if (m_ForceOpenNodes.erase(entity) > 0)
+        ImGui::SetNextItemOpen(true, ImGuiCond_Always);
 
     const bool isProtected = IsProtectedEntity(entity);
 
@@ -1728,8 +1950,8 @@ void EditorUI::DrawInspector()
         return;
     }
 
-        // ---- Entity flags (Enabled / Static) ----------------------------
-    // Не показываем для служебных сущностей (editor camera / skybox / pp).
+        
+    
     const bool isSystemEntity =
         IsEditorCamera(m_SelectedEntity) ||
         m_Registry.any_of<SkyboxComponent>(m_SelectedEntity) ||
@@ -1747,7 +1969,7 @@ void EditorUI::DrawInspector()
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Enable / disable this object (hidden = not rendered)");
 
-        // "Static" — прижимаем к правому краю
+        
         const float staticW = ImGui::CalcTextSize("Static").x +
                               ImGui::GetFrameHeight() +
                               ImGui::GetStyle().ItemInnerSpacing.x;
@@ -1760,9 +1982,10 @@ void EditorUI::DrawInspector()
         ImGui::PopID();
 
         if (flagsChanged)
-        InvalidateHierarchyCache();
+        {
+            InvalidateHierarchyCache();
             RecordUndo();
-
+        }
         ImGui::Separator();
     }
 
@@ -1798,10 +2021,12 @@ void EditorUI::DrawInspector()
         const Reflect::ClassInfo* info = Reflect::TypeRegistry::Get().Find(entry.TypeId);
         if (obj && info)
         {
-            for (const auto& prop : info->Properties)
+            for (const auto &prop : info->Properties)
             {
                 if (PropertyWidgets::Draw(obj, prop))
                     m_InspectorPendingRec = true;
+                if (ImGui::IsItemActivated())
+                    m_EditGestureActive = true;
             }
         }
         if (entry.Name == "Rigidbody" &&
@@ -1954,6 +2179,108 @@ void EditorUI::DrawInspector()
                 }
             }
         }
+        if (entry.Name == "Script" &&
+            m_Registry.any_of<ScriptComponent>(m_SelectedEntity))
+        {
+            auto &sc = m_Registry.get<ScriptComponent>(m_SelectedEntity);
+            {
+                auto pathIt = m_ScriptLastPath.find(m_SelectedEntity);
+                const std::string lastPath =
+                    (pathIt != m_ScriptLastPath.end()) ? pathIt->second : std::string();
+                if (sc.ScriptPath != lastPath)
+                {
+                    m_ScriptLastPath[m_SelectedEntity] = sc.ScriptPath;
+                    if (!sc.ScriptPath.empty())
+                        ScriptSystem::RefreshProperties(m_Registry, m_SelectedEntity);
+                    else
+                        sc.Properties.clear();
+                }
+            }
+            ImGui::Separator();
+            if (sc.ScriptPath.empty())
+            {
+                ImGui::TextDisabled("No script assigned - pick a .lua file");
+            }
+            else
+            {
+                if (sc.RuntimeFailed)
+                    ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f),
+                                       "Script error: %s", sc.RuntimeError.c_str());
+                else if (ScriptSystem::IsRunning(m_SelectedEntity))
+                {
+                    ImGui::TextColored(ImVec4(0.55f, 0.85f, 0.6f, 1.0f), "Running");
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(%.2f ms)",
+                                        ScriptSystem::GetUpdateMs(m_SelectedEntity));
+                }
+                else if (PhysicsWorld::Get().IsSimulating())
+                    ImGui::TextDisabled("Simulating (script not running)");
+                else
+                    ImGui::TextDisabled("Edit mode - press F5 to run");
+                if (ImGui::Button("Reload Script", ImVec2(140, 0)))
+                {
+                    if (ScriptSystem::RefreshProperties(m_Registry, m_SelectedEntity))
+                    {
+                        Notify(ImGuiToastType_Success, 2000, "Script properties refreshed");
+                        m_InspectorPendingRec = true;
+                    }
+                    else
+                    {
+                        Notify(ImGuiToastType_Error, 2500, "Failed to parse script");
+                    }
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Re-read the .lua file and refresh public fields (keeps matching values)");
+                if (!sc.Properties.empty())
+                {
+                    ImGui::Separator();
+                    ImGui::TextUnformatted("Script Properties");
+                    for (auto &prop : sc.Properties)
+                    {
+                        ImGui::PushID(prop.Name.c_str());
+                        bool changed = false;
+                        switch (prop.Type)
+                        {
+                        case ScriptPropertyType::Bool:
+                            changed = ImGui::Checkbox(prop.Name.c_str(), &prop.BoolValue);
+                            break;
+                        case ScriptPropertyType::Int:
+                            changed = ImGui::DragInt(prop.Name.c_str(), &prop.IntValue, 1.0f);
+                            break;
+                        case ScriptPropertyType::Float:
+                            changed = ImGui::DragFloat(prop.Name.c_str(), &prop.FloatValue, 0.1f);
+                            break;
+                        case ScriptPropertyType::Vec3:
+                            changed = ImGui::DragFloat3(prop.Name.c_str(), &prop.Vec3Value.x, 0.1f);
+                            break;
+                        case ScriptPropertyType::Color3:
+                            changed = ImGui::ColorEdit3(prop.Name.c_str(), &prop.Vec3Value.x);
+                            break;
+                        case ScriptPropertyType::String:
+                        {
+                            auto resizeCb = [](ImGuiInputTextCallbackData *data) -> int
+                            {
+                                if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
+                                {
+                                    auto *s = static_cast<std::string *>(data->UserData);
+                                    s->resize(static_cast<size_t>(data->BufTextLen));
+                                    data->Buf = s->data();
+                                }
+                                return 0;
+                            };
+                            changed = ImGui::InputText(prop.Name.c_str(),
+                                                       prop.StringValue.data(), prop.StringValue.capacity() + 1,
+                                                       ImGuiInputTextFlags_CallbackResize, resizeCb, &prop.StringValue);
+                            break;
+                        }
+                        }
+                        if (changed)
+                            m_InspectorPendingRec = true;
+                        ImGui::PopID();
+                    }
+                }
+            }
+        }
         if (entry.Name == "Reflection Probe" &&
             m_Registry.any_of<ReflectionProbeComponent>(m_SelectedEntity))
         {
@@ -1971,7 +2298,7 @@ void EditorUI::DrawInspector()
             ImGui::Separator();
 
 
-                        // --- Resolution dropdown ----------------------------------
+                        
             {
                 const uint32_t resList[] = { 128, 256, 512, 1024 };
                 const char*   resStrs[]  = { "128", "256", "512", "1024" };
@@ -1985,7 +2312,7 @@ void EditorUI::DrawInspector()
                 {
                     const uint32_t newRes = resList[curIdx];
 
-                    // Обновить у всех проб
+                    
                     auto probeView = m_Registry.view<ReflectionProbeComponent>();
                     for (auto pe : probeView)
                     {
@@ -1994,7 +2321,7 @@ void EditorUI::DrawInspector()
                         p.NeedsBake  = true;
                     }
 
-                    // Пересоздать массив — данные теряются
+                    
                     if (lib.GetCount() > 0)
                         lib.RecreateAtResolution(newRes);
 
@@ -2004,7 +2331,7 @@ void EditorUI::DrawInspector()
                 }
             }
 
-            // --- Bake buttons -----------------------------------------
+            
             if (ImGui::Button("Bake Now", ImVec2(150, 0)))
             {
                 rp.NeedsBake = true;
@@ -2013,7 +2340,7 @@ void EditorUI::DrawInspector()
             ImGui::SameLine();
             if (ImGui::Button("Bake + Save", ImVec2(150, 0)))
             {
-                // Принудительно запекаем в этом кадре все dirty-пробы
+                
                 auto probeView = m_Registry.view<Binax::Transform,
                                                  Binax::ReflectionProbeComponent>();
                 for (auto pe : probeView)
@@ -2030,7 +2357,7 @@ void EditorUI::DrawInspector()
             {
                 if (lib.LoadFromFile(bakePath))
                 {
-                    // Обновить все пробы: совпадение resolution
+                    
                     auto probeView = m_Registry.view<ReflectionProbeComponent>();
                     for (auto pe : probeView)
                     {
@@ -2138,7 +2465,7 @@ void EditorUI::DrawInspector()
             auto& mc  = m_Registry.get<MaterialComponent>(m_SelectedEntity);
             auto& lib = MaterialLibrary::Get();
 
-            // ---- Shader type -------------------------------------------
+            
             {
                 const MaterialShaderType cur =
                     lib.IsValid(mc.MaterialId) ? lib.GetShaderType(mc.MaterialId)
@@ -2168,7 +2495,7 @@ void EditorUI::DrawInspector()
                         "Unlit: albedo only, no lighting");
             }
 
-            // ---- Material selection ------------------------------------
+            
             const std::string currentName = lib.IsValid(mc.MaterialId)
                                                 ? lib.GetName(mc.MaterialId)
                                                 : std::string("(none)");
@@ -2209,7 +2536,7 @@ void EditorUI::DrawInspector()
                 ImGui::EndCombo();
             }
 
-            // ---- Actions -----------------------------------------------
+            
             if (lib.IsValid(mc.MaterialId))
             {
                 if (ImGui::SmallButton("Edit Material..."))
@@ -2264,7 +2591,7 @@ void EditorUI::DrawInspector()
     if (!isCamera && !isSkybox)
         DrawAddComponentMenu();
 
-    if (m_InspectorPendingRec && !ImGui::IsAnyItemActive())
+    if (m_InspectorPendingRec && !m_EditGestureActive && !ImGui::IsAnyItemActive())
     {
         m_InspectorPendingRec = false;
         InvalidateHierarchyCache();
@@ -2310,7 +2637,7 @@ void EditorUI::DrawLightingSettingsWindow()
         auto &s = *m_LightingSettings;
         bool changed = false;
 
-        // ================= Global Ambient ==========================
+        
         if (ImGui::CollapsingHeader("Global Ambient", ImGuiTreeNodeFlags_DefaultOpen))
         {
             ImGui::TextDisabled("Base light applied to every lit surface.");
@@ -2354,7 +2681,7 @@ void EditorUI::DrawLightingSettingsWindow()
             ImGui::Separator();
         }
 
-        // ================= Shadows =================================
+        
         if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen))
         {
             changed |= ImGui::Checkbox("Enabled##Shadows", &s.Enabled);
@@ -2607,16 +2934,50 @@ void EditorUI::DrawMaterialEditor()
     }
 }
 
-
-
-
+void EditorUI::AttachNewEntityToSelection(entt::entity child)
+{
+    if (child == entt::null || !m_Registry.valid(child))
+        return;
+    const entt::entity parent = m_SelectedEntity;
+    if (parent == entt::null || parent == child || !m_Registry.valid(parent))
+        return;
+    if (!m_Registry.any_of<Transform>(child) ||
+        !m_Registry.any_of<Transform>(parent))
+        return;
+    if (IsProtectedEntity(child) || IsProtectedEntity(parent))
+        return;
+    if (IsDescendantOf(parent, child))
+        return;
+    if (m_Registry.any_of<CharacterControllerComponent>(child) ||
+        m_Registry.any_of<ReflectionProbeComponent>(child))
+    {
+        Notify(ImGuiToastType_Info, 2500,
+               "Created at root: this object works in world space");
+        return;
+    }
+    m_Registry.get_or_emplace<ParentComponent>(child).Parent = parent;
+    auto &tr = m_Registry.get<Transform>(child);
+    tr.Position = glm::vec3(0.0f);
+    if (m_Registry.any_of<PlayerCameraComponent>(child))
+    {
+        if (const auto *cc = m_Registry.try_get<CharacterControllerComponent>(parent))
+            tr.Position.y = 0.8f * (std::max(cc->HalfHeight, 0.0f) +
+                                    std::max(cc->Radius, 0.02f));
+    }
+    m_ForceOpenNodes.insert(parent);
+    InvalidateHierarchyCache();
+    BINAX_LOG_INFO("Auto-parented new entity {0} under '{1}'",
+                   static_cast<uint32_t>(child), GetEntityName(parent));
+}
 
 void EditorUI::CreateEmptyEntity()
 {
     auto entity = m_Registry.create();
     m_Registry.emplace<Transform>(entity);
+    AttachNewEntityToSelection(entity);
     m_Registry.emplace<NameComponent>(entity,
         "Entity " + std::to_string((uint32_t)entity));
+        AttachNewEntityToSelection(entity);
         SelectOnly(entity);
     BINAX_LOG_INFO("Created empty entity {0}", (uint32_t)entity);
     Notify(ImGuiToastType_Info, 2000, "Empty entity created");
@@ -2656,10 +3017,10 @@ void EditorUI::CreateCubeEntity()
 
     entt::entity entity = m_Registry.create();
 
-    // FIX #25: после 25 кубов (5×5) следующий уходил в (0,0,0) — поверх
-    // первого. Теперь каждые 25 кубов формируют отдельный «этаж» по Y,
-    // позиции никогда не совпадают.
-    constexpr int kGridSize = 5;   // 5×5 = 25 на слой
+    
+    
+    
+    constexpr int kGridSize = 5;   
     constexpr float kStep   = 1.5f;
 
     const int gridIdx  = nextIndex - 1;
@@ -2674,11 +3035,9 @@ void EditorUI::CreateCubeEntity()
                                   glm::vec3(1.0f));
 
     m_Registry.emplace<MeshComponent>(entity, MeshComponent{ cube });
-
     std::string matName = "CubeMaterial_" + std::to_string(nextIndex);
     for (int suffix = 1; MaterialLibrary::Get().Find(matName) != kInvalidMaterial; ++suffix)
         matName = "CubeMaterial_" + std::to_string(nextIndex) + "_" + std::to_string(suffix);
-
     MaterialGPU gpu{};
     gpu.AlbedoRoughness = glm::vec4(1.0f, 0.5f, 0.2f, 0.4f);
     gpu.MetallicAOEms   = glm::vec4(0.0f, 1.0f, 0.0f, 1.0f);
@@ -2687,12 +3046,10 @@ void EditorUI::CreateCubeEntity()
     gpu.StrengthB       = glm::vec4(1.0f);
     MaterialHandle mat  = MaterialLibrary::Get().Add(matName, gpu);
     MaterialLibrary::Get().Flush();
-
     m_Registry.emplace<MaterialComponent>(entity, MaterialComponent{ mat });
-
     m_Registry.emplace<NameComponent>(entity, MakeUniqueName("Cube"));
-
-    m_SelectedEntity = entity;
+    AttachNewEntityToSelection(entity);
+    SelectOnly(entity);
     BINAX_LOG_INFO("Created cube entity {0} at ({1:.2f}, 0, {2:.2f})",
                    (uint32_t)entity, offsetX, offsetZ);
     Notify(ImGuiToastType_Success, 2000, "Cube created");
@@ -2834,7 +3191,7 @@ void EditorUI::DrawReflectionProbeGizmos()
         const glm::vec3 c = tr.Position;
         const glm::vec3 e = rp.BoxExtents;
 
-        // 8 corners
+        
         glm::vec3 corners[8] = {
             {c.x - e.x, c.y - e.y, c.z - e.z},
             {c.x + e.x, c.y - e.y, c.z - e.z},
@@ -2846,7 +3203,7 @@ void EditorUI::DrawReflectionProbeGizmos()
             {c.x - e.x, c.y + e.y, c.z + e.z}
         };
 
-        // Edges
+        
         const int edges[12][2] = {
             {0,1},{1,2},{2,3},{3,0},
             {4,5},{5,6},{6,7},{7,4},
@@ -2854,7 +3211,7 @@ void EditorUI::DrawReflectionProbeGizmos()
         };
 
         const ImU32 col = selected
-            ? IM_COL32(255, 200, 80, 255)     // тёплый жёлтый
+            ? IM_COL32(255, 200, 80, 255)     
             : IM_COL32(255, 200, 80, 100);
         const float thick = selected ? 2.0f : 1.0f;
 
@@ -3068,26 +3425,26 @@ void EditorUI::CreateLightEntity(LightType type)
 {
     const entt::entity entity = m_Registry.create();
 
-    // ---- позиция / поворот по умолчанию ------------------------------
+    
     glm::vec3 pos(0.0f, 3.0f, 0.0f);
     glm::quat rot(1.0f, 0.0f, 0.0f, 0.0f);
 
     if (type == LightType::Directional)
     {
-        // Sun: наверху, светит вниз-вперёд
+        
         pos = glm::vec3(0.0f, 10.0f, 0.0f);
         rot = glm::angleAxis(glm::radians(-50.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
               glm::angleAxis(glm::radians( 30.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     }
     else if (type == LightType::Spot)
     {
-        // Светит вниз
+        
         pos = glm::vec3(0.0f, 5.0f, 0.0f);
         rot = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     }
     else
     {
-        // Point — на высоте 3 метра
+        
         pos = glm::vec3(0.0f, 3.0f, 0.0f);
     }
 
@@ -3110,6 +3467,7 @@ void EditorUI::CreateLightEntity(LightType type)
                                          : "Point Light";
     m_Registry.emplace<NameComponent>(entity, MakeUniqueName(baseName));
 
+    AttachNewEntityToSelection(entity);
     SelectOnly(entity);
 
     BINAX_LOG_INFO("Created {} entity {}", baseName, (uint32_t)entity);
@@ -3129,9 +3487,86 @@ void EditorUI::CreateAudioSourceEntity()
     m_Registry.emplace<EntityFlags>(entity);
     m_Registry.emplace<AudioSourceComponent>(entity);
     m_Registry.emplace<NameComponent>(entity, MakeUniqueName("Audio Source"));
+    AttachNewEntityToSelection(entity);
     SelectOnly(entity);
     BINAX_LOG_INFO("Created Audio Source entity {}", (uint32_t)entity);
     Notify(ImGuiToastType_Success, 2000, "Audio Source created");
+    InvalidateHierarchyCache();
+    RecordUndo();
+}
+void EditorUI::CreatePlayerCameraEntity()
+{
+    const entt::entity entity = m_Registry.create();
+    m_Registry.emplace<Transform>(entity,
+                                  glm::vec3(0.0f, 1.7f, 3.0f),
+                                  glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                  glm::vec3(1.0f));
+    m_Registry.emplace<EntityFlags>(entity);
+    CameraComponent cc;
+    cc.FOV = 70.0f;
+    cc.NearPlane = 0.05f;
+    cc.FarPlane = 300.0f;
+    cc.Primary = false;
+    cc.TAAEnabled = false;
+    cc.FXAAEnabled = true;
+    m_Registry.emplace<CameraComponent>(entity, cc);
+    m_Registry.emplace<PlayerCameraComponent>(entity);
+    m_Registry.emplace<NameComponent>(entity, MakeUniqueName("Player Camera"));
+    AttachNewEntityToSelection(entity);
+    SelectOnly(entity);
+    BINAX_LOG_INFO("Created Player Camera entity {}", (uint32_t)entity);
+    Notify(ImGuiToastType_Success, 2500, "Player Camera created - press F6");
+    InvalidateHierarchyCache();
+    RecordUndo();
+}
+void EditorUI::CreatePlayerEntity()
+{
+    const entt::entity entity = m_Registry.create();
+    CharacterControllerComponent cc;
+    const float startY = cc.HalfHeight + cc.Radius + 0.05f;
+    m_Registry.emplace<Transform>(entity,
+                                  glm::vec3(0.0f, startY, 0.0f),
+                                  glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                  glm::vec3(1.0f));
+    m_Registry.emplace<EntityFlags>(entity);
+    CapsuleColliderComponent cap;
+    cap.Radius = cc.Radius;
+    cap.HalfHeight = cc.HalfHeight;
+    cap.IsTrigger = false;
+    cap.Friction = 0.0f;
+    m_Registry.emplace<CapsuleColliderComponent>(entity, cap);
+    RigidbodyComponent rb;
+    rb.Motion = RigidbodyMotionType::Kinematic;
+    rb.UseGravity = false;
+    rb.LockRotationX = true;
+    rb.LockRotationY = true;
+    rb.LockRotationZ = true;
+    m_Registry.emplace<RigidbodyComponent>(entity, rb);
+    m_Registry.emplace<CharacterControllerComponent>(entity, cc);
+    m_Registry.emplace<NameComponent>(entity, MakeUniqueName("Player"));
+    AttachNewEntityToSelection(entity);
+    SelectOnly(entity);
+    BINAX_LOG_INFO("Created Player entity {} (capsule h={:.2f}, kinematic body)",
+                   (uint32_t)entity, 2.0f * (cc.HalfHeight + cc.Radius));
+    Notify(ImGuiToastType_Success, 2500,
+           "Player created - parent your Player Camera under it");
+    InvalidateHierarchyCache();
+    RecordUndo();
+}
+void EditorUI::CreateScriptEntity()
+{
+    const entt::entity entity = m_Registry.create();
+    m_Registry.emplace<Transform>(entity,
+                                  glm::vec3(0.0f, 0.0f, 0.0f),
+                                  glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                  glm::vec3(1.0f));
+    m_Registry.emplace<EntityFlags>(entity);
+    m_Registry.emplace<ScriptComponent>(entity);
+    m_Registry.emplace<NameComponent>(entity, MakeUniqueName("Script"));
+    AttachNewEntityToSelection(entity);
+    SelectOnly(entity);
+    BINAX_LOG_INFO("Created Script entity {}", (uint32_t)entity);
+    Notify(ImGuiToastType_Success, 2000, "Script entity created");
     InvalidateHierarchyCache();
     RecordUndo();
 }
@@ -3245,6 +3680,7 @@ void EditorUI::CreateAudioReverbZoneEntity()
     m_Registry.emplace<EntityFlags>(entity);
     m_Registry.emplace<AudioReverbZoneComponent>(entity);
     m_Registry.emplace<NameComponent>(entity, MakeUniqueName("Audio Reverb Zone"));
+    AttachNewEntityToSelection(entity);
     SelectOnly(entity);
     BINAX_LOG_INFO("Created Audio Reverb Zone entity {}", (uint32_t)entity);
     Notify(ImGuiToastType_Success, 2000, "Audio Reverb Zone created");
@@ -3307,6 +3743,7 @@ void EditorUI::DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc)
                                              auto &c = reg->get<AudioReverbZoneComponent>(target);
                                              c.PresetPath = chosen;
                                              c.LoadPreset();
+                                             PropertyWidgets::MarkExternalChange();
                                          });
     }
     if (ImGui::IsItemHovered())
@@ -3416,6 +3853,7 @@ void EditorUI::DrawAudioSourceReverbUI(AudioSourceComponent &ac)
                                                      !reg->any_of<AudioSourceComponent>(target))
                                                      return;
                                                  reg->get<AudioSourceComponent>(target).ReverbZonePath = chosen;
+                                                 PropertyWidgets::MarkExternalChange();
                                              });
         }
     }
@@ -3579,8 +4017,8 @@ void EditorUI::ImportMeshFromFile(const std::string& path)
         return;
     }
 
-    // Не создаём сущности сразу — открываем диалог настроек.
-    m_PendingImport            = {};   // сброс
+    
+    m_PendingImport            = {};   
     m_PendingImport.Active     = true;
     m_PendingImport.Path       = path;
     m_PendingImport.Model      = std::move(model);
@@ -3692,7 +4130,7 @@ void EditorUI::DrawImportDialog()
     if (!ImGui::BeginPopupModal("Import Model##dialog", nullptr,
                                 ImGuiWindowFlags_AlwaysAutoResize))
     {
-        // Попап закрылся нештатно (крестик) — сбрасываем состояние.
+        
         if (!ImGui::IsPopupOpen("Import Model##dialog"))
             m_PendingImport.Active = false;
         return;
@@ -3725,7 +4163,7 @@ void EditorUI::DrawImportDialog()
 
     ImGui::Separator();
 
-    // ---- Scale mode --------------------------------------------------------
+    
     ImGui::TextUnformatted("Scale:");
     if (ImGui::RadioButton("Auto-fit to scene", m_PendingImport.ScaleMode == ImportScaleMode::AutoFit))
         m_PendingImport.ScaleMode = ImportScaleMode::AutoFit;
@@ -3760,7 +4198,7 @@ void EditorUI::DrawImportDialog()
     if (m_PendingImport.Model.HasSkeleton &&
         ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Skinned model: recenter would break the bind pose");
-    // ---- UV / normal post-processing --------------------------------------
+    
     ImGui::Separator();
     ImGui::TextUnformatted("UV / Normal fix-ups (if model looks wrong):");
 
@@ -3776,7 +4214,7 @@ void EditorUI::DrawImportDialog()
     ImGui::SameLine();
     ImGui::TextDisabled("(N = -N)");
 
-    // ---- Итоговый scale для превью ----------------------------------------
+    
     float previewScale = 1.0f;
     switch (m_PendingImport.ScaleMode)
     {
@@ -3822,7 +4260,7 @@ void EditorUI::ExecutePendingImport()
         return;
     }
 
-    // ---- 1. Scale ----------------------------------------------------------
+    
     float scale = 1.0f;
     switch (m_PendingImport.ScaleMode)
     {
@@ -3836,7 +4274,7 @@ void EditorUI::ExecutePendingImport()
     if (!std::isfinite(scale) || std::abs(scale) < 1e-6f)
         scale = 1.0f;
 
-    // ---- 2. UV / Normal flip-ups ------------------------------------------
+    
     if (m_PendingImport.FlipUV_U ||
         m_PendingImport.FlipUV_V ||
         m_PendingImport.FlipNormals)
@@ -3854,11 +4292,11 @@ void EditorUI::ExecutePendingImport()
             }
     }
 
-    // ---- 3. Pivot-фикс ----------------------------------------------------
-    // Смещаем ВСЕ вершины так, чтобы bottom-center модели оказался в
-    // (0,0,0) локального пространства. Тогда entity.position = spawnPos,
-    // entity.scale = scale, и скейл/поворот через гизмо крутятся вокруг
-    // пола — модель не улетает.
+    
+    
+    
+    
+    
     if (m_PendingImport.Recenter && !model.HasSkeleton)
     {
         const glm::vec3 anchor(
@@ -3871,13 +4309,13 @@ void EditorUI::ExecutePendingImport()
             for (auto& v : im.Data.Vertices)
                 v.Position += offset;
 
-        // Обновляем bounds (используются только для логов ниже)
+        
         model.BoundsMin    += offset;
         model.BoundsMax    += offset;
         model.BoundsCenter += offset;
     }
 
-    // ---- 4. Точка спавна: правее всего, что уже есть на сцене -------------
+    
     float baseX = 0.0f;
     {
         auto view = m_Registry.view<Transform>();
@@ -3892,7 +4330,7 @@ void EditorUI::ExecutePendingImport()
     }
     const glm::vec3 spawnPos(baseX, 0.0f, 0.0f);
 
-    // ---- 5. Резолвим пути текстур -----------------------------------------
+    
     const std::filesystem::path modelDir =
         std::filesystem::path(m_PendingImport.Path).parent_path();
 
@@ -3904,7 +4342,7 @@ void EditorUI::ExecutePendingImport()
         return Paths::ToUtf8(modelDir / tp);
     };
 
-    // ---- 6. Материалы -----------------------------------------------------
+    
     std::vector<MaterialHandle> matHandles;
     matHandles.reserve(model.Materials.size());
 
@@ -3948,7 +4386,7 @@ void EditorUI::ExecutePendingImport()
     }
     MaterialLibrary::Get().Flush();
 
-    // ---- 7. Меши + запись в кэш -------------------------------------------
+    
     std::vector<MeshHandle> meshHandles;
     std::vector<std::string> meshSourcePaths;
     meshHandles.reserve(model.Meshes.size());
@@ -4156,8 +4594,8 @@ void EditorUI::DuplicateEntity(entt::entity entity)
         if (m_Registry.any_of<Transform>(rootIt->second))
             m_Registry.get<Transform>(rootIt->second).Position += glm::vec3(1.5f, 0.0f, 0.0f);
 
-        // FIX #19: SelectOnly синхронизирует m_SelectedEntity и m_SelectedEntities,
-        // иначе гизмо двигает дубликат, а outline подсвечивает оригинал.
+        
+        
         SelectOnly(rootIt->second);
     }
 
@@ -4175,9 +4613,9 @@ std::vector<entt::entity> EditorUI::CollectSubtree(entt::entity root) const
     if (!m_Registry.valid(root))
         return out;
 
-    // FIX #54: строим children map за один проход. Раньше внутри цикла
-    // делался view<ParentComponent>() на каждую итерацию → O(N²) на
-    // больших сценах (5000 сущностей × 1000 детей = миллионы).
+    
+    
+    
     std::unordered_map<entt::entity, std::vector<entt::entity>> children;
     children.reserve(64);
 
@@ -4319,11 +4757,11 @@ void EditorUI::LoadEditorFont()
 
                 if (readBytes == static_cast<size_t>(sz))
                 {
-                    // FIX #29: явно декларируем ownership. Если в будущем
-                    // версия ImGui начнёт копировать данные
-                    // (FontDataOwnedByAtlas = false) — double-free не случится.
+                    
+                    
+                    
                     ImFontConfig cfg;
-                    cfg.FontDataOwnedByAtlas = true;   // ImGui → free(buf)
+                    cfg.FontDataOwnedByAtlas = true;   
                     cfg.SizePixels           = fontSize;
 
                     ImFont* font = io.Fonts->AddFontFromMemoryTTF(
@@ -4337,15 +4775,15 @@ void EditorUI::LoadEditorFont()
                     }
                     else
                     {
-                        // ImGui не взял ownership → освобождаем сами
+                        
                         std::free(buf);
                         BINAX_LOG_WARN("[Editor] Failed to parse font '{}'", fontPath);
                     }
                 }
                 else
                 {
-                    // FIX: восстановлена обработка короткого чтения
-                    // (была потеряна при правке #29 → утечка buf)
+                    
+                    
                     std::free(buf);
                     BINAX_LOG_WARN("[Editor] Short read while loading font '{}'", fontPath);
                 }
@@ -4515,42 +4953,46 @@ std::string EditorUI::CaptureScene() const
         const_cast<entt::registry&>(m_Registry));
 }
 
+EditorUI::UndoSnapshot EditorUI::CaptureSnapshot() const
+{
+    UndoSnapshot snapshot;
+    snapshot.SceneData = CaptureScene();
+    if (m_SelectedEntity != entt::null && m_Registry.valid(m_SelectedEntity))
+        snapshot.SelectedName = GetEntityName(m_SelectedEntity);
+    snapshot.SelectionNames.reserve(m_SelectedEntities.size());
+    for (auto e : m_SelectedEntities)
+    {
+        if (m_Registry.valid(e))
+            snapshot.SelectionNames.push_back(GetEntityName(e));
+    }
+    return snapshot;
+}
 void EditorUI::ResetUndo()
 {
     m_UndoStates.clear();
-    m_UndoStates.push_back(CaptureScene());
+    m_UndoStates.push_back(CaptureSnapshot());
     m_UndoCursor = 0;
-
-    // FIX #34: стартовое состояние = ничего не сохранено, но и не изменено
     m_HasUnsavedChanges = false;
 }
-
 void EditorUI::RecordUndo()
 {
-    if (m_UndoSuppress)
+    if (m_UndoSuppress || m_EditGestureActive)
         return;
-
-    // FIX #34: любое undo-able изменение = несохранённые правки
     m_HasUnsavedChanges = true;
-
-    std::string state = CaptureScene();
-
-
+    UndoSnapshot snapshot = CaptureSnapshot();
     if (m_UndoCursor >= 0 && m_UndoCursor < (int)m_UndoStates.size())
     {
-        if (m_UndoStates[m_UndoCursor] == state)
+        if (m_UndoStates[m_UndoCursor].SceneData == snapshot.SceneData)
+        {
+            m_UndoStates[m_UndoCursor] = std::move(snapshot);
             return;
+        }
     }
-
-
     if (m_UndoCursor >= 0 && m_UndoCursor + 1 < (int)m_UndoStates.size())
         m_UndoStates.erase(m_UndoStates.begin() + m_UndoCursor + 1,
                            m_UndoStates.end());
-
-    m_UndoStates.push_back(std::move(state));
+    m_UndoStates.push_back(std::move(snapshot));
     m_UndoCursor = (int)m_UndoStates.size() - 1;
-
-
     constexpr size_t kMaxUndoStates = 30;
     if (m_UndoStates.size() > kMaxUndoStates)
     {
@@ -4559,22 +5001,59 @@ void EditorUI::RecordUndo()
     }
 }
 
-void EditorUI::RestoreScene(const std::string& state)
+void EditorUI::RestoreSelectionFromNames(const std::string &primary,
+                                         const std::vector<std::string> &names)
+{
+    m_SelectedEntities.clear();
+    m_SelectedEntity = entt::null;
+    if (names.empty() && primary.empty())
+        return;
+    auto view = m_Registry.view<NameComponent>();
+    for (const std::string &name : names)
+    {
+        if (name.empty())
+            continue;
+        for (auto e : view)
+        {
+            if (view.get<NameComponent>(e).Name != name)
+                continue;
+            if (m_Registry.valid(e))
+                m_SelectedEntities.insert(e);
+            break;
+        }
+    }
+    if (!primary.empty())
+    {
+        for (auto e : view)
+        {
+            if (view.get<NameComponent>(e).Name == primary && m_Registry.valid(e))
+            {
+                m_SelectedEntity = e;
+                m_SelectedEntities.insert(e);
+                break;
+            }
+        }
+    }
+    if (m_SelectedEntity == entt::null && !m_SelectedEntities.empty())
+        m_SelectedEntity = *m_SelectedEntities.begin();
+}
+void EditorUI::RestoreScene(const UndoSnapshot &snapshot)
 {
     m_UndoSuppress = true;
-
-    m_SelectedEntity      = entt::null;
-    m_SelectedEntities.clear();          // ← FIX #2
-    m_PendingDelete       = entt::null;
-    m_PendingDuplicate    = entt::null;
-    m_GizmoWasUsing       = false;
+    ScriptSystem::Reset(m_Registry);
+    m_ScriptLastPath.clear();
+    m_SelectedEntity = entt::null;
+    m_SelectedEntities.clear();
+    m_ForceOpenNodes.clear();
+    m_PendingDelete = entt::null;
+    m_PendingDuplicate = entt::null;
+    m_GizmoWasUsing = false;
     m_InspectorPendingRec = false;
-
-    if (!SceneSerializer::DeserializeFromString(m_Registry, state))
+    m_EditGestureActive = false;
+    if (!SceneSerializer::DeserializeFromString(m_Registry, snapshot.SceneData))
     {
         BINAX_LOG_ERROR("Undo/Redo: failed to restore scene state");
     }
-
 
     {
         auto v = m_Registry.view<SkyboxComponent>();
@@ -4597,18 +5076,23 @@ void EditorUI::RestoreScene(const std::string& state)
         }
     }
 
+    if (!MaterialLibrary::Get().IsValid(m_EditingMaterial))
+    {
+        m_EditingMaterial = kInvalidMaterial;
+        m_ShowMaterialEditor = false;
+    }
     RebuildReflectionProbeLibrary();
+    RestoreSelectionFromNames(snapshot.SelectedName, snapshot.SelectionNames);
     MarkCameraTeleported();
-    InvalidateHierarchyCache();          // ← FIX #63
-
+    InvalidateHierarchyCache();
     m_UndoSuppress = false;
 }
 
 void EditorUI::DrawDiscardConfirmDialog()
 {
-    // FIX #34: RequestOpen-паттерн как у файлового браузера —
-    // OpenPopup вызывается один раз, а не каждый кадр (иначе модалка
-    // самозакрывается и тут же открывается).
+    
+    
+    
     if (m_RequestDiscardConfirm)
     {
         ImGui::OpenPopup("Discard Changes##confirm");
@@ -4675,18 +5159,26 @@ void EditorUI::Undo()
 {
     if (!CanUndo())
         return;
-
+    if (PhysicsWorld::Get().IsSimulating())
+    {
+        Notify(ImGuiToastType_Warning, 2500,
+               "Stop simulation (F5) before Undo");
+        return;
+    }
     --m_UndoCursor;
     RestoreScene(m_UndoStates[m_UndoCursor]);
 }
-
 void EditorUI::Redo()
 {
     if (!CanRedo())
         return;
-
+    if (PhysicsWorld::Get().IsSimulating())
+    {
+        Notify(ImGuiToastType_Warning, 2500,
+               "Stop simulation (F5) before Redo");
+        return;
+    }
     ++m_UndoCursor;
     RestoreScene(m_UndoStates[m_UndoCursor]);
 }
-
 } 

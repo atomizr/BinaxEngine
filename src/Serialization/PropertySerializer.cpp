@@ -7,6 +7,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <cstring>
+#include <cmath>
 
 namespace Binax::Serialization {
 
@@ -33,8 +34,21 @@ void WriteEnum(void* obj, const PropertyInfo& p, int value)
     std::memcpy(p.GetRaw(obj), &value, EnumSize(p));
 }
 
-
-
+constexpr double kFloatQuantum = 100000.0;
+constexpr float kFloatEpsilon = 1e-6f;
+double QuantizeFloat(float v)
+{
+    if (!std::isfinite(v) || std::abs(v) < kFloatEpsilon)
+        return 0.0;
+    const double q = std::round(static_cast<double>(v) * kFloatQuantum) / kFloatQuantum;
+    return (q == 0.0) ? 0.0 : q;
+}
+double SanitizeDouble(double v)
+{
+    if (!std::isfinite(v) || std::abs(v) < 1e-12)
+        return 0.0;
+    return (v == 0.0) ? 0.0 : v;
+}
 
 bool ReadFloats(const nlohmann::json& j, float* out, std::size_t count,
                 const char* propName)
@@ -59,17 +73,39 @@ nlohmann::json SerializeProperty(const void* obj, const PropertyInfo& p)
     case PK::Bool:   return *p.GetPtr<bool>(obj);
     case PK::Int:    return *p.GetPtr<int>(obj);
     case PK::UInt:   return *p.GetPtr<uint32_t>(obj);
-    case PK::Float:  return *p.GetPtr<float>(obj);
-    case PK::Double: return *p.GetPtr<double>(obj);
-    case PK::String: return *p.GetPtr<std::string>(obj);
+    case PK::Float:
+        return QuantizeFloat(*p.GetPtr<float>(obj));
+    case PK::Double:
+        return SanitizeDouble(*p.GetPtr<double>(obj));
+    case PK::String:
+        return *p.GetPtr<std::string>(obj);
     case PK::Asset:  return *p.GetPtr<std::string>(obj);
     case PK::Enum:   return ReadEnum(obj, p);
-    case PK::Vec2:   { auto* v = p.GetPtr<glm::vec2>(obj); return nlohmann::json{ v->x, v->y }; }
+    case PK::Vec2:
+    {
+        auto *v = p.GetPtr<glm::vec2>(obj);
+        return nlohmann::json::array({QuantizeFloat(v->x), QuantizeFloat(v->y)});
+    }
     case PK::Vec3:
-    case PK::Color3: { auto* v = p.GetPtr<glm::vec3>(obj); return nlohmann::json{ v->x, v->y, v->z }; }
+    case PK::Color3:
+    {
+        auto *v = p.GetPtr<glm::vec3>(obj);
+        return nlohmann::json::array({QuantizeFloat(v->x), QuantizeFloat(v->y),
+                                      QuantizeFloat(v->z)});
+    }
     case PK::Vec4:
-    case PK::Color4: { auto* v = p.GetPtr<glm::vec4>(obj); return nlohmann::json{ v->x, v->y, v->z, v->w }; }
-    case PK::Quat:   { auto* q = p.GetPtr<glm::quat>(obj); return nlohmann::json{ q->w, q->x, q->y, q->z }; }
+    case PK::Color4:
+    {
+        auto *v = p.GetPtr<glm::vec4>(obj);
+        return nlohmann::json::array({QuantizeFloat(v->x), QuantizeFloat(v->y),
+                                      QuantizeFloat(v->z), QuantizeFloat(v->w)});
+    }
+    case PK::Quat:
+    {
+        auto *q = p.GetPtr<glm::quat>(obj);
+        return nlohmann::json::array({QuantizeFloat(q->w), QuantizeFloat(q->x),
+                                      QuantizeFloat(q->y), QuantizeFloat(q->z)});
+    }
     default:         return nullptr;
     }
 }
@@ -93,15 +129,22 @@ void DeserializeProperty(void* obj, const PropertyInfo& p, const nlohmann::json&
         case PK::Color3: { auto* v = p.GetPtr<glm::vec3>(obj); ReadFloats(j, &v->x, 3, p.Name.c_str()); break; }
         case PK::Vec4:
         case PK::Color4: { auto* v = p.GetPtr<glm::vec4>(obj); ReadFloats(j, &v->x, 4, p.Name.c_str()); break; }
-        case PK::Quat:   { auto* q = p.GetPtr<glm::quat>(obj);
-                           
-                           float wxyz[4]{};
-                           if (ReadFloats(j, wxyz, 4, p.Name.c_str()))
-                           {
-                               q->w = wxyz[0]; q->x = wxyz[1];
-                               q->y = wxyz[2]; q->z = wxyz[3];
-                           }
-                           break; }
+        case PK::Quat:
+        {
+            auto *q = p.GetPtr<glm::quat>(obj);
+            float wxyz[4]{};
+            if (ReadFloats(j, wxyz, 4, p.Name.c_str()))
+            {
+                q->w = wxyz[0];
+                q->x = wxyz[1];
+                q->y = wxyz[2];
+                q->z = wxyz[3];
+                const float len2 = q->w * q->w + q->x * q->x + q->y * q->y + q->z * q->z;
+                *q = (len2 > 1e-12f) ? glm::normalize(*q)
+                                     : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            }
+            break;
+        }
         default: break;
         }
     } catch (const std::exception& e) {
@@ -109,12 +152,12 @@ void DeserializeProperty(void* obj, const PropertyInfo& p, const nlohmann::json&
     }
 }
 
-} 
+}
 
-nlohmann::json PropertySerializer::SerializeEntity(entt::registry& reg, entt::entity e)
+nlohmann::json PropertySerializer::SerializeEntity(entt::registry &reg, entt::entity e)
 {
-    nlohmann::json out;
-    auto& cr = ComponentRegistry::Get();
+    nlohmann::json out = nlohmann::json::object();
+    auto &cr = ComponentRegistry::Get();
 
     for (const auto& entryPtr : cr.All())
     {
@@ -129,10 +172,14 @@ nlohmann::json PropertySerializer::SerializeEntity(entt::registry& reg, entt::en
         if (!obj) continue;
 
         nlohmann::json comp;
-        for (const auto& prop : info->Properties)
+        for (const auto &prop : info->Properties)
         {
-            if (prop.Transient) continue;
-            comp[prop.Name] = SerializeProperty(obj, prop);
+            if (prop.Transient)
+                continue;
+            nlohmann::json value = SerializeProperty(obj, prop);
+            if (value.is_null())
+                continue;
+            comp[prop.Name] = std::move(value);
         }
         out[entry.Name] = std::move(comp);
     }

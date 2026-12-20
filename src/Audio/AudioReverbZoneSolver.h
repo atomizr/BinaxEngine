@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "Audio/AudioReverbSettings.h"
 #include "Audio/AudioReverbLibrary.h"
 #include "ECS/Components/AudioReverbZoneComponent.h"
@@ -28,9 +28,9 @@ struct AudioReverbResult
 class AudioReverbZoneSolver
 {
 public:
-    // BoxSize / FadeDistance трактуются в ЛОКАЛЬНЫХ метрах зоны:
-    // точка переводится в local space через inverse(world), поэтому
-    // поворот, позиция и масштаб Transform учитываются автоматически.
+    
+    
+    
     static float ZoneWeight(const glm::mat4& world,
                             const glm::vec3& boxSize,
                             float fadeDistance,
@@ -75,7 +75,7 @@ public:
             return out;
         }
 
-        // AutoByZone: 3D — по позиции источника, 2D — по позиции слушателя.
+        
         const glm::vec3 probe =
             (source.Spatial == AudioSpatialMode::Mode3D) ? sourcePos : listenerPos;
 

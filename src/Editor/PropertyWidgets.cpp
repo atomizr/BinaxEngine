@@ -37,6 +37,7 @@ struct FileBrowserState
 };
 
 FileBrowserState g_Browser;
+bool g_ExternalChange = false;
 
 bool ExtensionMatches(const std::filesystem::path& p,
                       const std::vector<std::string>& exts)
@@ -334,6 +335,17 @@ bool PropertyWidgets::IsFileBrowserOpen()
     return g_Browser.Open || g_Browser.RequestOpen;
 }
 
+void PropertyWidgets::MarkExternalChange()
+{
+    g_ExternalChange = true;
+}
+bool PropertyWidgets::ConsumeExternalChange()
+{
+    const bool v = g_ExternalChange;
+    g_ExternalChange = false;
+    return v;
+}
+
 bool PropertyWidgets::Draw(void* obj, const PropertyInfo& prop)
 {
     if (prop.VisibleWhen && !prop.VisibleWhen(obj))
@@ -497,14 +509,18 @@ bool PropertyWidgets::Draw(void* obj, const PropertyInfo& prop)
             const bool isAudio = (prop.AssetType == "Audio");
             const bool isTexture = (prop.AssetType == "Texture");
             const bool isReverb = (prop.AssetType == "AudioReverb");
+            const bool isLua = (prop.AssetType == "Lua");
             std::vector<std::string> exts;
             if (isReverb)
                 exts = {".bxdata"};
+            else if (isLua)
+                exts = {".lua"};
             else if (isAudio)
                 exts = {".wav", ".mp3", ".ogg", ".flac"};
             else
                 exts = {".png", ".jpg", ".jpeg", ".tga", ".bmp", ".hdr"};
             const std::string title = isReverb  ? "Select Reverb Preset"
+                                      : isLua   ? "Select Lua Script"
                                       : isAudio ? "Select Audio Clip"
                                                 : "Select Texture";
             OpenFileBrowser(title, exts,
@@ -513,6 +529,7 @@ bool PropertyWidgets::Draw(void* obj, const PropertyInfo& prop)
                                 *path = chosen;
                                 if (isTexture)
                                     AssetRegistry::Get().ReloadTexture(chosen);
+                                g_ExternalChange = true;
                             });
         }
 

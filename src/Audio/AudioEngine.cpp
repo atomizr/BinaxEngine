@@ -1,4 +1,4 @@
-#include "Audio/AudioEngine.h"
+﻿#include "Audio/AudioEngine.h"
 #include "Audio/AudioReverbDsp.h"
 #include "Utils/Log.h"
 #include "Utils/Paths.h"
@@ -77,7 +77,7 @@ namespace Binax
             }
         }
 
-        // --- Custom VFS callbacks (first param is ma_vfs*, per miniaudio 0.11.x API) ---
+        
 
         static ma_result VfsOpen(ma_vfs *pVFS, const char *pFilePath,
                                  ma_uint32 openMode, ma_vfs_file *pFile)
@@ -208,7 +208,7 @@ namespace Binax
             return MA_SUCCESS;
         }
 
-        // BinaxVfs: first field MUST be ma_vfs_callbacks (miniaudio casts ma_vfs* to it)
+        
         struct BinaxVfs
         {
             ma_vfs_callbacks Callbacks;
@@ -404,7 +404,7 @@ namespace Binax
         m_Impl = std::make_unique<Impl>();
         m_Impl->Vfs.Callbacks = kBinaxVfsCallbacks;
 
-        // 1. Init resource manager with custom VFS
+        
         ma_resource_manager_config rmCfg = ma_resource_manager_config_init();
         rmCfg.pVFS = static_cast<ma_vfs *>(&m_Impl->Vfs);
         if (ma_resource_manager_init(&rmCfg, &m_Impl->ResourceManager) != MA_SUCCESS)
@@ -415,7 +415,7 @@ namespace Binax
         }
         m_Impl->ResourceManagerReady = true;
 
-        // 2. Init engine with external resource manager
+        
         ma_engine_config cfg = ma_engine_config_init();
         cfg.listenerCount = 1;
         cfg.pResourceManager = &m_Impl->ResourceManager;
@@ -441,7 +441,7 @@ namespace Binax
                                i, ma_result_description(gres));
         }
 
-        // Device info: backend via pContext, channels via playback, rate via engine
+        
         ma_device *dev = ma_engine_get_device(&m_Impl->Engine);
         const ma_uint32 rate = ma_engine_get_sample_rate(&m_Impl->Engine);
         const ma_uint32 ch = dev ? dev->playback.channels : 2u;
@@ -484,7 +484,7 @@ namespace Binax
             for (int i = 0; i < kBusGroupCount; ++i)
                 if (m_Impl->GroupValid[i])
                     ma_sound_group_uninit(&m_Impl->Groups[i]);
-            // Engine first, then resource manager
+            
             ma_engine_uninit(&m_Impl->Engine);
         }
         if (m_Impl->ResourceManagerReady)
@@ -801,7 +801,7 @@ namespace Binax
         if (ma_audio_buffer_init(&bufCfg, &m_Impl->TestBuffer) != MA_SUCCESS)
             return false;
 
-        // ma_audio_buffer implements ma_data_source as first field
+        
         if (ma_sound_init_from_data_source(
                 &m_Impl->Engine,
                 static_cast<ma_data_source *>(&m_Impl->TestBuffer),

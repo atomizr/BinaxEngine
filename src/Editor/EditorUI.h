@@ -112,6 +112,7 @@ private:
     bool m_HierarchyDirty = true;   
     std::unordered_map<entt::entity, std::vector<entt::entity>> m_HierarchyCache;
     std::vector<entt::entity> m_HierarchyRootsCache;
+    std::unordered_map<entt::entity, std::string> m_ScriptLastPath;
     void RebuildHierarchyCache();                 
     void InvalidateHierarchyCache() { m_HierarchyDirty = true; }  
     bool m_FocusSearch = false;
@@ -139,11 +140,18 @@ private:
     glm::vec3 m_WireframeColor{0.92f, 0.93f, 0.95f};
     float m_WireframeOpacity = 0.55f;
     PickCallback m_PickCallback;
-    std::vector<std::string> m_UndoStates;
-    int  m_UndoCursor          = -1;
-    bool m_UndoSuppress        = false;
-    bool m_GizmoWasUsing       = false;
+    struct UndoSnapshot
+    {
+        std::string SceneData;
+        std::string SelectedName;
+        std::vector<std::string> SelectionNames;
+    };
+    std::vector<UndoSnapshot> m_UndoStates;
+    int m_UndoCursor = -1;
+    bool m_UndoSuppress = false;
+    bool m_GizmoWasUsing = false;
     bool m_InspectorPendingRec = false;
+    bool m_EditGestureActive = false;
     void DrawHierarchy();
     void DrawInspector();
     void DrawViewport();
@@ -189,9 +197,12 @@ private:
     void ResetUndo();
     void RecordUndo();
     std::string CaptureScene() const;
-    void RestoreScene(const std::string& state);
+    UndoSnapshot CaptureSnapshot() const;
+    void RestoreScene(const UndoSnapshot &snapshot);
+    void RestoreSelectionFromNames(const std::string &primary,
+                                   const std::vector<std::string> &names);
+    void AttachNewEntityToSelection(entt::entity child);
 
-    
     enum class ImportScaleMode { AutoFit, Original, Custom };
     struct PendingImportState
     {
@@ -214,6 +225,9 @@ private:
     void CreateCubeEntity();
     void CreateLightEntity(LightType type);
     void CreateAudioSourceEntity();
+    void CreatePlayerCameraEntity();
+    void CreatePlayerEntity();
+    void CreateScriptEntity();
     LightingSettings *m_LightingSettings = nullptr;
     bool m_ShowLightingSettings = false;
     void DrawLightingSettingsWindow();
@@ -224,6 +238,9 @@ private:
     bool m_ShowAudioGizmos = true;
     void DrawReverbZoneGizmos();
     bool m_ShowReverbZones = true;
+    void DrawCameraGizmos();
+    bool m_ShowCameraFrustums = true;
+    std::unordered_set<entt::entity> m_ForceOpenNodes;
     void CreateAudioReverbZoneEntity();
     void DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc);
     void DrawAudioSourceReverbUI(AudioSourceComponent &ac);

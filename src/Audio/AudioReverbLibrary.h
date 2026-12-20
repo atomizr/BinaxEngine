@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "Audio/AudioReverbSettings.h"
 #include <cstdint>
 #include <string>
@@ -30,9 +30,9 @@ public:
 
     const AudioReverbSettings* FindByName(const std::string& name) const;
 
-    // Ленивая догрузка пресета по пути (для OverrideZone / PresetPath).
-    // ВНИМАНИЕ: указатель живёт до следующей регистрации/LoadAll/Clear —
-    // вызывающий обязан копировать настройки по значению.
+    
+    
+    
     const AudioReverbSettings* GetByPath(const std::string& path);
 
     bool Reload(const std::string& path);

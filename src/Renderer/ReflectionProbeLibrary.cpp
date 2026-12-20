@@ -21,18 +21,23 @@ void ReflectionProbeLibrary::RecreateArray(uint32_t resolution, uint32_t count)
 
     const uint32_t oldCount      = m_Count;
     const uint32_t oldResolution = m_Resolution;
-    const uint32_t oldTex        = m_TextureArray;
-    const uint32_t oldFBO        = m_FBO;
-
+    const uint32_t oldTex = m_TextureArray;
+    const uint32_t oldFBO = m_FBO;
+    const uint32_t oldDepth = m_DepthRBO;
     m_TextureArray = 0;
     m_FBO = 0;
+    m_DepthRBO = 0;
     m_Count = 0;
     m_Resolution = resolution;
 
     if (count == 0)
     {
-        if (oldTex) glDeleteTextures(1, &oldTex);
-        if (oldFBO) glDeleteFramebuffers(1, &oldFBO);
+        if (oldTex)
+            glDeleteTextures(1, &oldTex);
+        if (oldFBO)
+            glDeleteFramebuffers(1, &oldFBO);
+        if (oldDepth)
+            glDeleteRenderbuffers(1, &oldDepth);
         return;
     }
 
@@ -106,13 +111,22 @@ void ReflectionProbeLibrary::RecreateArray(uint32_t resolution, uint32_t count)
     glBindFramebuffer(GL_FRAMEBUFFER, m_FBO);
     glDrawBuffer(GL_COLOR_ATTACHMENT0);
     glReadBuffer(GL_NONE);
+    glGenRenderbuffers(1, &m_DepthRBO);
+    glBindRenderbuffer(GL_RENDERBUFFER, m_DepthRBO);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8,
+                          (GLsizei)resolution, (GLsizei)resolution);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                              GL_RENDERBUFFER, m_DepthRBO);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
     m_Count = count;
 
-    if (oldTex) glDeleteTextures(1, &oldTex);
-    if (oldFBO) glDeleteFramebuffers(1, &oldFBO);
-
+    if (oldTex)
+        glDeleteTextures(1, &oldTex);
+    if (oldFBO)
+        glDeleteFramebuffers(1, &oldFBO);
+    if (oldDepth)
+        glDeleteRenderbuffers(1, &oldDepth);
     BINAX_LOG_INFO("ReflectionProbeLibrary: created {} probes @ {}",
                    count, resolution);
 }
@@ -138,10 +152,15 @@ uint32_t ReflectionProbeLibrary::Create(uint32_t resolution)
 
 void ReflectionProbeLibrary::Clear()
 {
-    if (m_TextureArray) glDeleteTextures(1, &m_TextureArray);
-    if (m_FBO)          glDeleteFramebuffers(1, &m_FBO);
+    if (m_TextureArray)
+        glDeleteTextures(1, &m_TextureArray);
+    if (m_FBO)
+        glDeleteFramebuffers(1, &m_FBO);
+    if (m_DepthRBO)
+        glDeleteRenderbuffers(1, &m_DepthRBO);
     m_TextureArray = 0;
     m_FBO = 0;
+    m_DepthRBO = 0;
     m_Count = 0;
     m_Resolution = 0;
 }
@@ -152,10 +171,11 @@ bool ReflectionProbeLibrary::BindCubeFace(uint32_t probeIdx, uint32_t face)
     if (!m_FBO || !m_TextureArray) return false;
 
     const uint32_t layer = (probeIdx - 1) * 6 + face;
-
     glBindFramebuffer(GL_FRAMEBUFFER, m_FBO);
     glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                               m_TextureArray, 0, (GLint)layer);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                              GL_RENDERBUFFER, m_DepthRBO);
     glViewport(0, 0, (GLsizei)m_Resolution, (GLsizei)m_Resolution);
 
     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;

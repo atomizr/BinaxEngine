@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "Audio/AudioReverbSettings.h"
 #include <algorithm>
 #include <cmath>
@@ -8,10 +8,10 @@
 
 namespace Binax {
 
-// Schroeder / Freeverb: predelay -> one-pole LPF -> 4 parallel combs -> 2 series allpasses.
-// Все аллокации только в Init() (main thread). Process() не аллоцирует, не бросает
-// исключений и не использует RTTI. Выход — WET ONLY (dry идёт отдельной веткой графа).
-// Уровни Room / RoomHF / Reflections / Reverb хранятся в миллибелях (100 = 1 дБ).
+
+
+
+
 class AudioReverbDsp
 {
 public:
@@ -87,8 +87,8 @@ public:
         const float decay = std::max(s.DecayTime, 0.1f);
         const float densityScale = 0.60f + 0.40f * (s.Density / 100.0f);
 
-        // Feedback из времени затухания (-60 дБ за DecayTime) + нормировка
-        // суммарной мощности 4 гребёнок, чтобы уровень не зависел от DecayTime.
+        
+        
         float powerSum = 0.0f;
         for (int i = 0; i < 4; ++i)
         {
@@ -106,7 +106,7 @@ public:
         for (int i = 0; i < 2; ++i)
             m_Allpass[i].Feedback = std::clamp(apGain, 0.0f, 0.70f);
 
-        // One-pole LPF: fc подбираем так, чтобы на HFReference усиление == RoomHF.
+        
         const float hfGain = std::clamp(AudioReverbMbToGain(s.RoomHF), 0.0001f, 0.9999f);
         const float denom = std::sqrt(std::max(1.0f - hfGain * hfGain, 1e-6f));
         const float fc = std::clamp(s.HFReference * hfGain / denom, 20.0f, rate * 0.45f);
@@ -191,7 +191,7 @@ public:
             float wet = (early * m_ReflGain + acc * m_LateGain)
                       * m_RoomSmoothed * m_WetSmoothed;
 
-            // NaN-safe clamp: любое не-число или выход за пределы гасим в ноль.
+            
             if (!(wet > -8.0f && wet < 8.0f))
                 wet = 0.0f;
 

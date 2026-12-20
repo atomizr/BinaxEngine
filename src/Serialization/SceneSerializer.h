@@ -11,21 +11,21 @@ class SceneSerializer
 {
 public:
     static constexpr int kSceneVersion = 4;
-
-    static void Serialize(entt::registry& registry, const std::string& filepath);
-
-    static bool Deserialize(entt::registry& registry, const std::string& filepath);
-
-
+    static void SerializeToFile(entt::registry &registry, const std::string &filepath);
+    static void Serialize(entt::registry &registry, const std::string &filepath)
+    {
+        SerializeToFile(registry, filepath);
+    }
+    static bool Deserialize(entt::registry &registry, const std::string &filepath);
     static std::string SerializeToString(entt::registry& registry);
     static bool DeserializeFromString(entt::registry& registry,
                                       const std::string& json_string);
 
 private:
-    static void SerializeEntity(entt::registry& registry,
+    static nlohmann::json BuildSceneJson(entt::registry &registry);
+    static void SerializeEntity(entt::registry &registry,
                                 entt::entity entity,
-                                nlohmann::json& outJson);
-
+                                nlohmann::json &outJson);
     static void ApplyEntityData(entt::registry& registry,
                                 entt::entity entity,
                                 const nlohmann::json& json);

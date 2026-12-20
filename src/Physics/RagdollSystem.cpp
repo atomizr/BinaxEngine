@@ -1070,13 +1070,6 @@ namespace Binax
                                 out.SoftDisabledPairs.emplace_back(
                                     static_cast<uint32_t>(i), static_cast<uint32_t>(j));
                         }
-                            dist < (out.Parts[i].Radius + out.Parts[j].Radius) * 1.02f;
-                        if (adjacent || overlapping)
-                        {
-                            out.SelfCollisionFilter->DisableCollision(
-                                static_cast<JPH::uint>(i), static_cast<JPH::uint>(j));
-                            ++disabledPairs;
-                        }
                     }
                 }
             }

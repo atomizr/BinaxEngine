@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -204,8 +204,8 @@ inline AudioReverbSettings MakeAudioReverbPreset(AudioReverbPreset preset)
     return s;
 }
 
-// I3DL2 / Unity: уровни хранятся в миллибелях, 100 единиц = 1 дБ.
-// Room = -1000 -> -10 дБ -> 0.316; Reverb = 200 -> +2 дБ -> 1.259.
+
+
 inline float AudioReverbMbToGain(float millibels)
 {
 return std::pow(10.0f, millibels / 2000.0f);

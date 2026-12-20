@@ -8,8 +8,12 @@
 #include <Jolt/Physics/Body/BodyInterface.h>
 #include <Jolt/Physics/Body/MotionProperties.h>
 #include <Jolt/Physics/Body/MotionQuality.h>
-
 #include "Physics/PhysicsWorld.h"
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include "Physics/PhysicsLayers.h"
 #include "Physics/PhysicsShapeFactory.h"
 #include "Physics/PhysicsConvert.h"
@@ -347,6 +351,132 @@ namespace Binax
         if (it == m_Impl->Bodies.end())
             return false;
         return m_Impl->Physics.GetBodyInterface().IsActive(it->second.Id);
+    }
+    bool PhysicsWorld::AddImpulse(entt::entity entity, const glm::vec3 &impulse)
+    {
+        if (!m_Impl || !m_Impl->Simulating)
+            return false;
+        const auto it = m_Impl->Bodies.find(entity);
+        if (it == m_Impl->Bodies.end())
+            return false;
+        if (it->second.Motion != RigidbodyMotionType::Dynamic)
+            return false;
+        JPH::BodyInterface &bi = m_Impl->Physics.GetBodyInterface();
+        bi.ActivateBody(it->second.Id);
+        bi.AddImpulse(it->second.Id, PhysicsConvert::ToJolt(impulse));
+        return true;
+    }
+    bool PhysicsWorld::SetBodyVelocity(entt::entity entity, const glm::vec3 &velocity)
+    {
+        if (!m_Impl || !m_Impl->Simulating)
+            return false;
+        const auto it = m_Impl->Bodies.find(entity);
+        if (it == m_Impl->Bodies.end())
+            return false;
+        if (it->second.Motion != RigidbodyMotionType::Dynamic)
+            return false;
+        JPH::BodyInterface &bi = m_Impl->Physics.GetBodyInterface();
+        bi.ActivateBody(it->second.Id);
+        bi.SetLinearVelocity(it->second.Id, PhysicsConvert::ToJolt(velocity));
+        return true;
+    }
+    bool PhysicsWorld::AddForce(entt::entity entity, const glm::vec3 &force)
+    {
+        if (!m_Impl || !m_Impl->Simulating)
+            return false;
+        const auto it = m_Impl->Bodies.find(entity);
+        if (it == m_Impl->Bodies.end())
+            return false;
+        if (it->second.Motion != RigidbodyMotionType::Dynamic)
+            return false;
+        JPH::BodyInterface &bi = m_Impl->Physics.GetBodyInterface();
+        bi.ActivateBody(it->second.Id);
+        bi.AddForce(it->second.Id, PhysicsConvert::ToJolt(force));
+        return true;
+    }
+    bool PhysicsWorld::AddTorque(entt::entity entity, const glm::vec3 &torque)
+    {
+        if (!m_Impl || !m_Impl->Simulating)
+            return false;
+        const auto it = m_Impl->Bodies.find(entity);
+        if (it == m_Impl->Bodies.end())
+            return false;
+        if (it->second.Motion != RigidbodyMotionType::Dynamic)
+            return false;
+        JPH::BodyInterface &bi = m_Impl->Physics.GetBodyInterface();
+        bi.ActivateBody(it->second.Id);
+        bi.AddTorque(it->second.Id, PhysicsConvert::ToJolt(torque));
+        return true;
+    }
+    bool PhysicsWorld::GetAngularVelocity(entt::entity entity, glm::vec3 &outVelocity) const
+    {
+        if (!m_Impl || !m_Impl->Simulating)
+            return false;
+        const auto it = m_Impl->Bodies.find(entity);
+        if (it == m_Impl->Bodies.end())
+            return false;
+        outVelocity = PhysicsConvert::ToGlm(
+            m_Impl->Physics.GetBodyInterface().GetAngularVelocity(it->second.Id));
+        return true;
+    }
+    bool PhysicsWorld::SetAngularVelocity(entt::entity entity, const glm::vec3 &velocity)
+    {
+        if (!m_Impl || !m_Impl->Simulating)
+            return false;
+        const auto it = m_Impl->Bodies.find(entity);
+        if (it == m_Impl->Bodies.end())
+            return false;
+        if (it->second.Motion != RigidbodyMotionType::Dynamic)
+            return false;
+        JPH::BodyInterface &bi = m_Impl->Physics.GetBodyInterface();
+        bi.ActivateBody(it->second.Id);
+        bi.SetAngularVelocity(it->second.Id, PhysicsConvert::ToJolt(velocity));
+        return true;
+    }
+    bool PhysicsWorld::Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
+                               float maxDistance, PhysicsRayHit &outHit) const
+    {
+        return Raycast(origin, direction, maxDistance, outHit, entt::null);
+    }
+    bool PhysicsWorld::Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
+                               float maxDistance, PhysicsRayHit &outHit, entt::entity ignoreEntity) const
+    {
+        outHit = PhysicsRayHit{};
+        if (!m_Impl || !m_Impl->Simulating)
+            return false;
+        const float len = glm::length(direction);
+        if (len < 1e-6f || maxDistance <= 0.0f)
+            return false;
+        const glm::vec3 dir = direction / len;
+        const JPH::RRayCast ray(
+            PhysicsConvert::ToJolt(origin),
+            PhysicsConvert::ToJolt(dir * maxDistance));
+        JPH::RayCastResult result;
+        JPH::BodyID ignoreId;
+        if (ignoreEntity != entt::null)
+        {
+            const auto it = m_Impl->Bodies.find(ignoreEntity);
+            if (it != m_Impl->Bodies.end())
+                ignoreId = it->second.Id;
+        }
+        const JPH::IgnoreSingleBodyFilter bodyFilter(ignoreId);
+        if (!m_Impl->Physics.GetNarrowPhaseQuery().CastRay(
+                ray, result, {}, {}, bodyFilter))
+            return false;
+        JPH::BodyInterface &bi = m_Impl->Physics.GetBodyInterface();
+        const JPH::Vec3 point = ray.GetPointOnRay(result.mFraction);
+        outHit.Point = PhysicsConvert::ToGlm(point);
+        const JPH::TransformedShape hitShape = bi.GetTransformedShape(result.mBodyID);
+        const glm::vec3 hitNormal = PhysicsConvert::ToGlm(
+            hitShape.GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point));
+        const float normalLen2 = glm::dot(hitNormal, hitNormal);
+        outHit.Normal = (normalLen2 > 1e-12f)
+                            ? (hitNormal / std::sqrt(normalLen2))
+                            : -dir;
+        outHit.Distance = result.mFraction * maxDistance;
+        outHit.Entity = static_cast<entt::entity>(
+            static_cast<uint32_t>(bi.GetUserData(result.mBodyID)));
+        return true;
     }
     void *PhysicsWorld::GetNativePhysicsSystem()
     {

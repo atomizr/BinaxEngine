@@ -7,6 +7,9 @@
 #include "ECS/Components/MaterialComponent.h"
 #include "ECS/Components/ParentComponent.h"
 #include "ECS/Components/AnimatorComponent.h"
+#include "ECS/Components/ScriptComponent.h"
+#include "ECS/Components/EditorCameraComponent.h"
+#include "ECS/Components/SkyboxComponent.h"
 #include "Serialization/PropertySerializer.h"
 #include "Serialization/MeshCache.h"
 #include "Reflect/ComponentRegistry.h"
@@ -52,13 +55,29 @@ static bool ValidateSceneJson(const nlohmann::json& root)
     return true;
 }
 
-
-
-
-void SceneSerializer::Serialize(entt::registry& registry, const std::string& filepath)
+static bool IsSerializableSceneEntity(entt::registry &registry, entt::entity entity)
 {
-    const std::string json = SerializeToString(registry);
+    if (entity == entt::null || !registry.valid(entity))
+        return false;
+    if (registry.any_of<SystemEntityTag>(entity))
+        return false;
+    if (registry.any_of<EditorCameraComponent>(entity))
+        return false;
+    if (!registry.any_of<Transform>(entity) &&
+        !registry.any_of<SkyboxComponent>(entity))
+        return false;
+    return true;
+}
+static bool HasSerializedPayload(const nlohmann::json &entityJson)
+{
+    const auto it = entityJson.find("components");
+    return it != entityJson.end() && it->is_object() && !it->empty();
+}
 
+void SceneSerializer::SerializeToFile(entt::registry &registry, const std::string &filepath)
+{
+    const nlohmann::json root = BuildSceneJson(registry);
+    const std::string json = root.dump(4);
     std::ofstream file(Paths::FromUtf8(filepath));
     if (!file.is_open())
     {
@@ -77,60 +96,54 @@ void SceneSerializer::Serialize(entt::registry& registry, const std::string& fil
         return;
     }
 
-
-    size_t entityCount = 0;
-    for (auto e : registry.storage<entt::entity>())
-        if (!registry.any_of<SystemEntityTag>(e))
-            ++entityCount;
-
     BINAX_LOG_INFO("Level saved to {0} (v{1}, {2} entities, {3} materials)",
-                   filepath, kSceneVersion, entityCount,
+                   filepath, kSceneVersion, root["entities"].size(),
                    MaterialLibrary::Get().GetMaterialCount());
 }
 
-
-
-
-std::string SceneSerializer::SerializeToString(entt::registry& registry)
+std::string SceneSerializer::SerializeToString(entt::registry &registry)
+{
+    return BuildSceneJson(registry).dump();
+}
+nlohmann::json SceneSerializer::BuildSceneJson(entt::registry &registry)
 {
     nlohmann::json root;
-    root["version"]  = kSceneVersion;
+    root["version"] = kSceneVersion;
     root["entities"] = nlohmann::json::array();
-
     std::vector<entt::entity> entities;
+    std::vector<nlohmann::json> payloads;
+    entities.reserve(64);
+    payloads.reserve(64);
     for (auto entity : registry.storage<entt::entity>())
     {
-        if (!registry.any_of<SystemEntityTag>(entity))
-            entities.push_back(entity);
+        if (!IsSerializableSceneEntity(registry, entity))
+            continue;
+        nlohmann::json entityJson;
+        SerializeEntity(registry, entity, entityJson);
+        if (!HasSerializedPayload(entityJson))
+            continue;
+        entities.push_back(entity);
+        payloads.push_back(std::move(entityJson));
     }
-
     std::unordered_map<entt::entity, int> ids;
     ids.reserve(entities.size());
     for (size_t i = 0; i < entities.size(); ++i)
         ids[entities[i]] = static_cast<int>(i);
-
-    int nextId = 0;
-    for (auto entity : entities)
+    for (size_t i = 0; i < entities.size(); ++i)
     {
-        nlohmann::json entityJson;
-        entityJson["id"] = nextId++;
-        SerializeEntity(registry, entity, entityJson);
-
-        if (const auto* pc = registry.try_get<ParentComponent>(entity))
+        nlohmann::json &entityJson = payloads[i];
+        entityJson["id"] = static_cast<int>(i);
+        const entt::entity entity = entities[i];
+        if (const auto *pc = registry.try_get<ParentComponent>(entity))
         {
             const auto it = ids.find(pc->Parent);
             if (it != ids.end() && pc->Parent != entity)
                 entityJson["parent"] = it->second;
         }
-
         root["entities"].push_back(std::move(entityJson));
     }
-
-    return root.dump();
+    return root;
 }
-
-
-
 
 bool SceneSerializer::Deserialize(entt::registry& registry, const std::string& filepath)
 {
@@ -206,11 +219,16 @@ bool SceneSerializer::DeserializeFromString(entt::registry& registry,
     byId.reserve(entitiesIt->size());
 
     int fallbackId = 0;
-    for (const auto& entityJson : *entitiesIt)
+    for (const auto &entityJson : *entitiesIt)
     {
         const entt::entity entity = registry.create();
-        const int localId = Int(entityJson, "id", fallbackId);
-        ++fallbackId;
+        int localId = Int(entityJson, "id", -1);
+        if (localId < 0 || byId.find(localId) != byId.end())
+        {
+            while (byId.find(fallbackId) != byId.end())
+                ++fallbackId;
+            localId = fallbackId++;
+        }
         byId[localId] = entity;
         created.emplace_back(entity, &entityJson);
     }
@@ -247,24 +265,39 @@ bool SceneSerializer::DeserializeFromString(entt::registry& registry,
         return false;
     }
 
-    
-    for (auto& [entity, entityJson] : created)
+    for (auto &[entity, entityJson] : created)
     {
         const int parentId = Int(*entityJson, "parent", -1);
         if (parentId < 0)
             continue;
-
         const auto it = byId.find(parentId);
-        if (it == byId.end() || it->second == entity)
+        if (it == byId.end() || it->second == entity || !registry.valid(it->second))
             continue;
-
+        bool cycle = false;
+        entt::entity cursor = it->second;
+        int guard = 0;
+        while (cursor != entt::null && registry.valid(cursor) && guard++ < 64)
+        {
+            if (cursor == entity)
+            {
+                cycle = true;
+                break;
+            }
+            const auto *pc = registry.try_get<ParentComponent>(cursor);
+            if (!pc || pc->Parent == entt::null)
+                break;
+            cursor = pc->Parent;
+        }
+        if (cycle)
+        {
+            BINAX_LOG_WARN("Level: parent cycle for entity {0} - link skipped",
+                           static_cast<uint32_t>(entity));
+            continue;
+        }
         registry.emplace_or_replace<ParentComponent>(entity,
-            ParentComponent{ it->second });
+                                                     ParentComponent{it->second});
     }
 
-    
-    
-    
     MeshLibrary::Get().Flush();
 
     return true;
@@ -306,10 +339,39 @@ void SceneSerializer::SerializeEntity(entt::registry& registry,
         auto &acJson = outJson["components"]["Animator"];
         acJson["Clips"] = ac.ClipNames;
     }
+    if (registry.any_of<ScriptComponent>(entity))
+    {
+        const auto &sc = registry.get<ScriptComponent>(entity);
+        auto &scJson = outJson["components"]["Script"];
+        scJson["Properties"] = nlohmann::json::array();
+        for (const auto &p : sc.Properties)
+        {
+            nlohmann::json pj;
+            pj["name"] = p.Name;
+            pj["type"] = static_cast<int>(p.Type);
+            switch (p.Type)
+            {
+            case ScriptPropertyType::Bool:
+                pj["value"] = p.BoolValue;
+                break;
+            case ScriptPropertyType::Int:
+                pj["value"] = p.IntValue;
+                break;
+            case ScriptPropertyType::Float:
+                pj["value"] = p.FloatValue;
+                break;
+            case ScriptPropertyType::Vec3:
+            case ScriptPropertyType::Color3:
+                pj["value"] = {p.Vec3Value.x, p.Vec3Value.y, p.Vec3Value.z};
+                break;
+            case ScriptPropertyType::String:
+                pj["value"] = p.StringValue;
+                break;
+            }
+            scJson["Properties"].push_back(std::move(pj));
+        }
+    }
 }
-
-
-
 
 void SceneSerializer::ApplyEntityData(entt::registry& registry,
                                       entt::entity entity,
@@ -387,6 +449,54 @@ void SceneSerializer::ApplyEntityData(entt::registry& registry,
             ac.Time = 0.0f;
             if (ac.CurrentClip < 0 || ac.CurrentClip >= (int)ac.ClipNames.size())
                 ac.CurrentClip = 0;
+        }
+        if (c.contains("Script") && registry.any_of<ScriptComponent>(entity))
+        {
+            auto &sc = registry.get<ScriptComponent>(entity);
+            sc.Properties.clear();
+            const auto &scJson = c["Script"];
+            if (scJson.contains("Properties") && scJson["Properties"].is_array())
+            {
+                for (const auto &pj : scJson["Properties"])
+                {
+                    if (!pj.is_object())
+                        continue;
+                    ScriptProperty p;
+                    p.Name = String(pj, "name");
+                    const int t = Int(pj, "type", static_cast<int>(ScriptPropertyType::Float));
+                    if (t < static_cast<int>(ScriptPropertyType::Bool) ||
+                        t > static_cast<int>(ScriptPropertyType::String))
+                        continue;
+                    p.Type = static_cast<ScriptPropertyType>(t);
+                    const nlohmann::json v = pj.value("value", nlohmann::json());
+                    switch (p.Type)
+                    {
+                    case ScriptPropertyType::Bool:
+                        if (v.is_boolean())
+                            p.BoolValue = v.get<bool>();
+                        break;
+                    case ScriptPropertyType::Int:
+                        if (v.is_number_integer())
+                            p.IntValue = v.get<int>();
+                        break;
+                    case ScriptPropertyType::Float:
+                        if (v.is_number())
+                            p.FloatValue = v.get<float>();
+                        break;
+                    case ScriptPropertyType::Vec3:
+                    case ScriptPropertyType::Color3:
+                        if (v.is_array() && v.size() >= 3 &&
+                            v[0].is_number() && v[1].is_number() && v[2].is_number())
+                            p.Vec3Value = glm::vec3(v[0].get<float>(), v[1].get<float>(), v[2].get<float>());
+                        break;
+                    case ScriptPropertyType::String:
+                        if (v.is_string())
+                            p.StringValue = v.get<std::string>();
+                        break;
+                    }
+                    sc.Properties.push_back(std::move(p));
+                }
+            }
         }
     }
 
