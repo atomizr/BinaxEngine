@@ -2245,11 +2245,26 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData &frame,
     GLfloat prevClearColor[4];
     glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClearColor);
 
+    const GLuint sceneDepth = m_GBuffer->GetDepthAttachment();
+    if (sceneDepth == 0)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glClearColor(prevClearColor[0], prevClearColor[1],
+                     prevClearColor[2], prevClearColor[3]);
+        return;
+    }
     m_OutlineFBO->Bind();
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
-                           GL_TEXTURE_2D,
-                           m_GBuffer->GetDepthAttachment(), 0);
-
+                           GL_TEXTURE_2D, sceneDepth, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                               GL_TEXTURE_2D, 0, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glClearColor(prevClearColor[0], prevClearColor[1],
+                     prevClearColor[2], prevClearColor[3]);
+        return;
+    }
     glViewport(0, 0, (GLsizei)targetW, (GLsizei)targetH);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -2257,17 +2272,16 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData &frame,
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_FALSE);
+    glDisable(GL_STENCIL_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
-
     glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(-1.0f, -1.0f);
-
+    glPolygonOffset(0.0f, -1.0f);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
     BindBonePalette();
     m_OutlineShader->Bind();
-    m_OutlineShader->SetMat4("u_View",       viewMatrix);
-    m_OutlineShader->SetMat4("u_Projection", projectionMatrix);
+    m_OutlineShader->SetMat4("u_View", viewMatrix);
+    m_OutlineShader->SetMat4("u_Projection", JitteredProjection(projectionMatrix));
 
     MeshLibrary::Get().BindVAO();
 
@@ -2308,9 +2322,10 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData &frame,
 
     glBindVertexArray(0);
     m_OutlineShader->Unbind();
-
     glDisable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0.0f, 0.0f);
     glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
                            GL_TEXTURE_2D, 0, 0);
     m_OutlineFBO->Unbind();
@@ -2388,10 +2403,8 @@ void DeferredRenderer::RenderWireframeOverlay(const FrameRenderData &frame,
     glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE);
 
-    
     glEnable(GL_POLYGON_OFFSET_LINE);
-    glPolygonOffset(-1.0f, -1.0f);
-
+    glPolygonOffset(0.0f, -1.0f);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -2401,7 +2414,7 @@ void DeferredRenderer::RenderWireframeOverlay(const FrameRenderData &frame,
 
     m_WireframeShader->Bind();
     m_WireframeShader->SetMat4("u_View", viewMatrix);
-    m_WireframeShader->SetMat4("u_Projection", projectionMatrix);
+    m_WireframeShader->SetMat4("u_Projection", JitteredProjection(projectionMatrix));
     m_WireframeShader->SetVec3("u_WireColor", glm::max(wireColor, glm::vec3(0.0f)));
     m_WireframeShader->SetFloat("u_Opacity", glm::clamp(opacity, 0.0f, 1.0f));
 
