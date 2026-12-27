@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -55,7 +56,9 @@
 #include "Serialization/PostProcessSerializer.h"
 #include "Utils/AssetPaths.h"
 #include "Reflect/EngineReflection.h"
+#include "Prefab/PrefabSelfTest.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
+#include "ECS/Components/VolumetricLightShaftComponent.h"
 #include "Renderer/ReflectionProbeLibrary.h"
 #include "ECS/Systems/AnimationSystem.h"
 #include "Physics/RagdollSystem.h"
@@ -275,15 +278,22 @@ namespace
 
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    const bool prefabSelfTest =
+        argc > 1 && std::strcmp(argv[1], "--selftest-prefabs") == 0;
 #ifdef _WIN32
-    if (HWND hwnd = GetConsoleWindow())
-        ShowWindow(hwnd, SW_HIDE);
+    if (!prefabSelfTest)
+    {
+        if (HWND hwnd = GetConsoleWindow())
+            ShowWindow(hwnd, SW_HIDE);
+    }
 #endif
 
     Binax::Log::Init();
     Binax::Reflect::RegisterEngineComponents();
+    if (prefabSelfTest)
+        return Binax::RunPrefabSelfTest() ? 0 : 1;
     BINAX_LOG_INFO("Binax Engine Starting...");
     Binax::JobSystem::Get().Init();
 
@@ -504,6 +514,8 @@ int main()
         editorUI.SetLightingSettingsPtr(&lightingSettings);
 
         Binax::FrameRenderData frameData;
+        std::vector<Binax::VolumetricLightShaftInstance> shaftInstances;
+        shaftInstances.reserve(8);
 
         editorUI.GetShaderEditor().SetReloadCallback(
             [&renderer](const std::string &)
@@ -518,6 +530,12 @@ int main()
                     frameData,
                     renderer.GetGBuffer(),
                     uv.x, uv.y);
+            });
+        editorUI.SetSurfacePointCallback(
+            [&](ImVec2 uv, glm::vec3& outPoint) -> bool
+            {
+                return Binax::RenderSystem::GetSurfacePointAtUV(
+                    renderer.GetGBuffer(), uv.x, uv.y, outPoint);
             });
 
         bool vsyncEnabled = props.VSync;
@@ -594,6 +612,11 @@ int main()
                 renderer.SetFrustumCullingEnabled(gpuCull);
             if (!renderer.IsFrustumCullingAvailable())
                 ImGui::TextDisabled("  (compute shader unavailable)");
+            bool gpuOcclusion = renderer.IsOcclusionCullingEnabled();
+            if (ImGui::Checkbox("GPU Occlusion Culling", &gpuOcclusion))
+                renderer.SetOcclusionCullingEnabled(gpuOcclusion);
+            if (!renderer.IsOcclusionCullingAvailable())
+                ImGui::TextDisabled("  (HZB shader unavailable)");
 
             ImGui::Separator();
             const Binax::FrameStats& s = renderer.GetFrameStats();
@@ -968,6 +991,14 @@ int main()
                     (uint32_t)viewport.GetSize().x,
                     (uint32_t)viewport.GetSize().y);
             }
+
+            Binax::RenderSystem::CollectVolumetricLightShafts(registry, collectedLights, shaftInstances);
+            renderer.RenderVolumetricLightShafts(frameData,
+                                                 shaftInstances,
+                                                 editorCamera.GetPosition(),
+                                                 editorCamera.GetViewMatrix(),
+                                                 editorCamera.GetProjectionMatrix(),
+                                                 timer.GetElapsed());
 
             renderer.LightingPass(collectedLights,
                                   editorCamera.GetPosition(),

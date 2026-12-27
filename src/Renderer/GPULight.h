@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <cstdint>
 
 namespace Binax {
 
@@ -20,6 +21,7 @@ struct GPULight
     int   ShadowSlot      = -1;
     float _pad0 = 0.0f;
     float _pad1 = 0.0f;
+    uint32_t EntityId     = 0xFFFFFFFFu;   // owning ECS entity (CPU-side only)
 };
 
 constexpr int kMaxLights          = 32;

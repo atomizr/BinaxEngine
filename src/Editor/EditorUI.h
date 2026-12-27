@@ -11,6 +11,7 @@
 #include <imgui.h>
 #include "Editor/ShaderEditor.h"
 #include "Editor/Console.h"
+#include "Editor/AssetBrowser.h"
 
 #include "Renderer/MaterialLibrary.h"
 #include "Renderer/MeshLibrary.h"
@@ -78,6 +79,12 @@ public:
     void SetLightingSettingsPtr(LightingSettings *s) { m_LightingSettings = s; }
     using PickCallback = std::function<entt::entity(ImVec2 uv)>;
     void SetPickCallback(PickCallback cb) { m_PickCallback = std::move(cb); }
+    using SurfacePointCallback = std::function<bool(ImVec2 uv, glm::vec3& outPoint)>;
+    void SetSurfacePointCallback(SurfacePointCallback cb)
+    {
+        m_SurfacePointCallback = std::move(cb);
+    }
+    void RefreshAssetBrowser() { m_AssetBrowser.Refresh(); }
     entt::entity GetSelectedEntity() const { return m_SelectedEntity; }
     bool HasUnsavedChanges() const { return m_HasUnsavedChanges; }
     const std::unordered_set<entt::entity>& GetSelectedEntities() const
@@ -140,6 +147,9 @@ private:
     glm::vec3 m_WireframeColor{0.92f, 0.93f, 0.95f};
     float m_WireframeOpacity = 0.55f;
     PickCallback m_PickCallback;
+    SurfacePointCallback m_SurfacePointCallback;
+    AssetBrowser m_AssetBrowser;
+    friend class AssetBrowser;
     struct UndoSnapshot
     {
         std::string SceneData;
@@ -185,6 +195,10 @@ private:
     void DeleteEntity(entt::entity entity);
     void SaveScene();
     void LoadScene();
+    entt::entity InstantiatePrefabAt(const std::string& prefabPath,
+                                     const glm::vec3& position,
+                                     bool select = true);
+    void DrawPrefabSaveDialog();
     bool IsEditorCamera(entt::entity entity) const;
     bool IsProtectedEntity(entt::entity entity) const;
     std::string GetEntityName(entt::entity entity) const;
@@ -214,6 +228,8 @@ private:
         float           CustomScale = 1.0f;
         bool            Recenter    = true;
         bool            OpenPopupRequested = false;
+        bool            HasDropPosition = false;
+        glm::vec3       DropPosition{0.0f};
 
         bool FlipUV_U    = false;
         bool FlipUV_V    = false;
@@ -245,6 +261,8 @@ private:
     void DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc);
     void DrawAudioSourceReverbUI(AudioSourceComponent &ac);
     bool m_PendingSaveProbes = false;
+    entt::entity m_PendingPrefabSave = entt::null;
+    char m_PrefabSaveName[128] = {};
     bool m_HasUnsavedChanges      = false;   
     bool m_RequestDiscardConfirm  = false;   
     bool m_CameraTeleported = false;

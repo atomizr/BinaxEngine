@@ -215,5 +215,9 @@ void Shader::SetFloatArray(const std::string& name, const float* vals, int count
 {
     glUniform1fv(GetUniformLocation(name + "[0]"), count, vals);
 }
+void Shader::SetIntArray(const std::string& name, const int* vals, int count)
+{
+    glUniform1iv(GetUniformLocation(name + "[0]"), count, vals);
+}
 
 } 

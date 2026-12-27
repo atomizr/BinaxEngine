@@ -72,6 +72,10 @@ void MeshLibrary::BindVAO() const
 
 void MeshLibrary::Flush()
 {
+    // Scene/prefab deserialization can run headlessly before a GL context is
+    // available. GPU upload is deferred until the renderer is initialized.
+    if (!GLAD_GL_VERSION_3_0)
+        return;
     if (!m_Dirty && m_VAOReady) return;
 
     

@@ -57,14 +57,20 @@ void main()
 
     vec4 worldPos = inst.Model * localPos;
 
-    vec4 currClip = u_Projection * u_View * worldPos;
-    vec4 prevClip = u_PrevViewProj * (inst.PrevModel * localPos);
-
-    vec2 velocity = vec2(0.0);
-    if (prevClip.w > 1e-5 && currClip.w > 1e-5)
-        velocity = (prevClip.xy / prevClip.w - currClip.xy / currClip.w) * 0.5;
-
-    v_Velocity = velocity;
+vec4 currClip = u_Projection * u_View * worldPos;
+vec4 prevClip = u_PrevViewProj * (inst.PrevModel * localPos);
+vec2 velocity = vec2(0.0);
+const float wEps = 1e-4;
+if (prevClip.w > wEps && currClip.w > wEps)
+{
+    vec2 currNDC = currClip.xy / currClip.w;
+    vec2 prevNDC = prevClip.xy / prevClip.w;
+    vec2 rawVel = (prevNDC - currNDC) * 0.5;
+    const float maxVel = 2.0;
+    float velLen = length(rawVel);
+    velocity = (velLen > maxVel) ? (rawVel * (maxVel / velLen)) : rawVel;
+}
+v_Velocity = velocity;
     v_WorldPos = worldPos.xyz;
 
     

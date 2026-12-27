@@ -93,6 +93,7 @@ set(SOURCES
     src/Renderer/AnimationClip.cpp
     src/Renderer/BonePaletteBuffer.cpp
     src/Editor/EditorUI.cpp
+    src/Editor/AssetBrowser.cpp
     src/Editor/EditorCamera.cpp
     src/Editor/Viewport.cpp
     src/Editor/PropertyWidgets.cpp
@@ -105,6 +106,10 @@ set(SOURCES
     src/Serialization/PostProcessSerializer.cpp
     src/Serialization/MeshCache.cpp
     src/Serialization/AudioReverbSerializer.cpp
+    src/Prefab/PrefabAsset.cpp
+    src/Prefab/PrefabSelfTest.cpp
+    src/Prefab/PrefabSerializer.cpp
+    src/Prefab/PrefabSystem.cpp
     src/Reflect/Reflection.cpp
     src/Reflect/ComponentRegistry.cpp
     src/Reflect/EngineReflection.cpp

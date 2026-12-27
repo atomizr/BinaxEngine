@@ -2,6 +2,7 @@
 
 #include <entt/entt.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 #include <limits>
@@ -307,6 +308,7 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
         gpu.ShadowMode     = static_cast<int>(lc.Mode);
         gpu.ShadowStrength = lc.ShadowStrength;
         gpu.BiasMultiplier = lc.BiasMultiplier;
+        gpu.EntityId       = static_cast<uint32_t>(entity);
 
         switch (lc.Type)
         {
@@ -318,6 +320,87 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
         out.push_back(gpu);
     }
 }
+
+    // Resolves VolumetricLightShaftComponent entities into renderer instances.
+    // LinkToLight: follows the Spot Light on the same entity (position/direction,
+    // colour/intensity, cone bounds and shadow slot).
+    static void CollectVolumetricLightShafts(entt::registry& registry,
+                                             const std::vector<GPULight>& lights,
+                                             std::vector<VolumetricLightShaftInstance>& out)
+    {
+        out.clear();
+
+        auto view = registry.view<Transform, VolumetricLightShaftComponent>();
+        for (auto entity : view)
+        {
+            const auto& comp = view.get<VolumetricLightShaftComponent>(entity);
+            if (!comp.Enabled)
+                continue;
+            if (registry.any_of<EntityFlags>(entity) &&
+                !registry.get<EntityFlags>(entity).Enabled)
+                continue;
+
+            const glm::mat4 world = [&]() -> glm::mat4
+            {
+                if (const auto* wt = registry.try_get<WorldTransform>(entity))
+                    return wt->Matrix;
+                return view.get<Transform>(entity).GetModelMatrix();
+            }();
+
+            VolumetricLightShaftInstance inst;
+            inst.Params = comp;
+
+            glm::vec3 pos = glm::vec3(world[3]);
+            glm::vec3 dir = glm::vec3(world * glm::vec4(0.0f, 0.0f, -1.0f, 0.0f));
+            const float dirLen2 = glm::dot(dir, dir);
+            dir = (dirLen2 > 1e-8f) ? (dir * (1.0f / std::sqrt(dirLen2)))
+                                    : glm::vec3(0.0f, 0.0f, -1.0f);
+
+            if (comp.LinkToLight)
+            {
+                const auto* lc = registry.try_get<LightComponent>(entity);
+                if (!lc || lc->Type != LightType::Spot)
+                    continue;
+
+                const GPULight* gpu = nullptr;
+                for (const auto& L : lights)
+                {
+                    if (L.EntityId == static_cast<uint32_t>(entity))
+                    {
+                        gpu = &L;
+                        break;
+                    }
+                }
+                if (!gpu || gpu->LightType != GPULight::Spot)
+                    continue;
+
+                pos = gpu->Position;
+                dir = gpu->Direction;
+                inst.LightColor         = gpu->Color;
+                inst.LightIntensity     = gpu->Intensity;
+                inst.SpotShadowSlot     = gpu->ShadowSlot;
+                inst.SpotShadowMode     = gpu->ShadowMode;
+                inst.SpotShadowStrength = gpu->ShadowStrength;
+                inst.SpotBiasMultiplier = gpu->BiasMultiplier;
+
+                // Keep the shaft inside the actual spot cone of the linked light.
+                const float outerDeg = glm::degrees(std::acos(
+                    glm::clamp(gpu->OuterCutoff, -0.9999f, 0.9999f)));
+                if (outerDeg > 0.1f)
+                    inst.Params.ConeOuterAngle = std::min(inst.Params.ConeOuterAngle, outerDeg);
+                const float innerDeg = glm::degrees(std::acos(
+                    glm::clamp(gpu->InnerCutoff, -0.9999f, 0.9999f)));
+                if (innerDeg > 0.1f)
+                    inst.Params.ConeInnerAngle = std::min(inst.Params.ConeInnerAngle, innerDeg);
+                if (inst.Params.ConeInnerAngle > inst.Params.ConeOuterAngle)
+                    inst.Params.ConeInnerAngle = inst.Params.ConeOuterAngle;
+            }
+
+            inst.Position  = pos;
+            inst.Direction = dir;
+            out.push_back(inst);
+        }
+    }
 
     static entt::entity PickEntityAtUV(const FrameRenderData& frame,
                                        const GBuffer& gbuffer,
@@ -405,6 +488,43 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
         }
 
         return entt::null;
+    }
+
+    // Reads the world-space position stored in the G-buffer at a viewport UV.
+    // Used by the asset browser to place dragged assets on the surface under
+    // the cursor (works for any rendered geometry, colliders are not needed).
+    static bool GetSurfacePointAtUV(const GBuffer& gbuffer, float u, float v,
+                                    glm::vec3& out)
+    {
+        if (gbuffer.GetFramebufferID() == 0)
+            return false;
+
+        const int w = (int)gbuffer.GetWidth();
+        const int h = (int)gbuffer.GetHeight();
+        if (w <= 0 || h <= 0)
+            return false;
+
+        int px = (int)(u * (float)w);
+        int py = (int)(v * (float)h);
+        px = std::clamp(px, 0, w - 1);
+        py = std::clamp(py, 0, h - 1);
+
+        GLint prevReadFBO = 0;
+        GLint prevReadBuf = GL_COLOR_ATTACHMENT0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevReadFBO);
+        glGetIntegerv(GL_READ_BUFFER, &prevReadBuf);
+
+        float worldPos[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, gbuffer.GetFramebufferID());
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glReadPixels(px, py, 1, 1, GL_RGBA, GL_FLOAT, worldPos);
+        glReadBuffer((GLenum)prevReadBuf);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prevReadFBO);
+
+        if (worldPos[0] == 0.0f && worldPos[1] == 0.0f && worldPos[2] == 0.0f)
+            return false;
+        out = glm::vec3(worldPos[0], worldPos[1], worldPos[2]);
+        return true;
     }
 };
 

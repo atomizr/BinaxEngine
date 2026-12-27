@@ -12,6 +12,7 @@
 #include <glad/glad.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -93,6 +94,9 @@ DeferredRenderer::~DeferredRenderer()
     if (m_DrawStateSSBO)    glDeleteBuffers(1, &m_DrawStateSSBO);
     if (m_GroupDataSSBO)    glDeleteBuffers(1, &m_GroupDataSSBO);   
     if (m_ShadowIndirectSSBO) glDeleteBuffers(1, &m_ShadowIndirectSSBO);
+    if (m_ShaftEBO)         glDeleteBuffers(1, &m_ShaftEBO);
+    if (m_ShaftVBO)         glDeleteBuffers(1, &m_ShaftVBO);
+    if (m_ShaftVAO)         glDeleteVertexArrays(1, &m_ShaftVAO);
 }
 
 void DeferredRenderer::InitCullResources()
@@ -147,6 +151,9 @@ void DeferredRenderer::Resize(uint32_t width, uint32_t height)
     m_HasPrevViewProj = false;
     m_TaaFrameIndex   = 0;
     m_PrevJitter      = glm::vec2(0.0f);   
+    m_ShaftHistoryValid = false;
+    m_HasPrevDepth      = false;
+    m_HzbValid          = false;
 }
 
 void DeferredRenderer::ClearGBuffer()
@@ -154,6 +161,13 @@ void DeferredRenderer::ClearGBuffer()
     m_FrameStats = {};
 
     UpdateJitter(m_GBuffer->GetWidth(), m_GBuffer->GetHeight());
+
+    // The G-Buffer still holds the previous frame's opaque depth here: build
+    // the occlusion-culling HZB from it before the depth buffer is cleared.
+    if (m_OcclusionCullingEnabled && m_HasPrevDepth && m_HzbShader)
+        BuildHzb();
+    else
+        m_HzbValid = false;
 
     m_GBuffer->Bind();
     glViewport(0, 0, (GLsizei)m_GBuffer->GetWidth(), (GLsizei)m_GBuffer->GetHeight());
@@ -164,6 +178,10 @@ void DeferredRenderer::ClearGBuffer()
     glClearColor(prev[0], prev[1], prev[2], prev[3]);
 
     m_GBuffer->Unbind();
+
+    // From now on the depth attachment is a well-defined (cleared or rendered)
+    // buffer that can seed the next frame's HZB.
+    m_HasPrevDepth = true;
 }
 
 void DeferredRenderer::UpdateJitter(uint32_t width, uint32_t height)
@@ -343,6 +361,38 @@ void DeferredRenderer::InitShaders()
         {
             m_WireframeShader.reset();
             BINAX_LOG_ERROR("Wireframe shader failed to load: {0}", e.what());
+        }
+
+        try
+        {
+            m_ShaftShader = Shader::FromFiles(
+                Paths::Resolve(dir + "volumetric_light_shaft.vert"),
+                Paths::Resolve(dir + "volumetric_light_shaft.frag"));
+            m_ShaftTemporalShader = Shader::FromFiles(
+                Paths::Resolve(dir + "lighting.vert"),
+                Paths::Resolve(dir + "volumetric_light_shaft_temporal.frag"));
+            m_ShaftCompositeShader = Shader::FromFiles(
+                Paths::Resolve(dir + "lighting.vert"),
+                Paths::Resolve(dir + "volumetric_light_shaft_composite.frag"));
+        }
+        catch (const std::exception &e)
+        {
+            m_ShaftShader.reset();
+            m_ShaftTemporalShader.reset();
+            m_ShaftCompositeShader.reset();
+            BINAX_LOG_ERROR("Volumetric light shaft shaders failed to load: {0}", e.what());
+        }
+
+        try
+        {
+            m_HzbShader = Shader::FromFiles(
+                Paths::Resolve(dir + "lighting.vert"),
+                Paths::Resolve(dir + "hzb_build.frag"));
+        }
+        catch (const std::exception &e)
+        {
+            m_HzbShader.reset();
+            BINAX_LOG_ERROR("HZB build shader failed to load: {0}", e.what());
         }
 
     const std::string cullPath = Paths::Resolve(dir + "frustum_cull.comp");
@@ -553,7 +603,30 @@ m_CullShader->SetUInt("u_GroupCount", groupCount);
 m_CullShader->SetUInt("u_MaxDraws",   groupCount);
 m_CullShader->SetUInt("u_MeshCount",  MeshLibrary::Get().GetMeshCount());
 
-    
+    // ---- GPU occlusion culling against the previous-frame HZB ---------------
+    const bool hzbActive = m_OcclusionCullingEnabled && m_HzbValid &&
+                           !m_HzbMips.empty() && m_HzbMips.size() <= 16u;
+    m_CullShader->SetInt("u_HzbEnabled", hzbActive ? 1 : 0);
+    if (hzbActive)
+    {
+        const int levelCount = (int)m_HzbMips.size();
+        int units[16];
+        for (int i = 0; i < levelCount; ++i)
+        {
+            units[i] = i;
+            glActiveTexture(GL_TEXTURE0 + i);
+            glBindTexture(GL_TEXTURE_2D, m_HzbMips[i]->GetColorAttachment(0));
+        }
+        glActiveTexture(GL_TEXTURE0);
+        m_CullShader->SetIntArray("u_HzbMips", units, levelCount);
+        m_CullShader->SetInt("u_HzbMipCount", levelCount);
+        // m_PrevViewProj is the jittered view-projection the previous depth
+        // buffer was rendered with, so object bounds match that HZB exactly.
+        m_CullShader->SetMat4("u_PrevViewProj", m_PrevViewProj);
+        m_CullShader->SetVec2("u_HzbResolution",
+                              glm::vec2((float)m_HzbWidth, (float)m_HzbHeight));
+    }
+
     glDispatchCompute(groupCount, 1, 1);
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
 
@@ -1213,6 +1286,11 @@ void DeferredRenderer::LightingPass(
     if (post.Enabled && post.VolumetricFogEnabled)
         VolumetricFogPass(viewMatrix, projectionMatrix, cameraPosition,
                           lights, post, timeSeconds);
+
+    // Cone-mesh spot light shafts were rendered before LightingPass; blend them
+    // into HDR before TAA/tonemapping so they participate in post-processing.
+    if (m_ShaftsReady)
+        CompositeVolumetricLightShafts(viewMatrix);
 
     const bool useTAA  = taa.Enabled && m_TAAEnabled &&
                          m_TAAShader != nullptr && m_TonemapShader != nullptr;
@@ -2370,6 +2448,10 @@ void DeferredRenderer::ReloadShaders()
     reloadSafe(m_ForwardShader);
     reloadSafe(m_ProbeSkyboxShader);
     reloadSafe(m_WireframeShader);
+    reloadSafe(m_ShaftShader);
+    reloadSafe(m_ShaftTemporalShader);
+    reloadSafe(m_ShaftCompositeShader);
+    reloadSafe(m_HzbShader);
 
     BINAX_LOG_INFO("Shaders reloaded from disk");
 }
@@ -2453,6 +2535,510 @@ void DeferredRenderer::RenderWireframeOverlay(const FrameRenderData &frame,
     glDepthFunc(GL_LESS);
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+// ============================================================================
+// Volumetric light shafts (Spot Light) — cone proxy mesh + bounded in-cone
+// integration, rendered at a reduced resolution with temporal accumulation
+// and bilateral depth-aware upsample into the HDR buffer.
+// ============================================================================
+
+void DeferredRenderer::EnsureHzbTargets(uint32_t width, uint32_t height)
+{
+    if (width == 0 || height == 0)
+        return;
+    if (m_HzbWidth == width && m_HzbHeight == height && !m_HzbMips.empty())
+        return;
+
+    m_HzbMips.clear();
+    m_HzbWidth  = width;
+    m_HzbHeight = height;
+
+    uint32_t w = width, h = height;
+    for (int i = 0; i < 16; ++i)
+    {
+        auto fb = std::make_unique<Framebuffer>(w, h);
+        fb->Bind();
+        fb->AttachColorTexture(GL_R32F, GL_RED, GL_FLOAT, 0);
+        fb->CheckStatus();
+        fb->Unbind();
+        m_HzbMips.push_back(std::move(fb));
+
+        if (w == 1 && h == 1)
+            break;
+        w = std::max(1u, w / 2);
+        h = std::max(1u, h / 2);
+    }
+    m_HzbValid = false;
+}
+
+// Builds a max-depth pyramid from the previous frame's opaque G-Buffer depth.
+// For every tile the HZB stores the farthest visible depth, so a box whose
+// nearest depth is behind that value is fully occluded.
+void DeferredRenderer::BuildHzb()
+{
+    const uint32_t w = m_GBuffer->GetWidth();
+    const uint32_t h = m_GBuffer->GetHeight();
+    if (w == 0 || h == 0 || !m_HzbShader)
+    {
+        m_HzbValid = false;
+        return;
+    }
+
+    EnsureHzbTargets(w, h);
+    if (m_HzbMips.empty())
+    {
+        m_HzbValid = false;
+        return;
+    }
+
+    GLint prevViewport[4] = { 0, 0, 0, 0 };
+    glGetIntegerv(GL_VIEWPORT, prevViewport);
+    const GLboolean prevDepthTest = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean prevBlend     = glIsEnabled(GL_BLEND);
+    const GLboolean prevCull      = glIsEnabled(GL_CULL_FACE);
+    GLboolean prevDepthMask = GL_TRUE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &prevDepthMask);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+
+    m_HzbShader->Bind();
+    m_HzbShader->SetInt("u_SrcTexture", 0);
+    glActiveTexture(GL_TEXTURE0);
+
+    uint32_t srcW = w, srcH = h;
+    for (size_t i = 0; i < m_HzbMips.size(); ++i)
+    {
+        Framebuffer& dst = *m_HzbMips[i];
+        dst.Bind();
+        glViewport(0, 0, (GLsizei)dst.GetWidth(), (GLsizei)dst.GetHeight());
+
+        if (i == 0)
+            glBindTexture(GL_TEXTURE_2D, m_GBuffer->GetDepthAttachment());
+        else
+            glBindTexture(GL_TEXTURE_2D, m_HzbMips[i - 1]->GetColorAttachment(0));
+
+        m_HzbShader->SetInt("u_IsDepthCopy", i == 0 ? 1 : 0);
+        m_HzbShader->SetVec2("u_SrcSize", glm::vec2((float)srcW, (float)srcH));
+        DrawFullscreenQuad();
+
+        srcW = dst.GetWidth();
+        srcH = dst.GetHeight();
+    }
+
+    m_HzbShader->Unbind();
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+    glDepthMask(prevDepthMask);
+    if (prevDepthTest) glEnable(GL_DEPTH_TEST);
+    if (prevBlend)     glEnable(GL_BLEND);
+    if (prevCull)      glEnable(GL_CULL_FACE);
+
+    m_HzbValid = true;
+}
+
+void DeferredRenderer::EnsureShaftMesh()
+{
+    if (m_ShaftVAO != 0)
+        return;
+
+    // Canonical cone: apex at origin, axis -Z, z in [-1, 0], radius = -z.
+    // Scaled in the vertex shader by tan(outerAngle) * MaxDistance.
+    constexpr int kSegments = 48;
+    constexpr int kRings    = 24;
+
+    std::vector<glm::vec3> vertices;
+    std::vector<uint32_t>  indices;
+    vertices.reserve((kRings + 1) * kSegments + 1);
+    indices.reserve(kRings * kSegments * 6 + kSegments * 3);
+
+    for (int i = 0; i <= kRings; ++i)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(kRings);
+        for (int j = 0; j < kSegments; ++j)
+        {
+            const float a = 6.28318530717958647692f * static_cast<float>(j) /
+                            static_cast<float>(kSegments);
+            vertices.push_back(glm::vec3(t * std::cos(a), t * std::sin(a), -t));
+        }
+    }
+
+    const uint32_t centerIndex = static_cast<uint32_t>(vertices.size());
+    vertices.push_back(glm::vec3(0.0f, 0.0f, -1.0f));
+
+    auto ringIndex = [kSegments](int ring, int seg) -> uint32_t
+    {
+        return static_cast<uint32_t>(ring * kSegments + (seg % kSegments));
+    };
+
+    for (int i = 0; i < kRings; ++i)
+    {
+        for (int j = 0; j < kSegments; ++j)
+        {
+            const uint32_t a = ringIndex(i, j);
+            const uint32_t b = ringIndex(i + 1, j);
+            const uint32_t c = ringIndex(i + 1, j + 1);
+            const uint32_t d = ringIndex(i, j + 1);
+            indices.push_back(a); indices.push_back(b); indices.push_back(c);
+            indices.push_back(a); indices.push_back(c); indices.push_back(d);
+        }
+    }
+    // Far cap (outward normal -Z).
+    for (int j = 0; j < kSegments; ++j)
+    {
+        indices.push_back(centerIndex);
+        indices.push_back(ringIndex(kRings, j + 1));
+        indices.push_back(ringIndex(kRings, j));
+    }
+
+    glGenVertexArrays(1, &m_ShaftVAO);
+    glGenBuffers(1, &m_ShaftVBO);
+    glGenBuffers(1, &m_ShaftEBO);
+    glBindVertexArray(m_ShaftVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, m_ShaftVBO);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(vertices.size() * sizeof(glm::vec3)),
+                 vertices.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), nullptr);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_ShaftEBO);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)),
+                 indices.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+    m_ShaftIndexCount = static_cast<GLsizei>(indices.size());
+}
+
+void DeferredRenderer::EnsureShaftTargets(uint32_t width, uint32_t height)
+{
+    if (width == 0 || height == 0)
+        return;
+    if (m_ShaftRawFBO && m_ShaftWidth == width && m_ShaftHeight == height)
+        return;
+
+    if (!m_ShaftRawFBO)
+    {
+        m_ShaftRawFBO = std::make_unique<Framebuffer>(width, height);
+        m_ShaftRawFBO->Bind();
+        m_ShaftRawFBO->AttachColorTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, 0);
+        m_ShaftRawFBO->CheckStatus();
+        m_ShaftRawFBO->Unbind();
+
+        for (int i = 0; i < 2; ++i)
+        {
+            m_ShaftHistory[i] = std::make_unique<Framebuffer>(width, height);
+            m_ShaftHistory[i]->Bind();
+            m_ShaftHistory[i]->AttachColorTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, 0);
+            m_ShaftHistory[i]->CheckStatus();
+            m_ShaftHistory[i]->Unbind();
+        }
+    }
+    else
+    {
+        m_ShaftRawFBO->Resize(width, height);
+        m_ShaftHistory[0]->Resize(width, height);
+        m_ShaftHistory[1]->Resize(width, height);
+    }
+
+    m_ShaftWidth  = width;
+    m_ShaftHeight = height;
+    m_ShaftHistoryIndex = 0;
+    m_ShaftHistoryValid = false;
+}
+
+void DeferredRenderer::RenderVolumetricLightShafts(
+    const FrameRenderData& frame,
+    const std::vector<VolumetricLightShaftInstance>& shafts,
+    const glm::vec3& cameraPosition,
+    const glm::mat4& viewMatrix,
+    const glm::mat4& projectionMatrix,
+    float timeSeconds)
+{
+    (void)frame;
+    m_ShaftsReady = false;
+
+    if (!m_ShaftShader || !m_ShaftTemporalShader || !m_ShaftCompositeShader)
+        return;
+    if (shafts.empty())
+    {
+        m_ShaftHistoryValid = false;
+        return;
+    }
+
+    const uint32_t fullW = m_GBuffer->GetWidth();
+    const uint32_t fullH = m_GBuffer->GetHeight();
+    if (fullW == 0 || fullH == 0)
+        return;
+
+    // Finest resolution requested by any active shaft drives the shared buffer.
+    uint32_t divisor = 4;
+    for (const auto& s : shafts)
+    {
+        if (s.Params.ResolutionScale == VolumetricShaftResolutionScale::Full)
+            divisor = 1;
+        else if (s.Params.ResolutionScale == VolumetricShaftResolutionScale::Half)
+            divisor = std::min<uint32_t>(divisor, 2u);
+    }
+    const uint32_t tw = std::max(1u, fullW / divisor);
+    const uint32_t th = std::max(1u, fullH / divisor);
+    EnsureShaftTargets(tw, th);
+    EnsureShaftMesh();
+    if (m_ShaftVAO == 0 || m_ShaftIndexCount == 0 || !m_ShaftRawFBO)
+        return;
+
+    const VolumetricLightShaftComponent& firstParams = shafts.front().Params;
+    m_ShaftDepthSigma       = std::max(firstParams.BilateralDepthSigma, 1e-4f);
+    m_ShaftTemporalBlend    = glm::clamp(firstParams.TemporalBlend, 0.0f, 0.98f);
+    m_ShaftNeighborhoodClamp = std::max(firstParams.NeighborhoodClamp, 0.0f);
+
+    GLfloat prevClear[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, prevClear);
+
+    const glm::mat4 projJittered = JitteredProjection(projectionMatrix);
+    const glm::mat4 viewProj     = projJittered * viewMatrix;
+    const glm::mat4 invViewProj  = glm::inverse(viewProj);
+
+    // ---- Raw shaft pass: shade the generated cone mesh into a reduced-res HDR target.
+    m_ShaftRawFBO->Bind();
+    glViewport(0, 0, (GLsizei)tw, (GLsizei)th);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    // Keep only the far side of the closed cone: every covered pixel gets
+    // exactly one fragment (also correct when the camera is inside the cone).
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_FRONT);
+    glFrontFace(GL_CCW);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glDisable(GL_DITHER);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m_GBuffer->GetDepthAttachment());
+
+    const bool spotShadows = m_SpotShadowCount > 0;
+    if (spotShadows)
+        m_SpotShadowMap.Bind(1);
+    const bool csmShadows = m_ShadowCaster.LightIndex >= 0 &&
+                            m_ShadowCaster.ShadowMode > 0 &&
+                            m_ShadowCaster.CascadeCount > 0;
+    if (csmShadows)
+        m_ShadowMap.Bind(2);
+
+    m_ShaftShader->Bind();
+    m_ShaftShader->SetMat4("u_View", viewMatrix);
+    m_ShaftShader->SetMat4("u_Projection", projJittered);
+    m_ShaftShader->SetInt("u_DepthTexture", 0);
+    m_ShaftShader->SetInt("u_SpotMap", 1);
+    m_ShaftShader->SetInt("u_CsmMap", 2);
+    m_ShaftShader->SetVec3("u_CameraPosition", cameraPosition);
+    m_ShaftShader->SetMat4("u_InvViewProj", invViewProj);
+    m_ShaftShader->SetMat4("u_ViewMatrix", viewMatrix);
+    m_ShaftShader->SetVec2("u_Resolution", glm::vec2((float)tw, (float)th));
+    m_ShaftShader->SetFloat("u_Time", timeSeconds);
+
+    if (spotShadows)
+    {
+        m_ShaftShader->SetMat4Array("u_SpotMatrices", m_SpotLightSpaceMatrix,
+                                    (int)m_SpotShadowCount);
+    }
+    m_ShaftShader->SetInt("u_SpotCount", spotShadows ? (int)m_SpotShadowCount : 0);
+
+    if (csmShadows)
+    {
+        m_ShaftShader->SetMat4Array("u_CsmMatrices",
+                                    m_ShadowCaster.LightSpaceMatrices,
+                                    m_ShadowCaster.CascadeCount);
+        m_ShaftShader->SetFloatArray("u_CsmSplits",
+                                     m_ShadowCaster.CascadeSplits,
+                                     m_ShadowCaster.CascadeCount);
+    }
+    m_ShaftShader->SetInt("u_CsmCount",
+                          csmShadows ? m_ShadowCaster.CascadeCount : 0);
+
+    glBindVertexArray(m_ShaftVAO);
+
+    for (const VolumetricLightShaftInstance& s : shafts)
+    {
+        const VolumetricLightShaftComponent& p = s.Params;
+
+        const glm::vec3 dir = (glm::length(s.Direction) > 1e-6f)
+                                  ? glm::normalize(s.Direction)
+                                  : glm::vec3(0.0f, 0.0f, -1.0f);
+        const glm::vec3 upRef = (std::abs(dir.y) > 0.99f)
+                                    ? glm::vec3(1.0f, 0.0f, 0.0f)
+                                    : glm::vec3(0.0f, 1.0f, 0.0f);
+        const glm::vec3 right = glm::normalize(glm::cross(dir, upRef));
+        const glm::vec3 up    = glm::normalize(glm::cross(right, dir));
+        glm::mat4 rot(1.0f);
+        rot[0] = glm::vec4(right, 0.0f);
+        rot[1] = glm::vec4(up, 0.0f);
+        rot[2] = glm::vec4(-dir, 0.0f);
+        const glm::mat4 model = glm::translate(glm::mat4(1.0f), s.Position) * rot;
+
+        const float innerAngle = glm::clamp(p.ConeInnerAngle, 0.05f, 89.0f);
+        const float outerAngle = glm::clamp(p.ConeOuterAngle, innerAngle, 89.0f);
+        const float tanOuter   = std::tan(glm::radians(outerAngle));
+        const float tanInner   = std::tan(glm::radians(innerAngle));
+        const float maxDist    = std::max(p.MaxDistance, 0.05f);
+
+        m_ShaftShader->SetMat4("u_ShaftWorld", model);
+        m_ShaftShader->SetFloat("u_MaxDistance", maxDist);
+        m_ShaftShader->SetFloat("u_TanOuter", tanOuter);
+        m_ShaftShader->SetFloat("u_TanInner", tanInner);
+
+        m_ShaftShader->SetVec3("u_Apex", s.Position);
+        m_ShaftShader->SetVec3("u_Axis", dir);
+        m_ShaftShader->SetVec3("u_LightColor", s.LightColor);
+        m_ShaftShader->SetFloat("u_LightIntensity", s.LightIntensity);
+
+        m_ShaftShader->SetVec3("u_Tint", p.Tint);
+        m_ShaftShader->SetVec3("u_EdgeTint", p.EdgeTint);
+        m_ShaftShader->SetFloat("u_ColorGradientPower", p.ColorGradientPower);
+        m_ShaftShader->SetFloat("u_Intensity", p.Intensity);
+        m_ShaftShader->SetFloat("u_Scattering", p.Scattering);
+        m_ShaftShader->SetFloat("u_Extinction", p.Extinction);
+        m_ShaftShader->SetFloat("u_Anisotropy", glm::clamp(p.Anisotropy, -0.95f, 0.95f));
+        m_ShaftShader->SetFloat("u_DualLobeWeight", glm::clamp(p.DualLobeWeight, 0.0f, 1.0f));
+        m_ShaftShader->SetFloat("u_AmbientFloor", glm::max(p.AmbientFloor, 0.0f));
+        m_ShaftShader->SetFloat("u_ConeEdgeSoftness", glm::clamp(p.ConeEdgeSoftness, 0.01f, 1.0f));
+        m_ShaftShader->SetFloat("u_FresnelEdgeFade", glm::max(p.FresnelEdgeFade, 0.0f));
+        m_ShaftShader->SetFloat("u_ApexFade", glm::clamp(p.ApexFade, 0.0f, 1.0f));
+        m_ShaftShader->SetFloat("u_StartOffset", glm::clamp(p.StartOffset, 0.0f, maxDist));
+        m_ShaftShader->SetFloat("u_DistanceFadeStart", glm::clamp(p.DistanceFadeStart, 0.0f, 1.0f));
+        m_ShaftShader->SetFloat("u_DepthSoftness", glm::max(p.DepthSoftness, 1e-4f));
+        m_ShaftShader->SetFloat("u_HeightFalloff", glm::max(p.HeightFalloff, 0.0f));
+        m_ShaftShader->SetFloat("u_BaseHeight", p.BaseHeight);
+
+        m_ShaftShader->SetInt("u_NoiseEnabled", p.NoiseEnabled ? 1 : 0);
+        m_ShaftShader->SetFloat("u_NoiseScale", glm::max(p.NoiseScale, 0.0001f));
+        m_ShaftShader->SetFloat("u_NoiseStrength", glm::clamp(p.NoiseStrength, 0.0f, 1.0f));
+        m_ShaftShader->SetInt("u_NoiseOctaves", std::clamp(p.NoiseOctaves, 1, 6));
+        m_ShaftShader->SetVec3("u_NoiseWind", p.NoiseWind);
+        m_ShaftShader->SetFloat("u_NoiseContrast", glm::max(p.NoiseContrast, 0.0f));
+
+        m_ShaftShader->SetInt("u_StepCount", std::clamp(p.StepCount, 4, 64));
+        m_ShaftShader->SetInt("u_JitterMode",
+                              p.JitterMode == VolumetricShaftJitterMode::IGN ? 1 : 0);
+        m_ShaftShader->SetInt("u_MaxCascade", std::clamp(p.MaxCascade, 0, 4));
+        m_ShaftShader->SetFloat("u_ShadowBias", glm::clamp(p.ShadowBias, 0.0f, 1.0f));
+
+        m_ShaftShader->SetInt("u_SpotShadowSlot", s.SpotShadowSlot);
+        m_ShaftShader->SetInt("u_SpotShadowMode", s.SpotShadowMode);
+        m_ShaftShader->SetFloat("u_SpotShadowStrength", s.SpotShadowStrength);
+        m_ShaftShader->SetFloat("u_SpotBiasMultiplier", s.SpotBiasMultiplier);
+
+        glDrawElements(GL_TRIANGLES, m_ShaftIndexCount, GL_UNSIGNED_INT, nullptr);
+    }
+
+    glBindVertexArray(0);
+    m_ShaftShader->Unbind();
+
+    // The fullscreen temporal quad must not inherit the cone back-face culling.
+    glDisable(GL_CULL_FACE);
+
+    // ---- Temporal reprojection / neighbourhood clamp (half-res).
+    const int readIndex  = m_ShaftHistoryIndex;
+    const int writeIndex = 1 - readIndex;
+
+    m_ShaftHistory[writeIndex]->Bind();
+    glViewport(0, 0, (GLsizei)tw, (GLsizei)th);
+    glDisable(GL_BLEND);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m_ShaftRawFBO->GetColorAttachment(0));
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, m_ShaftHistory[readIndex]->GetColorAttachment(0));
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, m_GBuffer->GetDepthAttachment());
+
+    m_ShaftTemporalShader->Bind();
+    m_ShaftTemporalShader->SetInt("u_CurrentTexture", 0);
+    m_ShaftTemporalShader->SetInt("u_HistoryTexture", 1);
+    m_ShaftTemporalShader->SetInt("u_DepthTexture", 2);
+    m_ShaftTemporalShader->SetMat4("u_CurrentInvViewProj", invViewProj);
+    m_ShaftTemporalShader->SetMat4("u_PrevViewProj", m_PrevViewProj);
+    m_ShaftTemporalShader->SetMat4("u_ViewMatrix", viewMatrix);
+    m_ShaftTemporalShader->SetVec3("u_CameraPosition", cameraPosition);
+    m_ShaftTemporalShader->SetInt("u_HistoryValid", m_ShaftHistoryValid ? 1 : 0);
+    m_ShaftTemporalShader->SetFloat("u_TemporalBlend", m_ShaftTemporalBlend);
+    m_ShaftTemporalShader->SetFloat("u_NeighborhoodClamp", m_ShaftNeighborhoodClamp);
+    m_ShaftTemporalShader->SetVec2("u_TexelSize",
+                                   glm::vec2(1.0f / (float)tw, 1.0f / (float)th));
+    DrawFullscreenQuad();
+    m_ShaftTemporalShader->Unbind();
+
+    m_ShaftHistoryIndex = writeIndex;
+    m_ShaftHistoryValid = true;
+
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDisable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DITHER);
+    glClearColor(prevClear[0], prevClear[1], prevClear[2], prevClear[3]);
+    m_ShaftsReady = true;
+}
+
+void DeferredRenderer::CompositeVolumetricLightShafts(const glm::mat4& viewMatrix)
+{
+    if (!m_ShaftCompositeShader || !m_ShaftHistory[m_ShaftHistoryIndex])
+        return;
+
+    const uint32_t w = m_HDRFBO->GetWidth();
+    const uint32_t h = m_HDRFBO->GetHeight();
+    if (w == 0 || h == 0 || m_ShaftWidth == 0 || m_ShaftHeight == 0)
+        return;
+
+    m_HDRFBO->Bind();
+    glViewport(0, 0, (GLsizei)w, (GLsizei)h);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m_GBuffer->GetTexture(GBuffer::POSITION));
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D,
+                    m_ShaftHistory[m_ShaftHistoryIndex]->GetColorAttachment(0));
+
+    m_ShaftCompositeShader->Bind();
+    m_ShaftCompositeShader->SetInt("u_PositionTexture", 0);
+    m_ShaftCompositeShader->SetInt("u_ShaftTexture", 1);
+    m_ShaftCompositeShader->SetMat4("u_ViewMatrix", viewMatrix);
+    m_ShaftCompositeShader->SetVec2("u_ShaftSize",
+                                    glm::vec2((float)m_ShaftWidth, (float)m_ShaftHeight));
+    m_ShaftCompositeShader->SetFloat("u_DepthSigma", m_ShaftDepthSigma);
+    DrawFullscreenQuad();
+    m_ShaftCompositeShader->Unbind();
+
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_BLEND);
 }
 
 }

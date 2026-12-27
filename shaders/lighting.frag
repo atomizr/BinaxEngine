@@ -481,6 +481,10 @@ void main()
 
     bool  skyReflEnabled  = mat.a >= 0.0;
     float skyReflStrength = max(mat.a, 0.0);
+    if (any(isnan(albedo)) || any(isinf(albedo))) albedo = vec3(0.0);
+metallic  = clamp(metallic, 0.0, 1.0);
+roughness = clamp(roughness, 0.04, 1.0);
+emissive  = clamp(emissive, 0.0, 100.0);
 
     
     if (u_DebugReflections == 1)
@@ -528,6 +532,7 @@ void main()
     }
 
     vec3 N = normalize(Nraw);
+    if (any(isnan(N)) || any(isinf(N)) || dot(N, N) < 0.9) N = vec3(0.0, 1.0, 0.0);
     vec3 V = normalize(u_CameraPosition - worldPos);
     vec3 Lo = vec3(0.0);
 

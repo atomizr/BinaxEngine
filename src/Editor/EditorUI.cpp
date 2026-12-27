@@ -1,4 +1,4 @@
-﻿#include <glad/glad.h>
+#include <glad/glad.h>
 #include "EditorUI.h"
 #include "Viewport.h"
 #include <imgui.h>
@@ -10,6 +10,7 @@
 #include "ECS/Components/MeshComponent.h"
 #include "ECS/Components/MaterialComponent.h"
 #include "ECS/Components/LightComponent.h"
+#include "ECS/Components/VolumetricLightShaftComponent.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/NameComponent.h"
 #include "ECS/Components/EditorCameraComponent.h"
@@ -47,6 +48,9 @@
 #include "Renderer/ReflectionProbeLibrary.h"
 #include "Utils/Log.h"
 #include "Serialization/SceneSerializer.h"
+#include "ECS/Components/PrefabInstanceComponent.h"
+#include "Prefab/PrefabSystem.h"
+#include "Prefab/PrefabSerializer.h"
 #include "Serialization/MaterialSerializer.h"
 #include "Serialization/PostProcessSerializer.h"
 #include "Utils/AssetPaths.h"
@@ -70,6 +74,7 @@
 #include "imgui_notify.h"
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstdarg>
 
@@ -242,6 +247,155 @@ void EditorUI::SaveScene()
     Notify(ImGuiToastType_Success, 3000, "Scene saved");
 }
 
+entt::entity EditorUI::InstantiatePrefabAt(const std::string& prefabPath,
+                                           const glm::vec3& position,
+                                           bool select)
+{
+    std::string error;
+    const entt::entity root = PrefabSystem::Instantiate(
+        m_Registry, prefabPath, position, glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+        glm::vec3(1.0f), entt::null, &error);
+    if (root == entt::null)
+    {
+        if (error.empty())
+            error = "invalid prefab file";
+        BINAX_LOG_WARN("Failed to instantiate prefab '{}': {}", prefabPath, error);
+        Notify(ImGuiToastType_Error, 3500, "Failed to instantiate prefab: %s",
+               error.c_str());
+        return entt::null;
+    }
+
+    if (auto* name = m_Registry.try_get<NameComponent>(root))
+        name->Name = MakeUniqueName(name->Name);
+
+    if (select)
+        SelectOnly(root);
+    InvalidateHierarchyCache();
+    RecordUndo();
+    BINAX_LOG_INFO("Instantiated prefab '{}' at ({:.2f}, {:.2f}, {:.2f})",
+                   prefabPath, position.x, position.y, position.z);
+    Notify(ImGuiToastType_Success, 2500, "Instantiated prefab '%s'",
+           GetEntityName(root).c_str());
+    return root;
+}
+
+void EditorUI::DrawPrefabSaveDialog()
+{
+    static const char* const kPopup = "Save as Prefab##prefab_save";
+    static entt::entity s_Entity = entt::null;
+    static std::string s_LastError;
+
+    if (m_PendingPrefabSave != entt::null)
+    {
+        s_Entity = m_PendingPrefabSave;
+        m_PendingPrefabSave = entt::null;
+        s_LastError.clear();
+        const std::string defaultName = SanitizeFileName(GetEntityName(s_Entity));
+        std::snprintf(m_PrefabSaveName, sizeof(m_PrefabSaveName), "%s",
+                      defaultName.c_str());
+        ImGui::OpenPopup(kPopup);
+    }
+
+    if (!ImGui::BeginPopupModal(kPopup, nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        if (!ImGui::IsPopupOpen(kPopup))
+            s_Entity = entt::null;
+        return;
+    }
+
+    if (s_Entity == entt::null || !m_Registry.valid(s_Entity))
+    {
+        ImGui::TextDisabled("The selected object is no longer available.");
+        if (ImGui::Button("Close", ImVec2(100, 0)))
+        {
+            s_Entity = entt::null;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+        return;
+    }
+
+    ImGui::Text("Selected object: %s", GetEntityName(s_Entity).c_str());
+    ImGui::TextDisabled("All serializable children are included.");
+    ImGui::Separator();
+
+    const bool enterPressed = ImGui::InputText(
+        "Prefab name", m_PrefabSaveName, sizeof(m_PrefabSaveName),
+        ImGuiInputTextFlags_EnterReturnsTrue);
+    if (ImGui::IsItemEdited())
+        s_LastError.clear();
+
+    std::string stem = SanitizeFileName(m_PrefabSaveName);
+    while (!stem.empty() &&
+           (std::isspace(static_cast<unsigned char>(stem.back())) ||
+            stem.back() == '.'))
+        stem.pop_back();
+    while (!stem.empty() &&
+           std::isspace(static_cast<unsigned char>(stem.front())))
+        stem.erase(stem.begin());
+    if (stem.empty() || stem == "." || stem == "..")
+        stem = "Prefab";
+
+    const std::filesystem::path resourcesDir =
+        Paths::FromUtf8(Paths::Resolve("resources"));
+    const std::filesystem::path targetPath =
+        resourcesDir / "prefabs" / (stem + ".bxprefab");
+    ImGui::TextDisabled("File: %s", Paths::ToUtf8(targetPath).c_str());
+
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(targetPath, ec) && !ec;
+    if (exists)
+    {
+        ImGui::TextColored(ImVec4(1.0f, 0.68f, 0.3f, 1.0f),
+                           "That prefab already exists and will be overwritten.");
+    }
+    ImGui::TextWrapped("Saving tags this hierarchy as an instance. Existing instances "
+                       "of the prefab are not changed until they are instantiated again.");
+    if (!s_LastError.empty())
+    {
+        ImGui::TextColored(ImVec4(1.0f, 0.42f, 0.42f, 1.0f), "%s",
+                           s_LastError.c_str());
+    }
+    ImGui::Separator();
+
+    const bool saveRequested =
+        ImGui::Button(exists ? "Overwrite" : "Save", ImVec2(120, 0)) || enterPressed;
+    ImGui::SameLine();
+    const bool cancelRequested = ImGui::Button("Cancel", ImVec2(100, 0));
+    if (cancelRequested)
+    {
+        s_Entity = entt::null;
+        s_LastError.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    else if (saveRequested)
+    {
+        std::string error;
+        int entityCount = 0;
+        const std::string target = Paths::ToUtf8(targetPath);
+        if (PrefabSerializer::SaveFromEntity(m_Registry, s_Entity, target,
+                                             &error, &entityCount))
+        {
+            m_HasUnsavedChanges = true;
+            InvalidateHierarchyCache();
+            m_AssetBrowser.Refresh();
+            RecordUndo();
+            BINAX_LOG_INFO("Saved prefab '{}' ({} entities)", stem, entityCount);
+            Notify(ImGuiToastType_Success, 3000, "Saved prefab '%s' (%d entities)",
+                   stem.c_str(), entityCount);
+            s_Entity = entt::null;
+            s_LastError.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        else
+        {
+            s_LastError = error.empty() ? "Failed to save prefab" : error;
+        }
+    }
+    ImGui::EndPopup();
+}
+
 void EditorUI::LoadScene()
 {
     PhysicsWorld::Get().StopSimulation(m_Registry);
@@ -258,6 +412,7 @@ void EditorUI::LoadScene()
     
     m_PendingDelete       = entt::null;
     m_PendingDuplicate    = entt::null;
+    m_PendingPrefabSave   = entt::null;
     m_PendingImport       = {};
     m_GizmoWasUsing       = false;
     m_InspectorPendingRec = false;
@@ -797,6 +952,7 @@ void EditorUI::Draw()
     DrawViewport();
     DrawHierarchy();
     DrawInspector();
+    m_AssetBrowser.Draw(*this);
 
     if (m_ShowMaterialEditor && m_EditingMaterial != kInvalidMaterial)
         DrawMaterialEditor();
@@ -810,6 +966,7 @@ void EditorUI::Draw()
     DrawImportDialog();
     DrawLightingSettingsWindow();
     DrawDiscardConfirmDialog();
+    DrawPrefabSaveDialog();
 
     for (auto& cb : m_ExtraPanelDrawers)
         if (cb) cb();
@@ -1011,6 +1168,8 @@ void EditorUI::DrawViewport()
             ImVec2(1.0f, 0.0f));
 
         ImGui::Dummy(vpSize);
+        if (!GameMode::IsActive())
+            m_AssetBrowser.HandleViewportDrop(*this);
 
         ViewportFocusGlow();
         if (!GameMode::IsActive())
@@ -1572,6 +1731,13 @@ void EditorUI::DrawHierarchy()
                 m_ShowLightingSettings = true;
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("Window"))
+        {
+            bool showAssets = m_AssetBrowser.IsVisible();
+            if (ImGui::MenuItem("Asset Browser", nullptr, &showAssets))
+                m_AssetBrowser.SetVisible(showAssets);
+            ImGui::EndMenu();
+        }
         ImGui::EndMenuBar();
     }
 
@@ -1904,6 +2070,11 @@ void EditorUI::DrawEntityRow(
     {
         if (!isProtected)
         {
+            if (m_Registry.any_of<Transform>(entity) &&
+                ImGui::MenuItem("Save as Prefab..."))
+            {
+                m_PendingPrefabSave = entity;
+            }
             if (ImGui::MenuItem("Duplicate Object")) m_PendingDuplicate = entity;
             if (ImGui::MenuItem("Delete Object"))    m_PendingDelete = entity;
             if (m_Registry.any_of<ParentComponent>(entity))
@@ -1948,6 +2119,50 @@ void EditorUI::DrawInspector()
         ImGui::TextUnformatted("No entity selected");
         ImGui::End();
         return;
+    }
+
+    if (const auto* prefabLink =
+            m_Registry.try_get<PrefabInstanceComponent>(m_SelectedEntity))
+    {
+        ImGui::PushID("##PrefabInstanceBanner");
+        ImGui::TextColored(ImVec4(0.45f, 0.72f, 1.0f, 1.0f),
+                           "PREFAB INSTANCE");
+        ImGui::TextWrapped("%s", prefabLink->PrefabPath.c_str());
+        const std::uint64_t instanceId = prefabLink->InstanceId;
+        const std::string prefabPath = prefabLink->PrefabPath;
+        ImGui::TextDisabled("Local entity %d  |  instance %llu",
+                            prefabLink->PrefabEntityId,
+                            static_cast<unsigned long long>(
+                                instanceId));
+        const entt::entity prefabRoot =
+            PrefabSystem::GetRoot(m_Registry, m_SelectedEntity);
+        if (prefabRoot != entt::null && prefabRoot != m_SelectedEntity)
+        {
+            if (ImGui::SmallButton("Select Root"))
+                SelectOnly(prefabRoot);
+            ImGui::SameLine();
+        }
+        if (ImGui::SmallButton("Detach"))
+        {
+            const auto members = PrefabSystem::GetInstanceEntities(
+                m_Registry, instanceId);
+            for (const entt::entity member : members)
+            {
+                if (m_Registry.valid(member))
+                    m_Registry.remove<PrefabInstanceComponent>(member);
+            }
+            InvalidateHierarchyCache();
+            RecordUndo();
+            BINAX_LOG_INFO("Detached prefab instance {} from '{}'",
+                           static_cast<unsigned long long>(instanceId),
+                           prefabPath);
+            Notify(ImGuiToastType_Info, 2500, "Prefab instance detached");
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Keep the objects, but remove their asset link");
+        ImGui::TextDisabled("Edits are stored in this scene as instance overrides.");
+        ImGui::Separator();
+        ImGui::PopID();
     }
 
         
@@ -3458,6 +3673,8 @@ void EditorUI::CreateLightEntity(LightType type)
     lc.InnerCutoff = 0.92f;
     lc.OuterCutoff = 0.80f;
     m_Registry.emplace<LightComponent>(entity, lc);
+    if (type == LightType::Spot)
+        m_Registry.emplace<VolumetricLightShaftComponent>(entity);
 
     m_Registry.emplace<EntityFlags>(entity);
 
@@ -4316,8 +4533,14 @@ void EditorUI::ExecutePendingImport()
     }
 
     
-    float baseX = 0.0f;
+    glm::vec3 spawnPos(0.0f);
+    if (m_PendingImport.HasDropPosition)
     {
+        spawnPos = m_PendingImport.DropPosition;
+    }
+    else
+    {
+        float baseX = 0.0f;
         auto view = m_Registry.view<Transform>();
         float maxX = 0.0f;
         bool  hasAny = false;
@@ -4327,8 +4550,8 @@ void EditorUI::ExecutePendingImport()
             if (!hasAny || p.x > maxX) { maxX = p.x; hasAny = true; }
         }
         baseX = hasAny ? (maxX + 3.0f) : 0.0f;
+        spawnPos = glm::vec3(baseX, 0.0f, 0.0f);
     }
-    const glm::vec3 spawnPos(baseX, 0.0f, 0.0f);
 
     
     const std::filesystem::path modelDir =
@@ -4539,6 +4762,7 @@ void EditorUI::ExecutePendingImport()
     InvalidateHierarchyCache();
     RecordUndo();
     m_PendingImport = {};
+    m_AssetBrowser.Refresh();
 }
 
 void EditorUI::DuplicateEntity(entt::entity entity)

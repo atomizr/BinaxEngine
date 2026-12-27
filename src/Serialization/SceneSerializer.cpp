@@ -10,6 +10,7 @@
 #include "ECS/Components/ScriptComponent.h"
 #include "ECS/Components/EditorCameraComponent.h"
 #include "ECS/Components/SkyboxComponent.h"
+#include "ECS/Components/PrefabInstanceComponent.h"
 #include "Serialization/PropertySerializer.h"
 #include "Serialization/MeshCache.h"
 #include "Reflect/ComponentRegistry.h"
@@ -139,6 +140,19 @@ nlohmann::json SceneSerializer::BuildSceneJson(entt::registry &registry)
             const auto it = ids.find(pc->Parent);
             if (it != ids.end() && pc->Parent != entity)
                 entityJson["parent"] = it->second;
+        }
+        if (const auto *link =
+                registry.try_get<PrefabInstanceComponent>(entity))
+        {
+            // Instances are stored as snapshots: their current components are
+            // already in the entity payload above, and this block keeps the
+            // asset link plus the local prefab id for inspector/runtime use.
+            entityJson["prefab"] = {
+                {"path", link->PrefabPath},
+                {"instance", link->InstanceId},
+                {"entity", link->PrefabEntityId},
+                {"root", link->PrefabEntityId == 0}
+            };
         }
         root["entities"].push_back(std::move(entityJson));
     }
@@ -296,6 +310,38 @@ bool SceneSerializer::DeserializeFromString(entt::registry& registry,
         }
         registry.emplace_or_replace<ParentComponent>(entity,
                                                      ParentComponent{it->second});
+    }
+
+    for (auto &[entity, entityJson] : created)
+    {
+        const auto prefabIt = entityJson->find("prefab");
+        if (prefabIt == entityJson->end() || !prefabIt->is_object())
+            continue;
+        const std::string prefabPath = String(*prefabIt, "path");
+        std::uint64_t instanceId = 0;
+        if (const auto instanceIt = prefabIt->find("instance");
+            instanceIt != prefabIt->end() && instanceIt->is_number_unsigned())
+            instanceId = instanceIt->get<std::uint64_t>();
+        else if (instanceIt != prefabIt->end() &&
+                 instanceIt->is_number_integer())
+        {
+            const long long raw = instanceIt->get<long long>();
+            if (raw > 0)
+                instanceId = static_cast<std::uint64_t>(raw);
+        }
+        const int prefabEntityId = Int(*prefabIt, "entity", -1);
+        if (prefabPath.empty() || instanceId == 0 || prefabEntityId < 0)
+        {
+            BINAX_LOG_WARN("Level: invalid prefab link on entity {} - ignored",
+                           static_cast<uint32_t>(entity));
+            continue;
+        }
+        PrefabInstanceComponent link;
+        link.PrefabPath = prefabPath;
+        link.InstanceId = instanceId;
+        link.PrefabEntityId = prefabEntityId;
+        registry.emplace_or_replace<PrefabInstanceComponent>(entity,
+                                                              std::move(link));
     }
 
     MeshLibrary::Get().Flush();

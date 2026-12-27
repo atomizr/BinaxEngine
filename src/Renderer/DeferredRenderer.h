@@ -21,6 +21,26 @@
 #include "Renderer/ShadowCubemap.h"
 #include "Renderer/LightingSettings.h"
 
+#include "ECS/Components/VolumetricLightShaftComponent.h"
+
+namespace Binax {
+
+// CPU -> renderer description of one active volumetric light shaft.
+struct VolumetricLightShaftInstance
+{
+    VolumetricLightShaftComponent Params;
+    glm::vec3 Position{ 0.0f };
+    glm::vec3 Direction{ 0.0f, 0.0f, -1.0f };
+    glm::vec3 LightColor{ 1.0f };
+    float     LightIntensity = 1.0f;
+    int       SpotShadowSlot = -1;
+    int       SpotShadowMode = 0;
+    float     SpotShadowStrength = 1.0f;
+    float     SpotBiasMultiplier = 1.0f;
+};
+
+}
+
 #include "ECS/Systems/RenderSystem.h"
 
 namespace Binax {
@@ -169,6 +189,17 @@ public:
     bool IsFrustumCullingEnabled() const { return m_FrustumCullingEnabled; }
     bool IsFrustumCullingAvailable() const { return m_CullShader != nullptr; }
 
+    // Previous-frame depth pyramid (HZB) occlusion culling, done in the same
+    // compute pass as frustum culling.
+    void SetOcclusionCullingEnabled(bool enabled)
+    {
+        m_OcclusionCullingEnabled = enabled;
+        if (!enabled) m_HzbValid = false;
+    }
+    bool IsOcclusionCullingEnabled() const { return m_OcclusionCullingEnabled; }
+    bool IsOcclusionCullingAvailable() const { return m_HzbShader != nullptr; }
+    void ResetOcclusionHistory() { m_HasPrevDepth = false; m_HzbValid = false; }
+
         void ResetTAAHistory()
     {
         
@@ -178,6 +209,9 @@ public:
         m_HasPrevViewProj = false;
         m_PrevJitter      = glm::vec2(0.0f);
         m_TaaFrameIndex   = 0;
+        m_ShaftHistoryValid = false;
+        m_HasPrevDepth      = false;
+        m_HzbValid          = false;
     }
 
     void SetTAAEnabled(bool enabled)
@@ -187,6 +221,9 @@ public:
         m_TAAEnabled      = enabled;
         m_TAAHistoryValid = false;
         m_HasPrevViewProj = false;
+        m_ShaftHistoryValid = false;
+        m_HasPrevDepth = false;
+        m_HzbValid = false;
     }
     bool IsTAAEnabled() const { return m_TAAEnabled; }
     void ReloadShaders();
@@ -216,6 +253,16 @@ public:
                           const glm::mat4& camProj,
                           std::vector<GPULight>& lights,
                           const ShadowSettings& settings);
+    // Cone-mesh volumetric light shafts for Spot Lights.
+    // Call after GeometryPass/RenderOutlinePass and before LightingPass:
+    // renders the shafts into an offscreen buffer, LightingPass composites it
+    // into the HDR target before TAA/tonemapping.
+    void RenderVolumetricLightShafts(const FrameRenderData& frame,
+                                     const std::vector<VolumetricLightShaftInstance>& shafts,
+                                     const glm::vec3& cameraPosition,
+                                     const glm::mat4& viewMatrix,
+                                     const glm::mat4& projectionMatrix,
+                                     float timeSeconds);
     void ForwardTransparentPass(const FrameRenderData& frame,
                                 const glm::vec3& cameraPosition,
                                 const glm::mat4& viewMatrix,
@@ -420,6 +467,42 @@ private:
     std::unique_ptr<Shader> m_WireframeShader;
     glm::vec3 m_LastAmbientColor{0.0f};
     float m_LastAmbientIntensity = 1.0f;
+
+    // ---- Volumetric light shafts (cone mesh + half-res temporal pipeline) ----
+    std::unique_ptr<Shader> m_ShaftShader;
+    std::unique_ptr<Shader> m_ShaftTemporalShader;
+    std::unique_ptr<Shader> m_ShaftCompositeShader;
+    std::unique_ptr<Framebuffer> m_ShaftRawFBO;
+    std::unique_ptr<Framebuffer> m_ShaftHistory[2];
+    uint32_t m_ShaftWidth  = 0;
+    uint32_t m_ShaftHeight = 0;
+    int      m_ShaftHistoryIndex = 0;
+    bool     m_ShaftHistoryValid = false;
+    bool     m_ShaftsReady = false;
+    float    m_ShaftDepthSigma = 0.1f;
+    float    m_ShaftTemporalBlend = 0.9f;
+    float    m_ShaftNeighborhoodClamp = 1.25f;
+
+    GLuint   m_ShaftVAO = 0;
+    GLuint   m_ShaftVBO = 0;
+    GLuint   m_ShaftEBO = 0;
+    GLsizei  m_ShaftIndexCount = 0;
+
+    void EnsureShaftMesh();
+    void EnsureShaftTargets(uint32_t width, uint32_t height);
+    void CompositeVolumetricLightShafts(const glm::mat4& viewMatrix);
+
+    // ---- GPU occlusion culling (hierarchical Z-buffer from previous frame) ----
+    std::unique_ptr<Shader> m_HzbShader;
+    std::vector<std::unique_ptr<Framebuffer>> m_HzbMips;   // [0] = full-res copy
+    uint32_t m_HzbWidth  = 0;
+    uint32_t m_HzbHeight = 0;
+    bool m_HzbValid = false;
+    bool m_HasPrevDepth = false;
+    bool m_OcclusionCullingEnabled = true;
+
+    void EnsureHzbTargets(uint32_t width, uint32_t height);
+    void BuildHzb();
 };
 
 }

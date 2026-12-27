@@ -1,4 +1,4 @@
-﻿#include "Scripting/ScriptBindings.h"
+#include "Scripting/ScriptBindings.h"
 #include <sol/sol.hpp>
 #include "Core/Input.h"
 #include "Utils/Log.h"
@@ -26,6 +26,7 @@
 #include "ECS/Components/CapsuleColliderComponent.h"
 #include "ECS/Components/CharacterControllerComponent.h"
 #include "ECS/Systems/TransformSystem.h"
+#include "Prefab/PrefabSystem.h"
 #include <glm/gtx/matrix_decompose.hpp>
 #include <cstdint>
 #include <random>
@@ -209,6 +210,26 @@ glm::vec3 QuatToEulerDegrees(const glm::quat &qIn)
 entt::entity ActiveCameraEntity()
 {
     return g_Registry ? GameMode::FindCameraEntity(*g_Registry) : entt::null;
+}
+
+ScriptEntity SpawnPrefabFromLua(const std::string &path,
+                                const glm::vec3 &position,
+                                const glm::quat &rotation)
+{
+    ScriptEntity out;
+    out.Registry = g_Registry;
+    if (!g_Registry)
+    {
+        BINAX_LOG_WARN("Lua Prefab.Instantiate: registry not bound");
+        return out;
+    }
+    std::string error;
+    out.Handle = PrefabSystem::Instantiate(
+        *g_Registry, path, position, rotation, glm::vec3(1.0f), entt::null,
+        &error);
+    if (out.Handle == entt::null && !error.empty())
+        BINAX_LOG_WARN("Lua Prefab.Instantiate('{}'): {}", path, error);
+    return out;
 }
 
 void RegisterVec3(sol::state &lua)
@@ -1126,6 +1147,34 @@ BINAX_LOG_WARN("Lua Game.SetActive: no Player Camera entity in the scene");
 return;
 }
 GameMode::SetActive(active); });
+lua["Prefab"] = lua.create_table_with(
+    "Instantiate", sol::overload(
+        [](const std::string &path)
+        {
+            return SpawnPrefabFromLua(path, glm::vec3(0.0f),
+                                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        },
+        [](const std::string &path, const glm::vec3 &position)
+        {
+            return SpawnPrefabFromLua(path, position,
+                                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        },
+        [](const std::string &path, const glm::vec3 &position,
+           const glm::quat &rotation)
+        {
+            return SpawnPrefabFromLua(path, position, rotation);
+        }),
+    "Destroy", [](ScriptEntity &e) -> bool
+    {
+        if (!EntityValid(e))
+            return false;
+        entt::registry &registry = *e.Registry;
+        const entt::entity entity = e.Handle;
+        const bool removed = PrefabSystem::Destroy(registry, entity);
+        if (removed)
+            e.Handle = entt::null;
+        return removed;
+    });
 lua["Camera"] = lua.create_table_with(
     "GetEntity", []() -> ScriptEntity
     {

@@ -59,7 +59,89 @@ uniform uint u_GroupCount;
 uniform uint u_MaxDraws;
 uniform uint u_MeshCount;   
 
+// ---- Hierarchical Z-buffer occlusion culling (previous-frame depth) --------
+const int kMaxHzbMips = 16;
+uniform sampler2D u_HzbMips[kMaxHzbMips];
+uniform int       u_HzbMipCount;
+uniform int       u_HzbEnabled;
+uniform mat4      u_PrevViewProj;
+uniform vec2      u_HzbResolution;
+
 const uint kInstanceFlagSkinned = 1u;
+
+// Returns true when the instance's previous-frame AABB is completely behind
+// the HZB. Uses the previous-frame model/view-projection so the test matches
+// the depth the pyramid was built from.
+bool IsOccludedByHzb(const InstanceGPU inst, const MeshGPU mesh)
+{
+    if (u_HzbEnabled == 0 || u_HzbMipCount <= 0)
+        return false;
+
+    const vec3 localCenter = (mesh.AABBMin + mesh.AABBMax) * 0.5;
+    const vec3 localExtent = (mesh.AABBMax - mesh.AABBMin) * 0.5;
+    const vec3 center = (inst.PrevModel * vec4(localCenter, 1.0)).xyz;
+    const mat3 absBasis = mat3(abs(inst.PrevModel[0].xyz),
+                               abs(inst.PrevModel[1].xyz),
+                               abs(inst.PrevModel[2].xyz));
+    const vec3 ext = absBasis * localExtent;
+
+    vec2 ndcMin = vec2(1e30);
+    vec2 ndcMax = vec2(-1e30);
+    float nearest = 1e30;
+
+    for (int c = 0; c < 8; ++c)
+    {
+        const vec3 corner = center + vec3((c & 1) != 0 ? ext.x : -ext.x,
+                                          (c & 2) != 0 ? ext.y : -ext.y,
+                                          (c & 4) != 0 ? ext.z : -ext.z);
+        const vec4 clip = u_PrevViewProj * vec4(corner, 1.0);
+        if (clip.w <= 1e-4)
+            return false;                    // near plane / behind camera: keep
+        const vec3 ndc = clip.xyz / clip.w;
+        ndcMin = min(ndcMin, ndc.xy);
+        ndcMax = max(ndcMax, ndc.xy);
+        nearest = min(nearest, ndc.z * 0.5 + 0.5);
+    }
+
+    // Outside the previous frame's viewport: cannot judge occlusion.
+    if (ndcMax.x <= -1.0 || ndcMin.x >= 1.0 ||
+        ndcMax.y <= -1.0 || ndcMin.y >= 1.0)
+        return false;
+
+    const vec2 lo = clamp(ndcMin, vec2(-1.0), vec2(1.0));
+    const vec2 hi = clamp(ndcMax, vec2(-1.0), vec2(1.0));
+    const vec2 p0 = (lo * 0.5 + 0.5) * u_HzbResolution;
+    vec2 p1 = (hi * 0.5 + 0.5) * u_HzbResolution;
+    const vec2 sizePx = max(p1 - p0, vec2(1.0));
+    p1 = min(p0 + sizePx, u_HzbResolution);
+
+    // Choose the level at which the projected AABB covers at most 2x2 texels.
+    int level = int(ceil(log2(max(sizePx.x, sizePx.y))));
+    level = clamp(level, 0, u_HzbMipCount - 1);
+    const float scale = exp2(float(level));
+    const vec2 levelSize = max(vec2(1.0), floor(u_HzbResolution / scale));
+
+    const ivec2 maxCell = ivec2(levelSize) - 1;
+    ivec2 i0 = clamp(ivec2(floor(p0 / scale)), ivec2(0), maxCell);
+    ivec2 i1 = clamp(ivec2(floor((p1 - vec2(0.001)) / scale)), i0, maxCell);
+
+    float farthest = 0.0;
+    for (int m = 0; m < u_HzbMipCount; ++m)
+    {
+        if (m != level)
+            continue;
+        for (int y = i0.y; y <= i1.y; ++y)
+        {
+            for (int x = i0.x; x <= i1.x; ++x)
+            {
+                const vec2 uv = (vec2(x, y) + 0.5) / levelSize;
+                farthest = max(farthest, textureLod(u_HzbMips[m], uv, 0.0).r);
+            }
+        }
+    }
+
+    return nearest > farthest + 1e-5;
+}
 
 shared uint s_anyVisible;
 shared uint s_visibleCount;
@@ -128,6 +210,9 @@ void main()
                 }
             }
         }
+
+        if (visible && (inst.Flags & kInstanceFlagSkinned) == 0u)
+            visible = !IsOccludedByHzb(inst, mesh);
 
         if (visible) {
             atomicOr(s_anyVisible, 1u);

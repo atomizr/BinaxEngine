@@ -21,14 +21,18 @@ public:
     static bool DeserializeFromString(entt::registry& registry,
                                       const std::string& json_string);
 
-private:
-    static nlohmann::json BuildSceneJson(entt::registry &registry);
+    // Shared entity payload codec. Also used by the prefab serializer so that
+    // asset references (mesh/material names, animator clips, script properties)
+    // resolve exactly like in a level.
     static void SerializeEntity(entt::registry &registry,
                                 entt::entity entity,
                                 nlohmann::json &outJson);
     static void ApplyEntityData(entt::registry& registry,
                                 entt::entity entity,
                                 const nlohmann::json& json);
+
+private:
+    static nlohmann::json BuildSceneJson(entt::registry &registry);
 };
 
 }

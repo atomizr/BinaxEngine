@@ -2,7 +2,7 @@
 
 <p align="center">
 <b>A custom game engine and editor built with C++20 / OpenGL 4.6</b><br>
-Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes · ECS · GPU-driven pipeline · Skeletal animation · Jolt physics · Ragdoll · Lua scripting · Built-in scene editor
+Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes · ECS · GPU-driven pipeline · Skeletal animation · Jolt physics · Prefabs · Ragdoll · Lua scripting · Built-in scene editor
 </p>
 
 <p align="center">
@@ -94,6 +94,18 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Editor integration — audio range gizmos (min/max distance spheres), reverb zone wireframes (inner + fade shell), Test Tone button, live playback status and cursor readout in the Inspector.
 - Listener update every frame from the active camera with velocity estimation for Doppler.
 
+### Prefabs — `.bxprefab`
+- **Versioned JSON asset (v1)** — `format`, `version`, `name`, `root` plus an `entities[]` array. Every entity has a stable file-local `id`, a `parent` id and the same reflected `components` payload as a level entity.
+- **Authoring** — Hierarchy context menu → **Save as Prefab...** captures the selected object and all serializable descendants into `resources/prefabs/<name>.bxprefab`. The source hierarchy immediately becomes an instance of the new asset.
+- **Placing instances** — `.bxprefab` has its own Asset Browser category and icon. Double-click to spawn in front of the camera or drag into the viewport to spawn at the surface point. Each spawn is a deep ECS copy with unique runtime entities.
+- **Runtime C++ API** — `PrefabSystem::Instantiate(registry, path, position, rotation, scale, parent, &error)` returns the root entity (`entt::null` on failure); `PrefabSystem::Destroy(registry, entity)` removes the instance and all its runtime-attached children. Helpers: `GetRoot`, `GetInstanceEntities`, `GetInstanceId`.
+- **Scene persistence** — every instance entity stores `{ path, instanceId, prefabEntityId }` in scene JSON. Scene load and Undo/Redo restore the exact component state, hierarchy and prefab links; loading a scene does not require the asset to be present.
+- **Inspector** — a prefab banner shows the source asset, instance id and local entity id, with **Select Root** and **Detach** actions.
+- **Lua API** — `Prefab.Instantiate(path [, position [, rotation]])` returns an `Entity`; `Prefab.Destroy(entity)` removes the whole instance (and invalidates the handle).
+- **Validation** — malformed JSON, unsupported versions, duplicate ids, missing roots, invalid parents, disconnected entities and cycles are rejected before any registry mutation. Instantiation is exception-safe and rolls back partial creation.
+- **Snapshot model** — instance edits (transform, components, hierarchy) are stored in the scene as overrides. Re-saving the asset does **not** retroactively change existing instances; newly instantiated copies use the latest file. Nested prefabs are flattened on save.
+- **Headless smoke test** — `BinaxEngine.exe --selftest-prefabs` covers save/load, validation, spawn, scene round-trip, destroy and error paths.
+
 ### Scripting — Lua 5.4 + sol2
 - `ScriptEngine` — sandboxed Lua state with base/math/string/table/utf8 libraries; `dofile`/`loadfile` disabled for security.
 - `ScriptComponent` — attach a `.lua` file to any entity; public `Properties` table is auto-extracted and exposed in the Inspector with type inference (bool, int, float, Vec3, Color3, String).
@@ -108,24 +120,25 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Math utilities — Lerp, InverseLerp, Clamp, Random, RandomRange, Deg2Rad, Rad2Deg, etc.
 - Camera API — FOV, near/far, position, rotation, sensitivity, free-fly toggle.
 - Game mode API — IsActive, SetActive, HasCamera.
+- Prefab API — Instantiate (path, optional position and rotation), Destroy (whole instance).
 - Protected entities — system entities (EditorCamera, Skybox, PostProcessingCfg) cannot be destroyed or modified from Lua.
 
 ### Architecture
-- **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`.
+- **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `PrefabInstanceComponent`.
 - **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing + palette upload), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`.
 - **Custom reflection** (`BINAX_REFLECT`) with per-field ranges, speeds, enum tables, asset types, read-only/transient flags and `VisibleWhen` predicates — drives both the Inspector and serialization automatically.
 - **JobSystem** — worker pool with `ParallelFor(count, grainSize, fn)`, live worker-count control.
-- **Serialization** — scene `.bxlvl` (v4), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, audio reverb presets `audioreverbzone_*.bxdata`; binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
+- **Serialization** — scene `.bxlvl` (v4), prefabs `.bxprefab` (v1), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, audio reverb presets `audioreverbzone_*.bxdata`; binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
 - **Undo/Redo** — full-scene JSON snapshots, 30-state history with branch pruning.
 
 ### Editor
 - Modern dark theme with a white accent, OKLAB colour interpolation, animated UI via [ImAnim](https://github.com/SoufianeKHIAT/im_anim).
-- Hierarchy with drag-and-drop reparenting, search, multi-select, per-object enable/disable, context menus (duplicate / delete / unparent / import animation).
+- Hierarchy with drag-and-drop reparenting, search, multi-select, per-object enable/disable, context menus (save as prefab / duplicate / delete / unparent / import animation).
 - Reflection-driven Inspector with custom sections for Material, Reflection Probe, Animator, Rigidbody, Colliders, Ragdoll, Audio Source, Audio Reverb Zone, Script, Character Controller and Player Camera.
 - Viewport gizmos ([ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo)) — translate / rotate / scale, world/local toggle, grid snapping.
 - Debug gizmos — lights (point range circles, spot cones, directional arrows), reflection probe boxes, collider wireframes, audio range spheres, reverb zone boxes (inner + fade shell), camera frustums, ragdoll capsules.
 - Object picking by reading the G-Buffer position (no CPU raycasts).
-- Material editor, in-editor shader editor (F4) with syntax highlighting and hot reload, embedded console (`~`) backed by an 8192-entry ring-buffer spdlog sink.
+- Asset Browser with thumbnail previews, asset categories (including **Prefabs**) and viewport drag-and-drop; material editor; in-editor shader editor (F4) with syntax highlighting and hot reload; embedded console (`~`) backed by an 8192-entry ring-buffer spdlog sink.
 - Import dialog — bounds preview, auto-fit / original / custom scale, floor recentering, UV and normal flip fix-ups, skinned-model detection.
 - Stats overlay — FPS graph, frame budget bar, draw calls, vertices, triangles, visible/culled instances, TAA/PostFX state, physics bodies and step time, animation worker slider, Lua script count and timing, audio sound count.
 - Toast notifications ([imgui-notify](https://github.com/patrickcjk/imgui-notify) + Font Awesome 5).
@@ -158,6 +171,9 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 | Build System | CMake 3.20+ |
 
 ## 🆕 Recently Added
+
+### Prefabs (`.bxprefab`)
+- Versioned JSON prefab assets, hierarchy authoring from the editor, Asset Browser placement, runtime instantiate/destroy, scene and undo/redo persistence, inspector tools, a Lua API and a headless self-test. See the Prefabs section above for format and API details.
 
 ### Lua Scripting
 - Full `ScriptEngine` / `ScriptSystem` / `ScriptBindings` layer with sandboxed Lua 5.4 state, lifecycle hooks, hot-reload, property extraction and comprehensive Entity/Physics/Audio/Animation/Character/Input/Camera/Game APIs.
@@ -233,7 +249,8 @@ Honest list of what is wired up but not finished:
 - Scene format v4 hard-fails on version mismatch — no migration path.
 - Undo snapshots the whole scene on every edit — will not scale to large scenes.
 - `TransformSystem` rebuilds an `unordered_map` every frame — allocation churn above ~1000 entities.
-- Editor-only runtime. There is no standalone game executable, no prefabs, no game UI canvas and no navmesh yet.
+- Editor-only runtime. There is no standalone game executable, no standalone game UI canvas and no navmesh yet.
+- Prefab instances are snapshot-based: changing a `.bxprefab` does not automatically update existing instances, there is no property-level revert/apply workflow yet, and nested prefabs are flattened when saved.
 - Lua scripts run only during physics simulation (Play mode); no edit-mode scripting.
 - No asset GUID database — assets are referenced by path/name strings.
 
@@ -244,7 +261,7 @@ Honest list of what is wired up but not finished:
 - [x] Gameplay API — native C++ systems + Lua scripting layer
 - [x] Physics gameplay layer — CharacterController, raycast (internal)
 - [ ] `EntityRef` + reference serialization — stable IDs and post-load resolve pass
-- [ ] Prefabs (`.bxprefab`) with runtime instantiate/destroy
+- [x] Prefabs (`.bxprefab`) with runtime instantiate/destroy — snapshot-based instances, editor authoring, scene persistence and Lua API
 - [ ] Contact/trigger events via Jolt `ContactListener`
 - [ ] User physics layers + collision matrix
 - [ ] Input actions (`.bxinput`) — abstract buttons/axes, keyboard/mouse/gamepad bindings
@@ -303,6 +320,12 @@ cmake --build build --config Release
 
 Assimp and Jolt DLLs, plus the `shaders/` directory, are copied next to the executable as post-build steps.
 
+Headless prefab smoke test:
+
+```bash
+./build/Release/BinaxEngine.exe --selftest-prefabs
+```
+
 ## 📂 Project Structure
 
 ```
@@ -333,6 +356,8 @@ BinaxEngine/
  │   │                    # ReflectionProbeLibrary, LightingSettings, ImAnim
  │   ├── Serialization/   # Scene, Property, Material, PostProcess, MeshCache,
  │   │                    # AudioReverbSerializer
+ │   ├── Prefab/          # PrefabAsset (.bxprefab), PrefabSerializer,
+ │   │                    # PrefabSystem (runtime), PrefabSelfTest
  │   ├── Utils/           # Log, LogSink, Paths, FileIO, Frustum, AssetPaths
  │   └── main.cpp
  ├── resources/
@@ -342,6 +367,7 @@ BinaxEngine/
  │   ├── materials/       # .bxmat files
  │   ├── skeletons/       # .bxskel files
  │   ├── animations/      # .bxanim clips
+ │   ├── prefabs/         # .bxprefab assets (created on first save)
  │   ├── audioreverb/     # audioreverbzone_*.bxdata presets
  │   ├── reflection_bakes.bxbake
  │   ├── lighting.bxdata

@@ -6,6 +6,7 @@
 #include "ECS/Components/MaterialComponent.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/LightComponent.h"
+#include "ECS/Components/VolumetricLightShaftComponent.h"
 #include "ECS/Components/NameComponent.h"
 #include "ECS/Components/EditorCameraComponent.h"
 #include "ECS/Components/SkyboxComponent.h"
@@ -105,6 +106,97 @@ BINAX_REFLECT(Binax::LightComponent)
 
     info.Add(&LightComponent::BiasMultiplier, "Bias Multiplier", PropertyKind::Float)
         .SetRange(0.1f, 10.0f).SetSpeed(0.05f);
+}
+
+BINAX_REFLECT(Binax::VolumetricLightShaftComponent)
+{
+    const auto noiseOn = [](const void* obj) -> bool
+    {
+        return static_cast<const VolumetricLightShaftComponent*>(obj)->NoiseEnabled;
+    };
+
+    info.Add(&VolumetricLightShaftComponent::Enabled,     "Enabled",       PropertyKind::Bool);
+    info.Add(&VolumetricLightShaftComponent::LinkToLight, "Link To Light", PropertyKind::Bool);
+
+    info.Add(&VolumetricLightShaftComponent::Tint,      "Tint",       PropertyKind::Color3);
+    info.Add(&VolumetricLightShaftComponent::EdgeTint,  "Edge Tint",  PropertyKind::Color3);
+    info.Add(&VolumetricLightShaftComponent::ColorGradientPower, "Color Gradient Power", PropertyKind::Float)
+        .SetRange(0.1f, 8.0f).SetSpeed(0.05f);
+
+    info.Add(&VolumetricLightShaftComponent::Intensity,  "Intensity",  PropertyKind::Float)
+        .SetRange(0.0f, 10.0f).SetSpeed(0.01f);
+    info.Add(&VolumetricLightShaftComponent::Scattering, "Scattering", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f).SetSpeed(0.01f);
+    info.Add(&VolumetricLightShaftComponent::Extinction, "Extinction", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f).SetSpeed(0.01f);
+    info.Add(&VolumetricLightShaftComponent::Anisotropy, "Anisotropy", PropertyKind::Float)
+        .SetRange(-0.9f, 0.9f).SetSpeed(0.01f);
+    info.Add(&VolumetricLightShaftComponent::DualLobeWeight, "Dual Lobe Weight", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+    info.Add(&VolumetricLightShaftComponent::AmbientFloor, "Ambient Floor", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.005f);
+
+    info.Add(&VolumetricLightShaftComponent::ConeInnerAngle, "Cone Inner Angle", PropertyKind::Float)
+        .SetRange(0.1f, 89.0f).SetSpeed(0.5f);
+    info.Add(&VolumetricLightShaftComponent::ConeOuterAngle, "Cone Outer Angle", PropertyKind::Float)
+        .SetRange(0.1f, 89.0f).SetSpeed(0.5f);
+    info.Add(&VolumetricLightShaftComponent::ConeEdgeSoftness, "Cone Edge Softness", PropertyKind::Float)
+        .SetRange(0.01f, 1.0f).SetSpeed(0.01f);
+    info.Add(&VolumetricLightShaftComponent::FresnelEdgeFade, "Fresnel Edge Fade", PropertyKind::Float)
+        .SetRange(0.0f, 8.0f).SetSpeed(0.05f);
+    info.Add(&VolumetricLightShaftComponent::ApexFade, "Apex Fade", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+
+    info.Add(&VolumetricLightShaftComponent::MaxDistance, "Max Distance", PropertyKind::Float)
+        .SetRange(0.1f, 500.0f).SetSpeed(0.5f);
+    info.Add(&VolumetricLightShaftComponent::StartOffset, "Start Offset", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f).SetSpeed(0.05f);
+    info.Add(&VolumetricLightShaftComponent::DistanceFadeStart, "Distance Fade Start", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+    info.Add(&VolumetricLightShaftComponent::DepthSoftness, "Depth Softness", PropertyKind::Float)
+        .SetRange(0.001f, 5.0f).SetSpeed(0.01f);
+    info.Add(&VolumetricLightShaftComponent::HeightFalloff, "Height Falloff", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f).SetSpeed(0.005f);
+    info.Add(&VolumetricLightShaftComponent::BaseHeight, "Base Height", PropertyKind::Float)
+        .SetRange(-1000.0f, 1000.0f).SetSpeed(0.1f);
+
+    info.Add(&VolumetricLightShaftComponent::NoiseEnabled, "Noise", PropertyKind::Bool);
+    info.Add(&VolumetricLightShaftComponent::NoiseScale, "Noise Scale", PropertyKind::Float)
+        .SetRange(0.01f, 5.0f).SetSpeed(0.005f).SetVisibleWhen(noiseOn);
+    info.Add(&VolumetricLightShaftComponent::NoiseStrength, "Noise Strength", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f).SetVisibleWhen(noiseOn);
+    info.Add(&VolumetricLightShaftComponent::NoiseOctaves, "Noise Octaves", PropertyKind::Int)
+        .SetRange(1.0f, 6.0f).SetVisibleWhen(noiseOn);
+    info.Add(&VolumetricLightShaftComponent::NoiseWind, "Noise Wind", PropertyKind::Vec3)
+        .SetSpeed(0.01f).SetVisibleWhen(noiseOn);
+    info.Add(&VolumetricLightShaftComponent::NoiseContrast, "Noise Contrast", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f).SetSpeed(0.05f).SetVisibleWhen(noiseOn);
+
+    info.Add(&VolumetricLightShaftComponent::StepCount, "Step Count", PropertyKind::Int)
+        .SetRange(4.0f, 64.0f);
+    info.Add(&VolumetricLightShaftComponent::ResolutionScale, "Resolution Scale", PropertyKind::Enum)
+        .SetEnums({
+            { static_cast<int>(VolumetricShaftResolutionScale::Full),    "Full"    },
+            { static_cast<int>(VolumetricShaftResolutionScale::Half),    "Half"    },
+            { static_cast<int>(VolumetricShaftResolutionScale::Quarter), "Quarter" }
+        });
+    info.Add(&VolumetricLightShaftComponent::JitterMode, "Jitter Mode", PropertyKind::Enum)
+        .SetEnums({
+            { static_cast<int>(VolumetricShaftJitterMode::None), "None" },
+            { static_cast<int>(VolumetricShaftJitterMode::IGN),  "IGN"  }
+        });
+
+    info.Add(&VolumetricLightShaftComponent::MaxCascade, "Max Cascade", PropertyKind::Int)
+        .SetRange(0.0f, 4.0f);
+    info.Add(&VolumetricLightShaftComponent::ShadowBias, "Shadow Bias", PropertyKind::Float)
+        .SetRange(0.0f, 0.1f).SetSpeed(0.0002f);
+
+    info.Add(&VolumetricLightShaftComponent::TemporalBlend, "Temporal Blend", PropertyKind::Float)
+        .SetRange(0.0f, 0.98f).SetSpeed(0.01f);
+    info.Add(&VolumetricLightShaftComponent::NeighborhoodClamp, "Neighborhood Clamp", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f).SetSpeed(0.05f);
+    info.Add(&VolumetricLightShaftComponent::BilateralDepthSigma, "Bilateral Depth Sigma", PropertyKind::Float)
+        .SetRange(0.001f, 5.0f).SetSpeed(0.01f);
 }
 
 BINAX_REFLECT(Binax::MeshComponent)
@@ -625,6 +717,7 @@ namespace Binax::Reflect
         cr.Register<MeshComponent>("Mesh Component");
         cr.Register<MaterialComponent>("Material");
         cr.Register<LightComponent>("Light Component");
+        cr.Register<VolumetricLightShaftComponent>("Volumetric Light Shaft");
         cr.Register<CameraComponent>("Camera Component");
         cr.Register<NameComponent>("Name", true, false);
         cr.Register<EntityFlags>("EntityFlags", true, false);
