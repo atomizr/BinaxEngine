@@ -110,6 +110,7 @@ set(SOURCES
     src/Prefab/PrefabSelfTest.cpp
     src/Prefab/PrefabSerializer.cpp
     src/Prefab/PrefabSystem.cpp
+    src/Particles/ParticleSystem.cpp
     src/Reflect/Reflection.cpp
     src/Reflect/ComponentRegistry.cpp
     src/Reflect/EngineReflection.cpp

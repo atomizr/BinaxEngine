@@ -1,0 +1,165 @@
+#version 460 core
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ParticleEmitterGPU {
+    mat4 Model;
+    vec4 ShapeParams;
+    vec4 ShapeExtents;
+    vec4 Direction;
+    vec4 LifeSpeed;
+    vec4 GravityDrag;
+    vec4 Turbulence;
+    vec4 ColorStart;
+    vec4 ColorMid;
+    vec4 ColorEnd;
+    vec4 SizeCurve;
+    vec4 RotationParams;
+    vec4 Collision;
+    vec4 Misc;
+    uvec4 Flags;
+    uvec4 Range;
+    uvec4 Texture;
+    uvec4 Identity;
+};
+
+struct ParticleGPU {
+    vec4 PositionAge;
+    vec4 VelocityLife;
+    vec4 Misc;
+    uvec4 Meta;
+};
+
+layout(std430, binding = 10) readonly buffer Emitters {
+    ParticleEmitterGPU emitters[];
+};
+layout(std430, binding = 11) buffer Particles {
+    ParticleGPU particles[];
+};
+layout(std430, binding = 12) writeonly buffer VisibleParticles {
+    uint visibleIndices[];
+};
+layout(std430, binding = 13) buffer DrawArgs {
+    uint vertexCount;
+    uint instanceCount;
+    uint firstVertex;
+    uint baseInstance;
+} drawArgs;
+
+uniform uint  u_EmitterIndex;
+uniform float u_Dt;
+uniform float u_Time;
+uniform vec3  u_CameraPosition;
+uniform vec4  u_Frustum[6];
+
+float Hash13(vec3 p)
+{
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+float ValueNoise(vec3 p)
+{
+    const vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    const float n000 = Hash13(i + vec3(0.0, 0.0, 0.0));
+    const float n100 = Hash13(i + vec3(1.0, 0.0, 0.0));
+    const float n010 = Hash13(i + vec3(0.0, 1.0, 0.0));
+    const float n110 = Hash13(i + vec3(1.0, 1.0, 0.0));
+    const float n001 = Hash13(i + vec3(0.0, 0.0, 1.0));
+    const float n101 = Hash13(i + vec3(1.0, 0.0, 1.0));
+    const float n011 = Hash13(i + vec3(0.0, 1.0, 1.0));
+    const float n111 = Hash13(i + vec3(1.0, 1.0, 1.0));
+    return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+               mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+}
+
+vec3 Turbulence(vec3 p)
+{
+    return vec3(ValueNoise(p),
+                ValueNoise(p + vec3(37.2, 11.7, 53.1)),
+                ValueNoise(p + vec3(71.3, 97.1, 23.9))) * 2.0 - 1.0;
+}
+
+void main()
+{
+    const uint local = gl_GlobalInvocationID.x;
+    ParticleEmitterGPU e = emitters[u_EmitterIndex];
+    const uint capacity = e.Range.y;
+    if (local >= capacity)
+        return;
+
+    const uint particleIndex = e.Range.x + local;
+    ParticleGPU p = particles[particleIndex];
+    if (p.VelocityLife.w <= 0.0)
+        return;
+
+    p.PositionAge.w += u_Dt;
+    if (p.PositionAge.w >= p.VelocityLife.w)
+    {
+        p.VelocityLife.w = 0.0;
+        particles[particleIndex] = p;
+        return;
+    }
+
+    vec3 pos = p.PositionAge.xyz;
+    vec3 vel = p.VelocityLife.xyz;
+    const bool localSpace = e.Flags.x != 0u;
+
+    vec3 acceleration = e.GravityDrag.xyz;
+    const vec3 origin = localSpace ? vec3(0.0) : e.Model[3].xyz;
+    const vec3 radial = pos - origin;
+    const float radialLength = length(radial);
+    if (radialLength > 1e-5)
+        acceleration += (radial / radialLength) * e.Turbulence.w;
+
+    if (e.Turbulence.x > 0.0)
+    {
+        const vec3 q = pos * e.Turbulence.y +
+                       vec3(u_Time * e.Turbulence.z);
+        acceleration += Turbulence(q) * e.Turbulence.x;
+    }
+
+    vel += acceleration * u_Dt;
+    vel *= exp(-max(e.GravityDrag.w, 0.0) * u_Dt);
+    pos += vel * u_Dt;
+
+    if (e.Collision.x > 0.5 && pos.y < e.Collision.y)
+    {
+        pos.y = e.Collision.y;
+        if (vel.y < 0.0)
+            vel.y = -vel.y * clamp(e.Collision.z, 0.0, 1.0);
+        vel.xz *= max(1.0 - e.Collision.w * u_Dt, 0.0);
+    }
+
+    p.PositionAge.xyz = pos;
+    p.VelocityLife.xyz = vel;
+    particles[particleIndex] = p;
+
+    const vec3 worldPos = localSpace
+        ? (e.Model * vec4(pos, 1.0)).xyz
+        : pos;
+    const float maxSize = max(e.SizeCurve.x, max(e.SizeCurve.y, e.SizeCurve.z));
+    const float radius = max(maxSize * 0.5, 0.001);
+
+    bool visible = true;
+    for (int i = 0; i < 6; ++i)
+    {
+        if (dot(u_Frustum[i].xyz, worldPos) + u_Frustum[i].w < -radius)
+        {
+            visible = false;
+            break;
+        }
+    }
+    if (visible && e.Misc.z > 0.0 &&
+        distance(worldPos, u_CameraPosition) > e.Misc.z + radius)
+        visible = false;
+
+    if (visible)
+    {
+        const uint slot = atomicAdd(drawArgs.instanceCount, 1u);
+        visibleIndices[slot] = particleIndex;
+    }
+}

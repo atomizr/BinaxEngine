@@ -20,6 +20,7 @@
 #include "Renderer/ShadowMap.h"
 #include "Renderer/ShadowCubemap.h"
 #include "Renderer/LightingSettings.h"
+#include "Renderer/ParticleGPU.h"
 
 #include "ECS/Components/VolumetricLightShaftComponent.h"
 
@@ -152,6 +153,10 @@ struct FrameStats
     bool     TaaActive     = false;
 
     bool     PostFXActive  = false;
+
+    uint32_t ParticleEmitters = 0;
+    uint32_t ParticleCapacity = 0;
+    uint32_t ParticlesSpawned = 0;
 };
 
 class DeferredRenderer
@@ -179,7 +184,8 @@ public:
                       const TAAParams& taa = {},
                       const PostProcessSettings& post = {},
                       float timeSeconds = 0.0f,
-                      const FrameRenderData& frameData = {});
+                      const FrameRenderData& frameData = {},
+                      const ParticleFrameData& particles = {});
 
     const GBuffer& GetGBuffer() const { return *m_GBuffer; }
     const FrameStats& GetFrameStats() const { return m_FrameStats; }
@@ -375,6 +381,13 @@ private:
     void InitCullResources();
     void EnsureQuad();
     void EnsureDrawBuffers(uint32_t drawCount);
+    void EnsureParticleResources(uint32_t emitterCount, uint32_t totalParticles);
+    void EnsureParticleDepthCopy(uint32_t width, uint32_t height);
+    void RenderParticles(const ParticleFrameData& particles,
+                         const glm::vec3& cameraPosition,
+                         const glm::mat4& viewMatrix,
+                         const glm::mat4& projectionMatrix,
+                         float timeSeconds);
     void DrawFullscreenQuad();
     void BindBonePalette();
 
@@ -503,6 +516,25 @@ private:
 
     void EnsureHzbTargets(uint32_t width, uint32_t height);
     void BuildHzb();
+
+    // ---- GPU particles: emit compute -> simulate/cull compute -> indirect billboards ----
+    std::unique_ptr<Shader> m_ParticleEmitShader;
+    std::unique_ptr<Shader> m_ParticleSimShader;
+    std::unique_ptr<Shader> m_ParticleShader;
+
+    GLuint m_ParticleSSBO = 0;
+    GLuint m_ParticleEmitterSSBO = 0;
+    GLuint m_ParticleVisibleSSBO = 0;
+    GLuint m_ParticleIndirectSSBO = 0;
+    GLuint m_ParticleVAO = 0;
+    GLuint m_ParticleDepthCopyTex = 0;
+    GLuint m_ParticleDepthCopyFBO = 0;
+    uint32_t m_ParticleCapacity = 0;
+    uint32_t m_ParticleEmitterCapacity = 0;
+    uint32_t m_ParticleDepthCopyWidth = 0;
+    uint32_t m_ParticleDepthCopyHeight = 0;
+    uint64_t m_ParticleLayoutHash = 0;
+    bool m_ParticleLayoutValid = false;
 };
 
 }

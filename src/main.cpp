@@ -57,6 +57,7 @@
 #include "Utils/AssetPaths.h"
 #include "Reflect/EngineReflection.h"
 #include "Prefab/PrefabSelfTest.h"
+#include "Particles/ParticleSystem.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
 #include "ECS/Components/VolumetricLightShaftComponent.h"
 #include "Renderer/ReflectionProbeLibrary.h"
@@ -514,6 +515,7 @@ int main(int argc, char** argv)
         editorUI.SetLightingSettingsPtr(&lightingSettings);
 
         Binax::FrameRenderData frameData;
+        Binax::ParticleFrameData particleFrameData;
         std::vector<Binax::VolumetricLightShaftInstance> shaftInstances;
         shaftInstances.reserve(8);
 
@@ -682,6 +684,12 @@ int main(int argc, char** argv)
             ImGui::Text("Materials:  %u", Binax::MaterialLibrary::Get().GetMaterialCount());
             ImGui::Text("Instances:  %u", Binax::InstanceBuffer::Get().GetCount());
             ImGui::Text("Transparent:%u", (uint32_t)frameData.TransparentInstances.size());
+            {
+                const auto& fs = renderer.GetFrameStats();
+                ImGui::Text("Particles:  %u emitters / %u slots",
+                            fs.ParticleEmitters, fs.ParticleCapacity);
+                ImGui::Text("Particles+: %u spawned / frame", fs.ParticlesSpawned);
+            }
 
             ImGui::End();
             if (!open)
@@ -905,6 +913,8 @@ int main(int argc, char** argv)
 
             Binax::RenderSystem::BuildFrameData(registry, frameData);
             Binax::InstanceBuffer::Get().Upload(frameData.Instances);
+            Binax::ParticleSystem::BuildFrameData(registry, delta,
+                                                   particleFrameData);
 
             collectedLights.clear();
             Binax::RenderSystem::CollectLights(registry, collectedLights);
@@ -1012,7 +1022,8 @@ int main(int argc, char** argv)
                                   frameTAA,
                                   postSettings,
                                   timer.GetElapsed(),
-                                  frameData);
+                                  frameData,
+                                  particleFrameData);
 
             if (editorUI.IsWireframeMode())
             {

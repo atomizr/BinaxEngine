@@ -1,0 +1,194 @@
+#version 460 core
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ParticleEmitterGPU {
+    mat4 Model;
+    vec4 ShapeParams;
+    vec4 ShapeExtents;
+    vec4 Direction;
+    vec4 LifeSpeed;
+    vec4 GravityDrag;
+    vec4 Turbulence;
+    vec4 ColorStart;
+    vec4 ColorMid;
+    vec4 ColorEnd;
+    vec4 SizeCurve;
+    vec4 RotationParams;
+    vec4 Collision;
+    vec4 Misc;
+    uvec4 Flags;
+    uvec4 Range;
+    uvec4 Texture;
+    uvec4 Identity;
+};
+
+struct ParticleGPU {
+    vec4 PositionAge;
+    vec4 VelocityLife;
+    vec4 Misc;
+    uvec4 Meta;
+};
+
+layout(std430, binding = 10) readonly buffer Emitters {
+    ParticleEmitterGPU emitters[];
+};
+layout(std430, binding = 11) writeonly buffer Particles {
+    ParticleGPU particles[];
+};
+
+uniform uint  u_EmitterIndex;
+uniform float u_Time;
+
+const float PI     = 3.141592653589793;
+const float TWO_PI = 6.283185307179586;
+
+uint PcgHash(uint v)
+{
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float Rand(inout uint state)
+{
+    state = PcgHash(state);
+    return float(state & 0x00FFFFFFu) / 16777216.0;
+}
+
+vec3 RandomUnitVector(inout uint state)
+{
+    const float z = Rand(state) * 2.0 - 1.0;
+    const float a = Rand(state) * TWO_PI;
+    const float r = sqrt(max(0.0, 1.0 - z * z));
+    return vec3(r * cos(a), z, r * sin(a));
+}
+
+vec3 EmitShapeOffset(inout uint state, ParticleEmitterGPU e)
+{
+    const uint shape = uint(e.ShapeParams.x + 0.5);
+    const bool surface = e.ShapeExtents.w > 0.5;
+
+    if (shape == 1u || shape == 2u)
+    {
+        // Sphere / hemisphere. Y is up in emitter-local space.
+        vec3 dir = RandomUnitVector(state);
+        if (shape == 2u)
+            dir.y = abs(dir.y);
+        const float outer = max(e.ShapeParams.y, 0.0);
+        const float inner = clamp(e.ShapeParams.z, 0.0, outer);
+        float radius;
+        if (surface)
+            radius = (inner > 0.0 && Rand(state) < 0.5) ? inner : outer;
+        else
+        {
+            const float u = Rand(state);
+            radius = pow(mix(inner * inner * inner, outer * outer * outer, u),
+                         1.0 / 3.0);
+        }
+        return dir * radius;
+    }
+
+    if (shape == 3u)
+    {
+        // Cone: base circle in XZ, height along +Y. The velocity direction is
+        // controlled separately by Direction/SpreadDegrees.
+        const float h = max(e.ShapeParams.w, 0.0);
+        const float y = Rand(state) * h;
+        const float radius = max(e.ShapeParams.y, 0.0) *
+                             (h > 1e-6 ? y / h : 1.0);
+        const float a = Rand(state) * TWO_PI;
+        return vec3(cos(a) * radius, y, sin(a) * radius);
+    }
+
+    if (shape == 4u)
+    {
+        // Box volume, optionally restricted to one of its six faces.
+        const vec3 ext = max(e.ShapeExtents.xyz, vec3(0.0));
+        vec3 p = (vec3(Rand(state), Rand(state), Rand(state)) * 2.0 - 1.0) * ext;
+        if (surface)
+        {
+            const uint face = uint(Rand(state) * 6.0) % 6u;
+            const float s = (face & 1u) == 0u ? -1.0 : 1.0;
+            if (face < 2u)
+                p.x = s * ext.x;
+            else if (face < 4u)
+                p.y = s * ext.y;
+            else
+                p.z = s * ext.z;
+        }
+        return p;
+    }
+
+    if (shape == 5u)
+    {
+        // Flat circle in the XZ plane (disc or ring).
+        const float outer = max(e.ShapeParams.y, 0.0);
+        const float inner = clamp(e.ShapeParams.z, 0.0, outer);
+        float r;
+        if (surface)
+            r = (inner > 0.0 && Rand(state) < 0.5) ? inner : outer;
+        else
+            r = sqrt(mix(inner * inner, outer * outer, Rand(state)));
+        const float a = Rand(state) * TWO_PI;
+        return vec3(cos(a) * r, 0.0, sin(a) * r);
+    }
+    return vec3(0.0);
+}
+
+void Basis(vec3 n, out vec3 tangent, out vec3 bitangent)
+{
+    const vec3 up = abs(n.y) < 0.999 ? vec3(0.0, 1.0, 0.0)
+                                    : vec3(1.0, 0.0, 0.0);
+    tangent = normalize(cross(up, n));
+    bitangent = cross(n, tangent);
+}
+
+void main()
+{
+    const uint local = gl_GlobalInvocationID.x;
+    ParticleEmitterGPU e = emitters[u_EmitterIndex];
+    const uint start = e.Range.x;
+    const uint capacity = e.Range.y;
+    const uint spawnCount = e.Range.z;
+    const uint spawnStart = e.Range.w;
+    if (local >= spawnCount || capacity == 0u)
+        return;
+
+    const uint slot = (spawnStart + local) % capacity;
+    const uint particleIndex = start + slot;
+    uint seed = e.Flags.w ^ (u_EmitterIndex * 0x9E3779B9u) ^
+                (slot * 0x85EBCA6Bu) ^ (spawnStart * 0xC2B2AE35u) ^
+                local ^ uint(max(u_Time, 0.0) * 1000.0);
+
+    const vec3 offset = EmitShapeOffset(seed, e);
+    const vec3 baseDir = normalize(e.Direction.xyz);
+    vec3 tangent, bitangent;
+    Basis(baseDir, tangent, bitangent);
+    const float spread = clamp(e.Direction.w, 0.0, PI);
+    const float cosTheta = mix(cos(spread), 1.0, Rand(seed));
+    const float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+    const float phi = Rand(seed) * TWO_PI;
+    const vec3 localDir = tangent * (cos(phi) * sinTheta) +
+                          bitangent * (sin(phi) * sinTheta) +
+                          baseDir * cosTheta;
+
+    const float speed = mix(e.LifeSpeed.z, e.LifeSpeed.w, Rand(seed));
+    const float lifetime = max(mix(e.LifeSpeed.x, e.LifeSpeed.y, Rand(seed)), 0.01);
+    const float rotation = mix(e.RotationParams.x, e.RotationParams.y, Rand(seed));
+    const float angularVelocity = mix(e.RotationParams.z, e.RotationParams.w, Rand(seed));
+    const float randomValue = Rand(seed);
+
+    const bool localSpace = e.Flags.x != 0u;
+    const vec3 position = localSpace ? offset : (e.Model * vec4(offset, 1.0)).xyz;
+    const vec3 velocity = localSpace
+        ? localDir * speed
+        : (mat3(e.Model) * localDir) * speed;
+
+    ParticleGPU p;
+    p.PositionAge = vec4(position, 0.0);
+    p.VelocityLife = vec4(velocity, lifetime);
+    p.Misc = vec4(rotation, angularVelocity, randomValue, 0.0);
+    p.Meta = uvec4(u_EmitterIndex, 0u, 0u, 0u);
+    particles[particleIndex] = p;
+}

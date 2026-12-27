@@ -24,6 +24,8 @@
 #include "ECS/Components/ScriptComponent.h"
 #include "ECS/Components/CharacterControllerComponent.h"
 #include "ECS/Components/PlayerCameraComponent.h"
+#include "ECS/Components/ParticleSystemComponent.h"
+#include "Renderer/ParticleGPU.h"
 
 using namespace Binax;
 
@@ -703,6 +705,180 @@ BINAX_REFLECT(Binax::PlayerCameraComponent)
                         { return false; });
 }
 
+BINAX_REFLECT(Binax::ParticleSystemComponent)
+{
+    auto visibleWhen = [](std::function<bool(const ParticleSystemComponent&)> pred)
+    {
+        return [pred = std::move(pred)](const void* ptr)
+        {
+            return pred(*static_cast<const ParticleSystemComponent*>(ptr));
+        };
+    };
+    const auto hasBursts = visibleWhen(
+        [](const ParticleSystemComponent& p) { return p.BurstCount > 0; });
+    const auto hasRadius = visibleWhen(
+        [](const ParticleSystemComponent& p)
+        {
+            return p.Shape == ParticleEmissionShape::Sphere ||
+                   p.Shape == ParticleEmissionShape::Hemisphere ||
+                   p.Shape == ParticleEmissionShape::Cone ||
+                   p.Shape == ParticleEmissionShape::Circle;
+        });
+    const auto hasInnerRadius = visibleWhen(
+        [](const ParticleSystemComponent& p)
+        {
+            return p.Shape == ParticleEmissionShape::Sphere ||
+                   p.Shape == ParticleEmissionShape::Hemisphere ||
+                   p.Shape == ParticleEmissionShape::Circle;
+        });
+    const auto hasHeight = visibleWhen(
+        [](const ParticleSystemComponent& p)
+        { return p.Shape == ParticleEmissionShape::Cone; });
+    const auto hasExtents = visibleWhen(
+        [](const ParticleSystemComponent& p)
+        { return p.Shape == ParticleEmissionShape::Box; });
+    const auto hasSurface = visibleWhen(
+        [](const ParticleSystemComponent& p)
+        {
+            return p.Shape == ParticleEmissionShape::Sphere ||
+                   p.Shape == ParticleEmissionShape::Hemisphere ||
+                   p.Shape == ParticleEmissionShape::Box ||
+                   p.Shape == ParticleEmissionShape::Circle;
+        });
+    const auto hasTurbulence = visibleWhen(
+        [](const ParticleSystemComponent& p)
+        { return p.TurbulenceStrength > 0.0f; });
+    const auto hasCollision = visibleWhen(
+        [](const ParticleSystemComponent& p) { return p.GroundCollision; });
+    const auto hasSoftParticles = visibleWhen(
+        [](const ParticleSystemComponent& p) { return p.SoftParticles; });
+    const auto hidden = [](const void*) { return false; };
+    const auto hideRuntime = [&](PropertyInfo& p) -> PropertyInfo&
+    {
+        return p.SetReadOnly().SetTransient().SetVisibleWhen(hidden);
+    };
+
+    info.Add(&ParticleSystemComponent::Enabled, "Enabled", PropertyKind::Bool);
+    info.Add(&ParticleSystemComponent::Emitting, "Emitting", PropertyKind::Bool);
+    info.Add(&ParticleSystemComponent::Looping, "Looping", PropertyKind::Bool);
+    info.Add(&ParticleSystemComponent::Duration, "Duration", PropertyKind::Float)
+        .SetRange(0.05f, 60.0f).SetSpeed(0.05f);
+    info.Add(&ParticleSystemComponent::StartDelay, "Start Delay", PropertyKind::Float)
+        .SetRange(0.0f, 30.0f).SetSpeed(0.05f);
+    info.Add(&ParticleSystemComponent::EmissionRate, "Emission Rate", PropertyKind::Float)
+        .SetRange(0.0f, 2000.0f).SetSpeed(1.0f);
+    info.Add(&ParticleSystemComponent::BurstCount, "Burst Count", PropertyKind::Int)
+        .SetRange(0.0f, 8192.0f).SetSpeed(1.0f);
+    info.Add(&ParticleSystemComponent::BurstTime, "Burst Time", PropertyKind::Float)
+        .SetRange(0.0f, 60.0f).SetSpeed(0.05f).SetVisibleWhen(hasBursts);
+    info.Add(&ParticleSystemComponent::BurstInterval, "Burst Interval", PropertyKind::Float)
+        .SetRange(0.0f, 60.0f).SetSpeed(0.05f).SetVisibleWhen(hasBursts);
+    info.Add(&ParticleSystemComponent::BurstRepeatCount, "Burst Repeat Count", PropertyKind::Int)
+        .SetRange(0.0f, 1000.0f).SetSpeed(1.0f).SetVisibleWhen(hasBursts);
+    info.Add(&ParticleSystemComponent::MaxParticles, "Max Particles", PropertyKind::Int)
+        .SetRange(1.0f, static_cast<float>(kMaxParticlesPerEmitter)).SetSpeed(1.0f);
+    info.Add(&ParticleSystemComponent::RandomSeed, "Random Seed", PropertyKind::Int)
+        .SetSpeed(1.0f);
+
+    info.Add(&ParticleSystemComponent::Shape, "Emission Shape", PropertyKind::Enum)
+        .SetEnums({
+            { static_cast<int>(ParticleEmissionShape::Point),      "Point" },
+            { static_cast<int>(ParticleEmissionShape::Sphere),     "Sphere" },
+            { static_cast<int>(ParticleEmissionShape::Hemisphere), "Hemisphere" },
+            { static_cast<int>(ParticleEmissionShape::Cone),       "Cone (+Y)" },
+            { static_cast<int>(ParticleEmissionShape::Box),        "Box" },
+            { static_cast<int>(ParticleEmissionShape::Circle),     "Circle (XZ)" }
+        });
+    info.Add(&ParticleSystemComponent::ShapeRadius, "Shape Radius", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f).SetSpeed(0.01f).SetVisibleWhen(hasRadius);
+    info.Add(&ParticleSystemComponent::ShapeRadiusInner, "Shape Inner Radius", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f).SetSpeed(0.01f).SetVisibleWhen(hasInnerRadius);
+    info.Add(&ParticleSystemComponent::ShapeHeight, "Shape Height", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f).SetSpeed(0.01f).SetVisibleWhen(hasHeight);
+    info.Add(&ParticleSystemComponent::ShapeExtents, "Shape Extents", PropertyKind::Vec3)
+        .SetSpeed(0.01f).SetVisibleWhen(hasExtents);
+    info.Add(&ParticleSystemComponent::EmitFromSurface, "Emit From Surface", PropertyKind::Bool)
+        .SetVisibleWhen(hasSurface);
+    info.Add(&ParticleSystemComponent::Direction, "Direction", PropertyKind::Vec3)
+        .SetSpeed(0.05f);
+    info.Add(&ParticleSystemComponent::SpreadDegrees, "Spread (deg)", PropertyKind::Float)
+        .SetRange(0.0f, 180.0f).SetSpeed(0.5f);
+    info.Add(&ParticleSystemComponent::LocalSpace, "Local Space", PropertyKind::Bool);
+
+    info.Add(&ParticleSystemComponent::LifetimeMin, "Lifetime Min", PropertyKind::Float)
+        .SetRange(0.01f, 60.0f).SetSpeed(0.05f);
+    info.Add(&ParticleSystemComponent::LifetimeMax, "Lifetime Max", PropertyKind::Float)
+        .SetRange(0.01f, 60.0f).SetSpeed(0.05f);
+    info.Add(&ParticleSystemComponent::SpeedMin, "Speed Min", PropertyKind::Float)
+        .SetRange(0.0f, 50.0f).SetSpeed(0.05f);
+    info.Add(&ParticleSystemComponent::SpeedMax, "Speed Max", PropertyKind::Float)
+        .SetRange(0.0f, 50.0f).SetSpeed(0.05f);
+    info.Add(&ParticleSystemComponent::Gravity, "Gravity", PropertyKind::Vec3)
+        .SetSpeed(0.1f);
+    info.Add(&ParticleSystemComponent::Drag, "Drag", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f).SetSpeed(0.01f);
+    info.Add(&ParticleSystemComponent::RadialAcceleration, "Radial Acceleration", PropertyKind::Float)
+        .SetRange(-50.0f, 50.0f).SetSpeed(0.1f);
+    info.Add(&ParticleSystemComponent::TurbulenceStrength, "Turbulence Strength", PropertyKind::Float)
+        .SetRange(0.0f, 50.0f).SetSpeed(0.1f);
+    info.Add(&ParticleSystemComponent::TurbulenceFrequency, "Turbulence Frequency", PropertyKind::Float)
+        .SetRange(0.01f, 10.0f).SetSpeed(0.05f).SetVisibleWhen(hasTurbulence);
+    info.Add(&ParticleSystemComponent::TurbulenceSpeed, "Turbulence Speed", PropertyKind::Float)
+        .SetRange(0.0f, 10.0f).SetSpeed(0.05f).SetVisibleWhen(hasTurbulence);
+
+    info.Add(&ParticleSystemComponent::GroundCollision, "Ground Collision", PropertyKind::Bool);
+    info.Add(&ParticleSystemComponent::GroundHeight, "Ground Height", PropertyKind::Float)
+        .SetRange(-100.0f, 100.0f).SetSpeed(0.05f).SetVisibleWhen(hasCollision);
+    info.Add(&ParticleSystemComponent::Restitution, "Restitution", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f).SetVisibleWhen(hasCollision);
+    info.Add(&ParticleSystemComponent::GroundFriction, "Ground Friction", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f).SetVisibleWhen(hasCollision);
+
+    info.Add(&ParticleSystemComponent::ColorStart, "Color Start", PropertyKind::Color4);
+    info.Add(&ParticleSystemComponent::ColorMid, "Color Mid", PropertyKind::Color4);
+    info.Add(&ParticleSystemComponent::ColorEnd, "Color End", PropertyKind::Color4);
+    info.Add(&ParticleSystemComponent::ColorMidPoint, "Color/Size Mid Point", PropertyKind::Float)
+        .SetRange(0.01f, 0.99f).SetSpeed(0.01f);
+    info.Add(&ParticleSystemComponent::SizeStart, "Size Start", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f).SetSpeed(0.01f);
+    info.Add(&ParticleSystemComponent::SizeMid, "Size Mid", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f).SetSpeed(0.01f);
+    info.Add(&ParticleSystemComponent::SizeEnd, "Size End", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f).SetSpeed(0.01f);
+    info.Add(&ParticleSystemComponent::RotationMinDegrees, "Rotation Min (deg)", PropertyKind::Float)
+        .SetRange(-360.0f, 360.0f).SetSpeed(1.0f);
+    info.Add(&ParticleSystemComponent::RotationMaxDegrees, "Rotation Max (deg)", PropertyKind::Float)
+        .SetRange(-360.0f, 360.0f).SetSpeed(1.0f);
+    info.Add(&ParticleSystemComponent::AngularVelocityMinDegrees, "Angular Velocity Min", PropertyKind::Float)
+        .SetRange(-720.0f, 720.0f).SetSpeed(1.0f);
+    info.Add(&ParticleSystemComponent::AngularVelocityMaxDegrees, "Angular Velocity Max", PropertyKind::Float)
+        .SetRange(-720.0f, 720.0f).SetSpeed(1.0f);
+    info.Add(&ParticleSystemComponent::EdgeSoftness, "Edge Softness", PropertyKind::Float)
+        .SetRange(0.05f, 1.0f).SetSpeed(0.01f);
+    info.Add(&ParticleSystemComponent::Intensity, "Intensity", PropertyKind::Float)
+        .SetRange(0.0f, 20.0f).SetSpeed(0.05f);
+    info.Add(&ParticleSystemComponent::BlendMode, "Blend Mode", PropertyKind::Enum)
+        .SetEnums({
+            { static_cast<int>(ParticleBlendMode::Alpha),    "Alpha" },
+            { static_cast<int>(ParticleBlendMode::Additive), "Additive" }
+        });
+    info.Add(&ParticleSystemComponent::SoftParticles, "Soft Particles", PropertyKind::Bool);
+    info.Add(&ParticleSystemComponent::SoftDistance, "Soft Distance", PropertyKind::Float)
+        .SetRange(0.01f, 10.0f).SetSpeed(0.01f).SetVisibleWhen(hasSoftParticles);
+    info.Add(&ParticleSystemComponent::MaxRenderDistance, "Max Render Distance", PropertyKind::Float)
+        .SetRange(0.0f, 500.0f).SetSpeed(0.5f);
+    info.Add(&ParticleSystemComponent::TexturePath, "Texture", PropertyKind::Asset)
+        .SetAssetType("Texture");
+
+    hideRuntime(info.Add(&ParticleSystemComponent::RuntimeStarted, "Runtime Started", PropertyKind::Bool));
+    hideRuntime(info.Add(&ParticleSystemComponent::DelayRemaining, "Delay Remaining", PropertyKind::Float));
+    hideRuntime(info.Add(&ParticleSystemComponent::CycleTime, "Cycle Time", PropertyKind::Float));
+    hideRuntime(info.Add(&ParticleSystemComponent::EmissionAccumulator, "Emission Accumulator", PropertyKind::Float));
+    hideRuntime(info.Add(&ParticleSystemComponent::BurstsFired, "Bursts Fired", PropertyKind::Int));
+    hideRuntime(info.Add(&ParticleSystemComponent::SystemTime, "System Time", PropertyKind::Float));
+    hideRuntime(info.Add(&ParticleSystemComponent::EmissionCursor, "Emission Cursor", PropertyKind::UInt));
+}
+
 namespace Binax::Reflect
 {
     void RegisterEngineComponents()
@@ -736,5 +912,6 @@ namespace Binax::Reflect
         cr.Register<ScriptComponent>("Script");
         cr.Register<PlayerCameraComponent>("Player Camera");
         cr.Register<CharacterControllerComponent>("Character Controller");
+        cr.Register<ParticleSystemComponent>("Particle System");
     }
 }

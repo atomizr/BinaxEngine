@@ -51,6 +51,7 @@
 #include "ECS/Components/PrefabInstanceComponent.h"
 #include "Prefab/PrefabSystem.h"
 #include "Prefab/PrefabSerializer.h"
+#include "Particles/ParticleSystem.h"
 #include "Serialization/MaterialSerializer.h"
 #include "Serialization/PostProcessSerializer.h"
 #include "Utils/AssetPaths.h"
@@ -2243,6 +2244,28 @@ void EditorUI::DrawInspector()
                 if (ImGui::IsItemActivated())
                     m_EditGestureActive = true;
             }
+        }
+        if (entry.Name == "Particle System" &&
+            m_Registry.any_of<ParticleSystemComponent>(m_SelectedEntity))
+        {
+            auto& ps = m_Registry.get<ParticleSystemComponent>(m_SelectedEntity);
+            ImGui::Separator();
+            ImGui::TextDisabled("GPU ring cursor: %u  |  slots: %d",
+                                ps.EmissionCursor,
+                                std::clamp(ps.MaxParticles, 1,
+                                           static_cast<int>(kMaxParticlesPerEmitter)));
+            ImGui::TextDisabled("Cycle: %.2f / %.2f s  |  bursts fired: %d",
+                                ps.CycleTime, std::max(ps.Duration, 0.01f),
+                                ps.BurstsFired);
+            if (ImGui::SmallButton("Restart Emission"))
+            {
+                ResetParticleRuntime(ps);
+                Notify(ImGuiToastType_Info, 1800, "Particle emission restarted");
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Resets emission timing, bursts and the start delay.\n"
+                                  "Already alive particles finish their lifetime normally.");
+            ImGui::TextDisabled("Spawn, simulate, cull and indirect draw run on the GPU.");
         }
         if (entry.Name == "Rigidbody" &&
             m_Registry.any_of<RigidbodyComponent>(m_SelectedEntity))

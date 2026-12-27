@@ -97,6 +97,13 @@ DeferredRenderer::~DeferredRenderer()
     if (m_ShaftEBO)         glDeleteBuffers(1, &m_ShaftEBO);
     if (m_ShaftVBO)         glDeleteBuffers(1, &m_ShaftVBO);
     if (m_ShaftVAO)         glDeleteVertexArrays(1, &m_ShaftVAO);
+    if (m_ParticleSSBO)          glDeleteBuffers(1, &m_ParticleSSBO);
+    if (m_ParticleEmitterSSBO)   glDeleteBuffers(1, &m_ParticleEmitterSSBO);
+    if (m_ParticleVisibleSSBO)   glDeleteBuffers(1, &m_ParticleVisibleSSBO);
+    if (m_ParticleIndirectSSBO)  glDeleteBuffers(1, &m_ParticleIndirectSSBO);
+    if (m_ParticleVAO)           glDeleteVertexArrays(1, &m_ParticleVAO);
+    if (m_ParticleDepthCopyTex)  glDeleteTextures(1, &m_ParticleDepthCopyTex);
+    if (m_ParticleDepthCopyFBO)  glDeleteFramebuffers(1, &m_ParticleDepthCopyFBO);
 }
 
 void DeferredRenderer::InitCullResources()
@@ -407,6 +414,27 @@ void DeferredRenderer::InitShaders()
         m_FrustumCullingEnabled = false;
         BINAX_LOG_WARN("Frustum culling disabled — compute shader failed: {0}", e.what());
     }
+
+    try
+    {
+        m_ParticleEmitShader = Shader::FromFiles(
+            Paths::Resolve(dir + "particle_emit.comp"),
+            Paths::Resolve(dir + "particle_emit.comp"), Shader::Stage::Compute);
+        m_ParticleSimShader = Shader::FromFiles(
+            Paths::Resolve(dir + "particle_sim.comp"),
+            Paths::Resolve(dir + "particle_sim.comp"), Shader::Stage::Compute);
+        m_ParticleShader = Shader::FromFiles(
+            Paths::Resolve(dir + "particle.vert"),
+            Paths::Resolve(dir + "particle.frag"));
+        BINAX_LOG_INFO("GPU particles: emit, simulate/cull and billboard shaders loaded");
+    }
+    catch (const std::exception& e)
+    {
+        m_ParticleEmitShader.reset();
+        m_ParticleSimShader.reset();
+        m_ParticleShader.reset();
+        BINAX_LOG_ERROR("GPU particles disabled — shader failed: {0}", e.what());
+    }
 }
 
 void DeferredRenderer::EnsureDrawBuffers(uint32_t drawCount)
@@ -441,6 +469,97 @@ void DeferredRenderer::EnsureDrawBuffers(uint32_t drawCount)
         glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(glm::mat4), &dummy, GL_STATIC_DRAW);
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
     }
+}
+
+void DeferredRenderer::EnsureParticleResources(uint32_t emitterCount,
+                                                uint32_t totalParticles)
+{
+    if (totalParticles > m_ParticleCapacity)
+    {
+        uint32_t cap = m_ParticleCapacity == 0 ? 4096u : m_ParticleCapacity;
+        while (cap < totalParticles)
+            cap *= 2u;
+        m_ParticleCapacity = cap;
+
+        if (m_ParticleSSBO == 0)
+            glGenBuffers(1, &m_ParticleSSBO);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ParticleSSBO);
+        glBufferData(GL_SHADER_STORAGE_BUFFER,
+                     static_cast<GLsizeiptr>(cap * sizeof(ParticleGPU)),
+                     nullptr, GL_DYNAMIC_DRAW);
+
+        if (m_ParticleVisibleSSBO == 0)
+            glGenBuffers(1, &m_ParticleVisibleSSBO);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ParticleVisibleSSBO);
+        glBufferData(GL_SHADER_STORAGE_BUFFER,
+                     static_cast<GLsizeiptr>(cap * sizeof(uint32_t)),
+                     nullptr, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+        m_ParticleLayoutValid = false;
+    }
+
+    if (emitterCount > m_ParticleEmitterCapacity)
+    {
+        uint32_t cap = m_ParticleEmitterCapacity == 0 ? 16u : m_ParticleEmitterCapacity;
+        while (cap < emitterCount)
+            cap *= 2u;
+        m_ParticleEmitterCapacity = cap;
+
+        if (m_ParticleEmitterSSBO == 0)
+            glGenBuffers(1, &m_ParticleEmitterSSBO);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ParticleEmitterSSBO);
+        glBufferData(GL_SHADER_STORAGE_BUFFER,
+                     static_cast<GLsizeiptr>(cap * sizeof(ParticleEmitterGPU)),
+                     nullptr, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    }
+
+    if (m_ParticleIndirectSSBO == 0)
+    {
+        glGenBuffers(1, &m_ParticleIndirectSSBO);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ParticleIndirectSSBO);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, 4 * sizeof(uint32_t),
+                     nullptr, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    }
+
+    if (m_ParticleVAO == 0)
+        glGenVertexArrays(1, &m_ParticleVAO);
+}
+
+void DeferredRenderer::EnsureParticleDepthCopy(uint32_t width, uint32_t height)
+{
+    if (m_ParticleDepthCopyTex != 0 &&
+        m_ParticleDepthCopyWidth == width &&
+        m_ParticleDepthCopyHeight == height)
+        return;
+
+    if (m_ParticleDepthCopyTex == 0)
+        glGenTextures(1, &m_ParticleDepthCopyTex);
+    glBindTexture(GL_TEXTURE_2D, m_ParticleDepthCopyTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8,
+                 static_cast<GLsizei>(width), static_cast<GLsizei>(height),
+                 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    if (m_ParticleDepthCopyFBO == 0)
+        glGenFramebuffers(1, &m_ParticleDepthCopyFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_ParticleDepthCopyFBO);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                           GL_TEXTURE_2D, m_ParticleDepthCopyTex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+        BINAX_LOG_ERROR("Particle depth-copy framebuffer incomplete: {0:x}", status);
+
+    m_ParticleDepthCopyWidth = width;
+    m_ParticleDepthCopyHeight = height;
 }
 
 void DeferredRenderer::GeometryPass(FrameRenderData& frame,
@@ -1062,7 +1181,8 @@ void DeferredRenderer::LightingPass(
     const TAAParams& taa,
     const PostProcessSettings& post,
     float timeSeconds,
-    const FrameRenderData& frameData)
+    const FrameRenderData& frameData,
+    const ParticleFrameData& particles)
 {
     const uint32_t targetW = width  ? width  : m_GBuffer->GetWidth();
     const uint32_t targetH = height ? height : m_GBuffer->GetHeight();
@@ -1281,6 +1401,8 @@ void DeferredRenderer::LightingPass(
     ForwardTransparentPass(frameData, cameraPosition,
                            viewMatrix, projectionMatrix,
                            lights, skybox);
+    RenderParticles(particles, cameraPosition, viewMatrix, projectionMatrix,
+                    timeSeconds);
 
     
     if (post.Enabled && post.VolumetricFogEnabled)
@@ -2297,6 +2419,205 @@ void DeferredRenderer::ForwardTransparentPass(
                            GL_TEXTURE_2D, 0, 0);
     m_HDRFBO->Unbind();
 }
+
+void DeferredRenderer::RenderParticles(const ParticleFrameData& particles,
+                                       const glm::vec3& cameraPosition,
+                                       const glm::mat4& viewMatrix,
+                                       const glm::mat4& projectionMatrix,
+                                       float timeSeconds)
+{
+    m_FrameStats.ParticleEmitters =
+        static_cast<uint32_t>(particles.Emitters.size());
+    m_FrameStats.ParticleCapacity = 0;
+    m_FrameStats.ParticlesSpawned = particles.SpawnedThisFrame;
+
+    if (particles.Emitters.empty() || !m_ParticleEmitShader ||
+        !m_ParticleSimShader || !m_ParticleShader)
+    {
+        m_ParticleLayoutValid = false;
+        return;
+    }
+
+    const ParticleEmitterGPU& last = particles.Emitters.back();
+    const uint32_t totalParticles = last.Range.x + last.Range.y;
+    if (totalParticles == 0)
+    {
+        m_ParticleLayoutValid = false;
+        return;
+    }
+    m_FrameStats.ParticleCapacity = totalParticles;
+
+    EnsureParticleResources(static_cast<uint32_t>(particles.Emitters.size()),
+                            totalParticles);
+
+    uint64_t layoutHash = 1469598103934665603ull;
+    auto mixLayout = [&layoutHash](uint32_t value)
+    {
+        layoutHash ^= value;
+        layoutHash *= 1099511628211ull;
+    };
+    for (const ParticleEmitterGPU& emitter : particles.Emitters)
+    {
+        mixLayout(emitter.Identity.x);
+        mixLayout(emitter.Identity.y);
+        mixLayout(emitter.Range.x);
+        mixLayout(emitter.Range.y);
+    }
+    mixLayout(static_cast<uint32_t>(particles.Emitters.size()));
+
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ParticleEmitterSSBO);
+    glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0,
+                    static_cast<GLsizeiptr>(
+                        particles.Emitters.size() * sizeof(ParticleEmitterGPU)),
+                    particles.Emitters.data());
+
+    const bool layoutChanged =
+        !m_ParticleLayoutValid || layoutHash != m_ParticleLayoutHash;
+    if (layoutChanged)
+    {
+        // Entity order/capacities changed. The GPU buffer is partitioned by
+        // emitter, so drop all old particle state and let the new layout start
+        // with dead particles.
+        const GLuint zero = 0u;
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ParticleSSBO);
+        glClearBufferSubData(GL_SHADER_STORAGE_BUFFER, GL_R32UI, 0,
+                             static_cast<GLsizeiptr>(totalParticles *
+                                                     sizeof(ParticleGPU)),
+                             GL_RED_INTEGER, GL_UNSIGNED_INT, &zero);
+        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+        m_ParticleLayoutHash = layoutHash;
+        m_ParticleLayoutValid = true;
+    }
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+
+    const uint32_t drawArgs[4] = { 6u, 0u, 0u, 0u };
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, m_ParticleIndirectSSBO);
+    glBufferSubData(GL_DRAW_INDIRECT_BUFFER, 0, sizeof(drawArgs), drawArgs);
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 10, m_ParticleEmitterSSBO);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, m_ParticleSSBO);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 12, m_ParticleVisibleSSBO);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 13, m_ParticleIndirectSSBO);
+
+    // Pass 1: emit. Each particle's random seed only depends on emitter/slot/
+    // cursor/time, so the CPU never has to know individual particle data.
+    m_ParticleEmitShader->Bind();
+    m_ParticleEmitShader->SetFloat("u_Time", timeSeconds);
+    for (std::size_t i = 0; i < particles.Emitters.size(); ++i)
+    {
+        const uint32_t spawnCount = particles.Emitters[i].Range.z;
+        if (spawnCount == 0)
+            continue;
+        m_ParticleEmitShader->SetUInt("u_EmitterIndex",
+                                      static_cast<uint32_t>(i));
+        const uint32_t groups =
+            (spawnCount + kParticleWorkGroupSize - 1u) /
+            kParticleWorkGroupSize;
+        glDispatchCompute(groups, 1, 1);
+    }
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+    m_ParticleEmitShader->Unbind();
+
+    // Pass 2: simulate, simulate-space collision, frustum/distance cull and
+    // compact visible particle indices atomically into one indirect draw.
+    const Frustum frustum =
+        Frustum::FromViewProjection(projectionMatrix * viewMatrix);
+    m_ParticleSimShader->Bind();
+    m_ParticleSimShader->SetFloat("u_Dt", particles.DeltaTime);
+    m_ParticleSimShader->SetFloat("u_Time", timeSeconds);
+    m_ParticleSimShader->SetVec3("u_CameraPosition", cameraPosition);
+    for (int i = 0; i < 6; ++i)
+        m_ParticleSimShader->SetVec4("u_Frustum[" + std::to_string(i) + "]",
+                                     frustum.Planes[i]);
+    for (std::size_t i = 0; i < particles.Emitters.size(); ++i)
+    {
+        const uint32_t capacity = particles.Emitters[i].Range.y;
+        if (capacity == 0)
+            continue;
+        m_ParticleSimShader->SetUInt("u_EmitterIndex",
+                                     static_cast<uint32_t>(i));
+        const uint32_t groups =
+            (capacity + kParticleWorkGroupSize - 1u) /
+            kParticleWorkGroupSize;
+        glDispatchCompute(groups, 1, 1);
+    }
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
+    m_ParticleSimShader->Unbind();
+
+    const uint32_t width = m_GBuffer->GetWidth();
+    const uint32_t height = m_GBuffer->GetHeight();
+
+    // Copy opaque depth before HDR samples it. Sampling the G-Buffer depth
+    // texture while it is attached to the particle target would be a feedback
+    // loop on strict drivers.
+    EnsureParticleDepthCopy(width, height);
+    const GLboolean scissorWasEnabled = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissorWasEnabled)
+        glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_GBuffer->GetFramebufferID());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_ParticleDepthCopyFBO);
+    glBlitFramebuffer(0, 0, static_cast<GLint>(width),
+                      static_cast<GLint>(height),
+                      0, 0, static_cast<GLint>(width),
+                      static_cast<GLint>(height),
+                      GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (scissorWasEnabled)
+        glEnable(GL_SCISSOR_TEST);
+
+    m_HDRFBO->Bind();
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                           GL_TEXTURE_2D, m_GBuffer->GetDepthAttachment(), 0);
+    glViewport(0, 0, static_cast<GLsizei>(width),
+               static_cast<GLsizei>(height));
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_CULL_FACE);
+
+    glActiveTexture(GL_TEXTURE0 + 11);
+    glBindTexture(GL_TEXTURE_2D, m_ParticleDepthCopyTex);
+    glActiveTexture(GL_TEXTURE0);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 10, m_ParticleEmitterSSBO);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, m_ParticleSSBO);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 12, m_ParticleVisibleSSBO);
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, m_ParticleIndirectSSBO);
+
+    const float projC = projectionMatrix[2][2];
+    const float projD = projectionMatrix[3][2];
+    const float nearPlane = (projC != 1.0f) ? projD / (projC - 1.0f) : 0.1f;
+    const float farPlane = (projC != -1.0f) ? projD / (projC + 1.0f) : 100.0f;
+
+    m_ParticleShader->Bind();
+    m_ParticleShader->SetMat4("u_View", viewMatrix);
+    m_ParticleShader->SetMat4("u_Projection", projectionMatrix);
+    m_ParticleShader->SetInt("u_SceneDepth", 11);
+    m_ParticleShader->SetVec2(
+        "u_Resolution", glm::vec2(static_cast<float>(width),
+                                  static_cast<float>(height)));
+    m_ParticleShader->SetFloat("u_Near", nearPlane);
+    m_ParticleShader->SetFloat("u_Far", farPlane);
+
+    glBindVertexArray(m_ParticleVAO);
+    glDrawArraysIndirect(GL_TRIANGLES, nullptr);
+    glBindVertexArray(0);
+    m_ParticleShader->Unbind();
+
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+    glActiveTexture(GL_TEXTURE0 + 11);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                           GL_TEXTURE_2D, 0, 0);
+    m_HDRFBO->Unbind();
+}
+
 void DeferredRenderer::RenderOutlinePass(const FrameRenderData &frame,
                                          const std::vector<entt::entity> &selectedEntities,
                                          const glm::mat4 &viewMatrix,
@@ -2434,6 +2755,9 @@ void DeferredRenderer::ReloadShaders()
     reloadSafe(m_TAAShader);
     reloadSafe(m_TonemapShader);
     reloadSafe(m_CullShader);
+    reloadSafe(m_ParticleEmitShader);
+    reloadSafe(m_ParticleSimShader);
+    reloadSafe(m_ParticleShader);
     reloadSafe(m_MotionBlurShader);
     reloadSafe(m_BloomDownShader);
     reloadSafe(m_BloomUpShader);
