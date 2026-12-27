@@ -2,7 +2,7 @@
 
 <p align="center">
 <b>A custom game engine and editor built with C++20 / OpenGL 4.6</b><br>
-Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes · ECS · GPU-driven pipeline · Skeletal animation · Jolt physics · Prefabs · Ragdoll · Lua scripting · Built-in scene editor
+Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes · ECS · GPU-driven pipeline · GPU particles · Skeletal animation · Jolt physics · Prefabs · Ragdoll · Lua scripting · Built-in scene editor
 </p>
 
 <p align="center">
@@ -37,6 +37,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Reflection probes** — box zones, parallax-corrected box projection, bake into a cubemap array (up to 4 probes, 128–1024 px), optional skybox in the bake, binary persistence to `.bxbake`.
 - **Materials** — shader types `Lit` / `Simple Lit` / `Unlit`; blend modes `Opaque` / `Alpha Test` / `Transparent` (sorted forward pass); bindless textures (`GL_ARB_bindless_texture`).
 - **GPU-driven pipeline** — compute-shader frustum culling per instance-group, `glMultiDrawElementsIndirectCount`, SSBOs for instances / materials / meshes / bone palettes / draw templates.
+- **GPU particles** — `ParticleSystemComponent` with compute emission, GPU simulation and culling, atomic visible-particle compaction and one indirect billboard draw. Settings live in shared SSBOs; optional bindless sprites, soft particles and horizontal plane collision. See **GPU Particles** below.
 - **Post-processing** — ACES / Reinhard / Filmic / AgX / Linear tonemapping, TAA (Halton jitter + YCoCg neighbourhood clip), FXAA, bloom (13-tap downsample + tent upsample), motion blur with depth rejection, vignette, film grain, chromatic aberration, lens distortion, distance fog, full colour grading (lift/gamma/gain).
 - **Selection outline** — screen-space dilate sharing G-Buffer depth for correct occlusion.
 - **Wireframe overlay** — editor-only debug view with adjustable colour and opacity.
@@ -106,6 +107,17 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Snapshot model** — instance edits (transform, components, hierarchy) are stored in the scene as overrides. Re-saving the asset does **not** retroactively change existing instances; newly instantiated copies use the latest file. Nested prefabs are flattened on save.
 - **Headless smoke test** — `BinaxEngine.exe --selftest-prefabs` covers save/load, validation, spawn, scene round-trip, destroy and error paths.
 
+### GPU Particles
+- **Component** — `ParticleSystemComponent` (shown as **Particle System** in the Inspector) can be added to any entity. All settings are reflected and persist in `.bxlvl` scenes and `.bxprefab` assets; runtime emission state is transient.
+- **Emission** — continuous rate, start delay, duration, looping, per-emitter random seed and up to a 1–8192 particle ring buffer. Bursts have a time, count, interval and repeat count.
+- **Shapes** — Point, Sphere, Hemisphere, Cone (`+Y`), Box and Circle (`XZ`). Sphere/hemisphere/circle support inner radius, cone has height, box has extents; emission can be restricted to the surface. `Direction` and `Spread (deg)` control the initial velocity cone.
+- **Simulation (GPU)** — lifetime/speed ranges, gravity vector, drag, radial acceleration and 3D value-noise turbulence. Supports Local or World Space, plus optional collision with a horizontal plane (height, restitution, friction).
+- **Appearance** — start/mid/end RGBA colours and sizes with a shared midpoint, initial rotation and angular-velocity ranges, intensity, edge softness, **Alpha** or **Additive** blending, optional bindless RGBA sprite texture, max render distance and soft particles against scene depth.
+- **Pipeline** — the CPU only advances emission timing and packs emitter descriptors. `particle_emit.comp` spawns particles with per-particle randomisation; `particle_sim.comp` integrates motion, applies plane collision and culls by frustum + max distance. Visible particle indices are compacted atomically into a single `glDrawArraysIndirect` call. `particle.vert` builds camera-facing rotated billboards from `gl_VertexID` without vertex buffers.
+- **Rendering** — particles draw into the HDR target after transparent meshes and before volumetric fog. They depth-test against G-Buffer depth (no depth writes), use premultiplied blending and can fade into opaque geometry with soft particles.
+- **Storage / limits** — global pool of 131072 slots (up to 8192 per emitter); 64-byte particle records and 336-byte emitter descriptors live in SSBOs. Emission uses a 0.1 s frame-delta clamp. Adding/removing/reordering emitters or changing their capacity reinitialises the GPU pool.
+- **Editor** — the Inspector exposes the full setting set, live cycle/burst/ring-cursor readout and a **Restart Emission** button; the Stats overlay reports active emitters, allocated slots and particles spawned per frame.
+
 ### Scripting — Lua 5.4 + sol2
 - `ScriptEngine` — sandboxed Lua state with base/math/string/table/utf8 libraries; `dofile`/`loadfile` disabled for security.
 - `ScriptComponent` — attach a `.lua` file to any entity; public `Properties` table is auto-extracted and exposed in the Inspector with type inference (bool, int, float, Vec3, Color3, String).
@@ -124,8 +136,8 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Protected entities — system entities (EditorCamera, Skybox, PostProcessingCfg) cannot be destroyed or modified from Lua.
 
 ### Architecture
-- **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `PrefabInstanceComponent`.
-- **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing + palette upload), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`.
+- **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `ParticleSystemComponent`, `PrefabInstanceComponent`.
+- **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing + palette upload), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`, `ParticleSystem` (emission schedule → GPU descriptor bridge).
 - **Custom reflection** (`BINAX_REFLECT`) with per-field ranges, speeds, enum tables, asset types, read-only/transient flags and `VisibleWhen` predicates — drives both the Inspector and serialization automatically.
 - **JobSystem** — worker pool with `ParallelFor(count, grainSize, fn)`, live worker-count control.
 - **Serialization** — scene `.bxlvl` (v4), prefabs `.bxprefab` (v1), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, audio reverb presets `audioreverbzone_*.bxdata`; binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
@@ -134,13 +146,13 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 ### Editor
 - Modern dark theme with a white accent, OKLAB colour interpolation, animated UI via [ImAnim](https://github.com/SoufianeKHIAT/im_anim).
 - Hierarchy with drag-and-drop reparenting, search, multi-select, per-object enable/disable, context menus (save as prefab / duplicate / delete / unparent / import animation).
-- Reflection-driven Inspector with custom sections for Material, Reflection Probe, Animator, Rigidbody, Colliders, Ragdoll, Audio Source, Audio Reverb Zone, Script, Character Controller and Player Camera.
+- Reflection-driven Inspector with custom sections for Material, Reflection Probe, Animator, Rigidbody, Colliders, Ragdoll, Audio Source, Audio Reverb Zone, Script, Character Controller, Player Camera and GPU particle runtime readout (**Restart Emission**).
 - Viewport gizmos ([ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo)) — translate / rotate / scale, world/local toggle, grid snapping.
 - Debug gizmos — lights (point range circles, spot cones, directional arrows), reflection probe boxes, collider wireframes, audio range spheres, reverb zone boxes (inner + fade shell), camera frustums, ragdoll capsules.
 - Object picking by reading the G-Buffer position (no CPU raycasts).
 - Asset Browser with thumbnail previews, asset categories (including **Prefabs**) and viewport drag-and-drop; material editor; in-editor shader editor (F4) with syntax highlighting and hot reload; embedded console (`~`) backed by an 8192-entry ring-buffer spdlog sink.
 - Import dialog — bounds preview, auto-fit / original / custom scale, floor recentering, UV and normal flip fix-ups, skinned-model detection.
-- Stats overlay — FPS graph, frame budget bar, draw calls, vertices, triangles, visible/culled instances, TAA/PostFX state, physics bodies and step time, animation worker slider, Lua script count and timing, audio sound count.
+- Stats overlay — FPS graph, frame budget bar, draw calls, vertices, triangles, visible/culled instances, particle emitters/slots/spawn count, TAA/PostFX state, physics bodies and step time, animation worker slider, Lua script count and timing, audio sound count.
 - Toast notifications ([imgui-notify](https://github.com/patrickcjk/imgui-notify) + Font Awesome 5).
 - Discard-changes confirmation dialog on scene load.
 - Wireframe overlay mode (Z key) with adjustable colour and opacity.
@@ -171,6 +183,9 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 | Build System | CMake 3.20+ |
 
 ## 🆕 Recently Added
+
+### GPU Particle System
+- `ParticleSystemComponent` with full emitter, simulation, appearance and rendering settings; compute-based emission/simulation/culling; indirect camera-facing billboards; SSBO particle pool; optional bindless sprites, soft particles and plane collision; Inspector runtime readout and scene/prefab persistence. See **GPU Particles** above for the feature list and current limitations.
 
 ### Prefabs (`.bxprefab`)
 - Versioned JSON prefab assets, hierarchy authoring from the editor, Asset Browser placement, runtime instantiate/destroy, scene and undo/redo persistence, inspector tools, a Lua API and a headless self-test. See the Prefabs section above for format and API details.
@@ -251,6 +266,12 @@ Honest list of what is wired up but not finished:
 - `TransformSystem` rebuilds an `unordered_map` every frame — allocation churn above ~1000 entities.
 - Editor-only runtime. There is no standalone game executable, no standalone game UI canvas and no navmesh yet.
 - Prefab instances are snapshot-based: changing a `.bxprefab` does not automatically update existing instances, there is no property-level revert/apply workflow yet, and nested prefabs are flattened when saved.
+- GPU particles are unlit/emissive only — they do not sample scene lights, shadows or GI, and do not cast shadows.
+- Particle collision is limited to one horizontal plane in simulation space. There is no collision against meshes, colliders or characters, no collision events and no sub-emitters.
+- No texture atlas / flipbook support yet (one bindless sprite texture per emitter), and partially transparent particles are not sorted — use Additive or accept order-dependent Alpha overlaps.
+- Particle culling is frustum + max-distance only; HZB occlusion culling does not cull individual particles. No GPU sorting or two-pass soft-particle depth resolve.
+- Particles do not contribute motion vectors to the G-Buffer, so TAA/motion blur have no per-particle history.
+- No Lua particle API yet: authoring is Inspector / scene / prefab only. Particle instance state is not serialised; scene load or a pool-layout change restarts the pool empty.
 - Lua scripts run only during physics simulation (Play mode); no edit-mode scripting.
 - No asset GUID database — assets are referenced by path/name strings.
 
@@ -270,7 +291,8 @@ Honest list of what is wired up but not finished:
 - [ ] AnimatorController — state machine, transitions, parameters, blend trees, cross-fade, root motion
 - [ ] Game camera — virtual cameras, follow/look-at, damping, shake, camera brain
 - [ ] Sprite / quad renderer + SDF text → game UI canvas
-- [ ] Particle system — CPU simulation with instancing, billboards, flipbooks
+- [x] GPU particle system — compute emission/simulation, frustum culling, indirect billboards, soft particles and plane collision
+- [ ] Particle system extensions — flipbooks/atlases, sub-emitters, lit particles, scene-geometry collision, GPU sorting
 - [ ] Ragdoll v3 — powered PD-driven mode, get-up in place, debug capsule gizmos
 - [ ] Lua: expose raycast/overlap/shape-cast to scripts
 
@@ -338,7 +360,7 @@ BinaxEngine/
  │   │   │                # Skybox, PostProcess, ReflectionProbe, Animator,
  │   │   │                # SkinnedBoneOffset, Rigidbody, Box/Sphere/CapsuleCollider,
  │   │   │                # Ragdoll, CharacterController, PlayerCamera, AudioSource,
- │   │   │                # AudioReverbZone, Script, SystemEntityTag
+ │   │   │                # AudioReverbZone, Script, ParticleSystem, SystemEntityTag
  │   │   └── Systems/     # TransformSystem, RenderSystem, AnimationSystem,
  │   │                    # CharacterControllerSystem, PlayerCameraSystem
  │   ├── Physics/         # PhysicsWorld (Jolt), PhysicsShapeFactory, PhysicsLayers,
@@ -353,11 +375,12 @@ BinaxEngine/
  │   │                    # Mesh/MeshLibrary/MeshImporter, MaterialLibrary,
  │   │                    # InstanceBuffer, BonePaletteBuffer, Skeleton, AnimationClip,
  │   │                    # Texture, Cubemap, AssetRegistry, ShadowMap, ShadowCubemap,
- │   │                    # ReflectionProbeLibrary, LightingSettings, ImAnim
+ │   │                    # ReflectionProbeLibrary, LightingSettings, ParticleGPU, ImAnim
  │   ├── Serialization/   # Scene, Property, Material, PostProcess, MeshCache,
  │   │                    # AudioReverbSerializer
  │   ├── Prefab/          # PrefabAsset (.bxprefab), PrefabSerializer,
  │   │                    # PrefabSystem (runtime), PrefabSelfTest
+ │   ├── Particles/       # ParticleSystem — emission schedule and GPU descriptor bridge
  │   ├── Utils/           # Log, LogSink, Paths, FileIO, Frustum, AssetPaths
  │   └── main.cpp
  ├── resources/
