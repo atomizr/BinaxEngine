@@ -104,6 +104,7 @@ void Window::SetEventCallbacks()
 void Window::Update()
 {
     glfwPollEvents();
+    Input::PollGamepads();
 }
 
 void Window::SwapBuffers()

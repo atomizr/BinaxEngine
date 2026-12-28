@@ -37,6 +37,16 @@ public:
     static float GetMouseY();
     static void SetMousePosition(const glm::vec2& pos);
 
+    // Gamepad input uses GLFW's gamepad mapping. A negative gamepad index
+    // means "any connected gamepad" for button/axis queries.
+    static bool IsGamepadConnected(int gamepad);
+    static int GetGamepadCount();
+    static bool IsGamepadButtonPressed(int button, int gamepad = -1);
+    static bool IsGamepadButtonJustPressed(int button, int gamepad = -1);
+    static bool IsGamepadButtonJustReleased(int button, int gamepad = -1);
+    static float GetGamepadAxis(int axis, int gamepad = -1);
+    static void PollGamepads();
+
     
     static glm::vec2 GetScrollOffset() { return s_ScrollOffset; }
 
@@ -58,6 +68,9 @@ private:
     
     static constexpr int kMaxKeys     = 512;
     static constexpr int kMaxMouseBtn = 16;
+    static constexpr int kMaxGamepads  = 16;
+    static constexpr int kGamepadButtonCount = 15;
+    static constexpr int kGamepadAxisCount   = 6;
 
     static std::array<bool, kMaxKeys>     s_KeyState;
     static std::array<bool, kMaxKeys>     s_KeyJustPressed;
@@ -65,6 +78,11 @@ private:
     static std::array<bool, kMaxMouseBtn> s_MouseState;
     static std::array<bool, kMaxMouseBtn> s_MouseJustPressed;
     static std::array<bool, kMaxMouseBtn> s_MouseJustReleased;
+    static std::array<bool, kMaxGamepads> s_GamepadConnected;
+    static std::array<std::array<bool, kGamepadButtonCount>, kMaxGamepads> s_GamepadButtonState;
+    static std::array<std::array<bool, kGamepadButtonCount>, kMaxGamepads> s_GamepadButtonJustPressed;
+    static std::array<std::array<bool, kGamepadButtonCount>, kMaxGamepads> s_GamepadButtonJustReleased;
+    static std::array<std::array<float, kGamepadAxisCount>, kMaxGamepads> s_GamepadAxisState;
 
     static glm::vec2 s_MousePosition;
     static glm::vec2 s_ScrollOffset;

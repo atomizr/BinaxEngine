@@ -68,6 +68,8 @@ endif()
 set(SOURCES
     src/main.cpp
     src/Core/Input.cpp
+    src/Input/InputActionMap.cpp
+    src/Input/InputActions.cpp
     src/Core/Timer.cpp
     src/Core/Window.cpp
     src/Core/JobSystem.cpp

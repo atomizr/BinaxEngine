@@ -1,6 +1,7 @@
 #include "Scripting/ScriptBindings.h"
 #include <sol/sol.hpp>
 #include "Core/Input.h"
+#include "Input/InputActions.h"
 #include "Utils/Log.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/NameComponent.h"
@@ -964,6 +965,34 @@ return std::make_tuple(p.x, p.y);
 {
 const glm::vec2 s = Input::GetScrollOffset();
 return std::make_tuple(s.x, s.y);
+},
+"IsActionPressed", [](const std::string &action)
+{
+return InputActions::Get().IsPressed(action);
+},
+"IsActionJustPressed", [](const std::string &action)
+{
+return InputActions::Get().IsJustPressed(action);
+},
+"IsActionJustReleased", [](const std::string &action)
+{
+return InputActions::Get().IsJustReleased(action);
+},
+"GetActionAxis", [](const std::string &action)
+{
+return InputActions::Get().GetAxis(action);
+},
+"GetActionValue", [](const std::string &action)
+{
+return InputActions::Get().GetValue(action);
+},
+"HasAction", [](const std::string &action)
+{
+return InputActions::Get().HasAction(action);
+},
+"GetActiveInputMap", []()
+{
+return InputActions::Get().GetSourcePath();
 });
 
 lua["Time"] = lua.create_table_with(

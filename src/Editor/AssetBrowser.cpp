@@ -61,6 +61,7 @@ enum class AssetKind : int
     Animation,
     Skeleton,
     Prefab,
+    InputMap,
     Other
 };
 
@@ -74,13 +75,14 @@ enum AssetCategory : int
     CatAudio,
     CatAnimations,
     CatPrefabs,
+    CatInputMaps,
     CatOther,
     CatCount
 };
 
 const char* const kCategoryNames[CatCount] = {
     "All assets", "Models", "Materials", "Textures",
-    "Scripts", "Audio", "Animations", "Prefabs", "Other"
+    "Scripts", "Audio", "Animations", "Prefabs", "Input Maps", "Other"
 };
 
 struct AssetEntry
@@ -152,6 +154,7 @@ AssetKind KindFromExtension(const std::string& ext)
     if (ext == ".bxanim") return AssetKind::Animation;
     if (ext == ".bxskel") return AssetKind::Skeleton;
     if (ext == ".bxprefab") return AssetKind::Prefab;
+    if (ext == ".bxinput") return AssetKind::InputMap;
     if (ext == ".bxlvl" || ext == ".bxdata" || ext == ".vert" ||
         ext == ".frag" || ext == ".comp" || ext == ".geom" || ext == ".glsl")
         return AssetKind::Other;
@@ -170,6 +173,7 @@ int CategoryForKind(AssetKind kind)
     case AssetKind::Audio:     return CatAudio;
     case AssetKind::Animation: return CatAnimations;
     case AssetKind::Prefab:    return CatPrefabs;
+    case AssetKind::InputMap:  return CatInputMaps;
     default:                   return CatOther;
     }
 }
@@ -188,6 +192,7 @@ const char* KindLabel(AssetKind kind)
     case AssetKind::Animation: return "ANIMATION";
     case AssetKind::Skeleton:  return "SKELETON";
     case AssetKind::Prefab:    return "PREFAB";
+    case AssetKind::InputMap:  return "INPUT";
     case AssetKind::Other:     return "FILE";
     default:                   return "FILE";
     }
@@ -207,6 +212,7 @@ const char* KindLongName(AssetKind kind)
     case AssetKind::Animation: return "Animation clip";
     case AssetKind::Skeleton:  return "Skeleton";
     case AssetKind::Prefab:    return "Prefab (.bxprefab)";
+    case AssetKind::InputMap:  return "Input map (.bxinput)";
     case AssetKind::Other:     return "Other asset";
     default:                   return "File";
     }
@@ -993,6 +999,16 @@ void DrawAssetIcon(ImDrawList* dl, AssetKind kind, const ImVec2& a,
                     IM_COL32(153, 196, 255, 255), txt);
         break;
     }
+    case AssetKind::InputMap:
+    {
+        DrawDocumentIcon(dl, a, b, IM_COL32(31, 49, 63, 255),
+                         IM_COL32(88, 166, 203, 255));
+        const char* txt = "IN";
+        const ImVec2 ts = ImGui::CalcTextSize(txt);
+        dl->AddText(ImVec2(c.x - ts.x * 0.5f, b.y - h * 0.34f),
+                    IM_COL32(126, 222, 255, 255), txt);
+        break;
+    }
     case AssetKind::Model:
     {
         const float s = w * 0.26f;
@@ -1300,6 +1316,11 @@ void AssetBrowser::ActivateAsset(EditorUI& owner, int kindInt,
                                  const std::string& path)
 {
     const AssetKind kind = static_cast<AssetKind>(kindInt);
+    if (kind == AssetKind::InputMap)
+    {
+        owner.OpenInputMapAsset(path);
+        return;
+    }
     if (kind == AssetKind::Material)
     {
         std::string matName;
@@ -1761,6 +1782,8 @@ void AssetBrowser::DrawBrowser(EditorUI& owner)
                 ImGui::TextDisabled("Double-click to edit material");
             if (e.Kind == AssetKind::Prefab)
                 ImGui::TextDisabled("Drag into the viewport or double-click to instantiate");
+            if (e.Kind == AssetKind::InputMap)
+                ImGui::TextDisabled("Double-click to edit and activate input bindings");
             if (IsPlaceableKind(e.Kind))
                 ImGui::TextDisabled("Drag into the viewport to place or assign");
             ImGui::EndTooltip();
@@ -1772,6 +1795,11 @@ void AssetBrowser::DrawBrowser(EditorUI& owner)
             if (e.Folder)
             {
                 navigateTo(Paths::FromUtf8(e.FullPath));
+                navigated = true;
+            }
+            else if (e.Kind == AssetKind::InputMap)
+            {
+                ActivateAsset(owner, (int)e.Kind, e.FullPath);
                 navigated = true;
             }
             else if (IsPlaceableKind(e.Kind))

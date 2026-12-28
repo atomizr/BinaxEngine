@@ -17,6 +17,7 @@
 #include "Renderer/MeshLibrary.h"
 #include "Renderer/MeshImporter.h"
 #include "Renderer/LightingSettings.h"
+#include "Input/InputActionMap.h"
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/LightComponent.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
@@ -247,6 +248,15 @@ private:
     LightingSettings *m_LightingSettings = nullptr;
     bool m_ShowLightingSettings = false;
     void DrawLightingSettingsWindow();
+    InputActionMap m_InputMapEditing;
+    std::string m_InputMapPath;
+    std::string m_InputMapError;
+    bool m_ShowInputActions = false;
+    bool m_InputMapLoaded = false;
+    bool m_InputMapDirty = false;
+    void OpenInputMapEditor();
+    void OpenInputMapAsset(const std::string& path);
+    void DrawInputActionsWindow();
     void CreateReflectionProbeEntity();
     void DrawReflectionProbeGizmos();
     void DrawColliderGizmos();

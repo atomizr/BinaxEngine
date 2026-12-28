@@ -1,0 +1,94 @@
+{
+  "format": "bxinput",
+  "version": 1,
+  "name": "Default Input",
+  "actions": [
+    {
+      "name": "MoveX",
+      "type": "Axis",
+      "deadZone": 0.2,
+      "bindings": [
+        { "source": "Keyboard", "code": "A", "scale": -1.0 },
+        { "source": "Keyboard", "code": "D", "scale": 1.0 },
+        { "source": "Keyboard", "code": "Left", "scale": -1.0 },
+        { "source": "Keyboard", "code": "Right", "scale": 1.0 },
+        { "source": "GamepadAxis", "code": "LeftX", "scale": 1.0 }
+      ]
+    },
+    {
+      "name": "MoveY",
+      "type": "Axis",
+      "deadZone": 0.2,
+      "bindings": [
+        { "source": "Keyboard", "code": "S", "scale": -1.0 },
+        { "source": "Keyboard", "code": "W", "scale": 1.0 },
+        { "source": "Keyboard", "code": "Down", "scale": -1.0 },
+        { "source": "Keyboard", "code": "Up", "scale": 1.0 },
+        { "source": "GamepadAxis", "code": "LeftY", "scale": -1.0 }
+      ]
+    },
+    {
+      "name": "LookX",
+      "type": "Axis",
+      "deadZone": 0.15,
+      "bindings": [
+        { "source": "MouseAxis", "code": "X", "scale": 0.1 },
+        { "source": "GamepadAxis", "code": "RightX", "scale": 1.0 }
+      ]
+    },
+    {
+      "name": "LookY",
+      "type": "Axis",
+      "deadZone": 0.15,
+      "bindings": [
+        { "source": "MouseAxis", "code": "Y", "scale": 0.1 },
+        { "source": "GamepadAxis", "code": "RightY", "scale": -1.0 }
+      ]
+    },
+    {
+      "name": "Jump",
+      "type": "Button",
+      "deadZone": 0.5,
+      "bindings": [
+        { "source": "Keyboard", "code": "Space", "scale": 1.0 },
+        { "source": "GamepadButton", "code": "A", "scale": 1.0 }
+      ]
+    },
+    {
+      "name": "Interact",
+      "type": "Button",
+      "deadZone": 0.5,
+      "bindings": [
+        { "source": "Keyboard", "code": "E", "scale": 1.0 },
+        { "source": "GamepadButton", "code": "X", "scale": 1.0 }
+      ]
+    },
+    {
+      "name": "Sprint",
+      "type": "Button",
+      "deadZone": 0.5,
+      "bindings": [
+        { "source": "Keyboard", "code": "LeftShift", "scale": 1.0 },
+        { "source": "GamepadButton", "code": "RightBumper", "scale": 1.0 }
+      ]
+    },
+    {
+      "name": "Fire",
+      "type": "Button",
+      "deadZone": 0.5,
+      "bindings": [
+        { "source": "MouseButton", "code": "Left", "scale": 1.0 },
+        { "source": "GamepadAxis", "code": "RightTrigger", "scale": 1.0 }
+      ]
+    },
+    {
+      "name": "Pause",
+      "type": "Button",
+      "deadZone": 0.5,
+      "bindings": [
+        { "source": "Keyboard", "code": "P", "scale": 1.0 },
+        { "source": "GamepadButton", "code": "Start", "scale": 1.0 }
+      ]
+    }
+  ]
+}

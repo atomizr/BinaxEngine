@@ -6,6 +6,7 @@
 #include <imgui_impl_opengl3.h>
 #include <GLFW/glfw3.h>
 #include "Core/Input.h"
+#include "Input/InputActions.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/MeshComponent.h"
 #include "ECS/Components/MaterialComponent.h"
@@ -966,6 +967,7 @@ void EditorUI::Draw()
     }
     DrawImportDialog();
     DrawLightingSettingsWindow();
+    DrawInputActionsWindow();
     DrawDiscardConfirmDialog();
     DrawPrefabSaveDialog();
 
@@ -1730,6 +1732,8 @@ void EditorUI::DrawHierarchy()
         {
             if (ImGui::MenuItem("Lighting Settings"))
                 m_ShowLightingSettings = true;
+            if (ImGui::MenuItem("Input Actions..."))
+                OpenInputMapEditor();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window"))
@@ -2985,6 +2989,423 @@ void EditorUI::DrawLightingSettingsWindow()
 
     ImGui::End();
     m_ShowLightingSettings = open;
+}
+
+void EditorUI::OpenInputMapAsset(const std::string& path)
+{
+    if (path.empty())
+        return;
+    InputActionMap map;
+    std::string error;
+    const std::string resolved = Paths::Resolve(path);
+    if (!InputActionMap::LoadFromFile(resolved, map, &error))
+    {
+        Notify(ImGuiToastType_Error, 3500, "Input map failed: %s", error.c_str());
+        return;
+    }
+    m_InputMapEditing = std::move(map);
+    m_InputMapPath = path;
+    m_InputMapError.clear();
+    m_InputMapLoaded = true;
+    m_InputMapDirty = false;
+    m_ShowInputActions = true;
+    InputActions::Get().SetMap(m_InputMapEditing, resolved);
+    BINAX_LOG_INFO("InputActions: editor opened '{}'", resolved);
+}
+
+void EditorUI::OpenInputMapEditor()
+{
+    if (!m_InputMapLoaded)
+    {
+        std::string candidate = InputActions::Get().GetSourcePath();
+        if (candidate.empty())
+            candidate = kDefaultInputMapPath;
+        std::error_code ec;
+        if (std::filesystem::exists(Paths::FromUtf8(Paths::Resolve(candidate)), ec) && !ec)
+        {
+            OpenInputMapAsset(candidate);
+        }
+        else
+        {
+            m_InputMapEditing = InputActionMap{};
+            m_InputMapPath = "resources/new_input.bxinput";
+            m_InputMapError.clear();
+            m_InputMapLoaded = true;
+            m_InputMapDirty = true;
+        }
+    }
+    m_ShowInputActions = true;
+}
+
+void EditorUI::DrawInputActionsWindow()
+{
+    if (!m_ShowInputActions)
+        return;
+
+    ImGui::SetNextWindowSize(ImVec2(780.0f, 760.0f), ImGuiCond_FirstUseEver);
+    bool open = m_ShowInputActions;
+    if (!ImGui::Begin("Input Actions", &open, ImGuiWindowFlags_NoCollapse))
+    {
+        ImGui::End();
+        m_ShowInputActions = open;
+        return;
+    }
+
+    bool changed = false;
+    char nameBuffer[129] = {};
+    std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", m_InputMapEditing.Name.c_str());
+    if (ImGui::InputText("Map Name", nameBuffer, sizeof(nameBuffer)))
+    {
+        m_InputMapEditing.Name = nameBuffer;
+        changed = true;
+    }
+
+    char pathBuffer[520] = {};
+    std::snprintf(pathBuffer, sizeof(pathBuffer), "%s", m_InputMapPath.c_str());
+    if (ImGui::InputText("Asset Path", pathBuffer, sizeof(pathBuffer)))
+        m_InputMapPath = pathBuffer;
+    if (ImGui::Button("Open..."))
+    {
+        PropertyWidgets::OpenFileBrowser("Open .bxinput", { ".bxinput" },
+                                        [this](const std::string& chosen)
+                                        { OpenInputMapAsset(chosen); });
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Load"))
+        OpenInputMapAsset(m_InputMapPath);
+    ImGui::SameLine();
+    if (ImGui::Button("Reload"))
+        OpenInputMapAsset(m_InputMapPath);
+    ImGui::SameLine();
+    if (ImGui::Button("New"))
+    {
+        m_InputMapEditing = InputActionMap{};
+        m_InputMapEditing.Name = "New Input Map";
+        m_InputMapPath = "resources/new_input.bxinput";
+        m_InputMapError.clear();
+        m_InputMapDirty = true;
+        m_InputMapLoaded = true;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save"))
+    {
+        std::string error;
+        if (m_InputMapPath.empty())
+        {
+            m_InputMapError = "Enter an asset path before saving";
+        }
+        else if (!InputActionMap::Validate(m_InputMapEditing, &error))
+        {
+            m_InputMapError = error;
+        }
+        else
+        {
+            const std::string resolved = Paths::Resolve(m_InputMapPath);
+            if (!m_InputMapEditing.SaveToFile(resolved, &error))
+            {
+                m_InputMapError = error;
+            }
+            else
+            {
+                m_InputMapError.clear();
+                m_InputMapDirty = false;
+                InputActions::Get().SetMap(m_InputMapEditing, resolved);
+                m_AssetBrowser.Refresh();
+                Notify(ImGuiToastType_Success, 2200, "Input map saved: %s",
+                       m_InputMapPath.c_str());
+            }
+        }
+        if (!m_InputMapError.empty())
+            Notify(ImGuiToastType_Error, 3500, "Input map invalid: %s",
+                   m_InputMapError.c_str());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Apply to Runtime"))
+    {
+        std::string error;
+        if (!InputActionMap::Validate(m_InputMapEditing, &error))
+        {
+            m_InputMapError = error;
+            Notify(ImGuiToastType_Error, 3500, "Input map invalid: %s", error.c_str());
+        }
+        else
+        {
+            m_InputMapError.clear();
+            const std::string resolved = m_InputMapPath.empty()
+                                             ? std::string()
+                                             : Paths::Resolve(m_InputMapPath);
+            InputActions::Get().SetMap(m_InputMapEditing, resolved);
+            Notify(ImGuiToastType_Info, 2000, "Input map applied to runtime");
+        }
+    }
+
+    const std::string activePath = InputActions::Get().GetSourcePath();
+    ImGui::TextDisabled("Active runtime map: %s",
+                        activePath.empty() ? "(none)" : activePath.c_str());
+    ImGui::TextDisabled("Gamepads connected: %d  |  actions: %d  |  bindings: %d",
+                        Input::GetGamepadCount(),
+                        static_cast<int>(m_InputMapEditing.Actions.size()),
+                        [this]()
+                        {
+                            int count = 0;
+                            for (const auto& action : m_InputMapEditing.Actions)
+                                count += static_cast<int>(action.Bindings.size());
+                            return count;
+                        }());
+    if (m_InputMapDirty)
+    {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f), "Unsaved changes");
+    }
+    if (!m_InputMapError.empty())
+        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%s",
+                           m_InputMapError.c_str());
+    ImGui::Separator();
+
+    auto uniqueActionName = [this](const char* base)
+    {
+        std::string name = base;
+        int suffix = 2;
+        while (m_InputMapEditing.HasAction(name))
+            name = std::string(base) + std::to_string(suffix++);
+        return name;
+    };
+    if (ImGui::Button("+ Button Action"))
+    {
+        InputActionDefinition action;
+        action.Name = uniqueActionName("NewButton");
+        action.Type = InputActionType::Button;
+        action.DeadZone = 0.5f;
+        InputActionBinding binding;
+        binding.Source = InputBindingSource::Keyboard;
+        binding.Code = GLFW_KEY_SPACE;
+        action.Bindings.push_back(binding);
+        m_InputMapEditing.Actions.push_back(std::move(action));
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("+ Axis Action"))
+    {
+        InputActionDefinition action;
+        action.Name = uniqueActionName("NewAxis");
+        action.Type = InputActionType::Axis;
+        action.DeadZone = 0.2f;
+        InputActionBinding negative;
+        negative.Source = InputBindingSource::Keyboard;
+        negative.Code = GLFW_KEY_A;
+        negative.Scale = -1.0f;
+        action.Bindings.push_back(negative);
+        InputActionBinding positive;
+        positive.Source = InputBindingSource::Keyboard;
+        positive.Code = GLFW_KEY_D;
+        positive.Scale = 1.0f;
+        action.Bindings.push_back(positive);
+        m_InputMapEditing.Actions.push_back(std::move(action));
+        changed = true;
+    }
+    ImGui::TextDisabled("Actions are device-independent. Buttons use the threshold, axes use the dead zone.");
+
+    static const char* const kSourceNames[] = {
+        "Keyboard", "MouseButton", "MouseAxis", "GamepadButton", "GamepadAxis"
+    };
+    int removeAction = -1;
+    for (int actionIndex = 0;
+         actionIndex < static_cast<int>(m_InputMapEditing.Actions.size());
+         ++actionIndex)
+    {
+        InputActionDefinition& action = m_InputMapEditing.Actions[actionIndex];
+        ImGui::PushID(actionIndex);
+        const std::string header =
+            std::string(action.Name.empty() ? "(unnamed)" : action.Name) +
+            "##input_action_" + std::to_string(actionIndex);
+        if (ImGui::CollapsingHeader(header.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            char actionName[80] = {};
+            std::snprintf(actionName, sizeof(actionName), "%s", action.Name.c_str());
+            if (ImGui::InputText("Name", actionName, sizeof(actionName)))
+            {
+                action.Name = actionName;
+                changed = true;
+            }
+
+            int type = static_cast<int>(action.Type);
+            if (ImGui::Combo("Type", &type, "Button\0Axis\0"))
+            {
+                action.Type = static_cast<InputActionType>(type);
+                action.DeadZone = action.Type == InputActionType::Button ? 0.5f : 0.2f;
+                changed = true;
+            }
+            if (ImGui::SliderFloat(action.Type == InputActionType::Button
+                                       ? "Threshold"
+                                       : "Dead Zone",
+                                   &action.DeadZone, 0.0f, 0.99f, "%.2f"))
+                changed = true;
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip(
+                    action.Type == InputActionType::Button
+                        ? "A binding counts as pressed when abs(value * scale) reaches this threshold."
+                        : "Axis values below this magnitude become zero and the rest is rescaled.");
+            }
+
+            ImGui::TextDisabled("Bindings");
+            int removeBinding = -1;
+            for (int bindingIndex = 0;
+                 bindingIndex < static_cast<int>(action.Bindings.size());
+                 ++bindingIndex)
+            {
+                InputActionBinding& binding = action.Bindings[bindingIndex];
+                ImGui::PushID(bindingIndex);
+                ImGui::Separator();
+                if (ImGui::BeginCombo("Device", InputNames::SourceName(binding.Source)))
+                {
+                    for (int source = 0; source < 5; ++source)
+                    {
+                        const bool selected =
+                            static_cast<int>(binding.Source) == source;
+                        if (ImGui::Selectable(kSourceNames[source], selected))
+                        {
+                            binding.Source = static_cast<InputBindingSource>(source);
+                            binding.Code = InputNames::FirstCode(binding.Source);
+                            if (!InputNames::IsKeyboardOrMouse(binding.Source))
+                                binding.Modifiers = 0u;
+                            if (!InputNames::IsGamepadSource(binding.Source))
+                                binding.Gamepad = -1;
+                            changed = true;
+                        }
+                        if (selected)
+                            ImGui::SetItemDefaultFocus();
+                    }
+                    ImGui::EndCombo();
+                }
+
+                const std::string currentCode =
+                    InputNames::CodeName(binding.Source, binding.Code);
+                const char* codeLabel = currentCode.empty() ? "(invalid)" : currentCode.c_str();
+                if (ImGui::BeginCombo("Input", codeLabel))
+                {
+                    for (const InputCodeOption& option :
+                         InputNames::OptionsFor(binding.Source))
+                    {
+                        const bool selected = option.Code == binding.Code;
+                        if (ImGui::Selectable(option.Name, selected))
+                        {
+                            binding.Code = option.Code;
+                            changed = true;
+                        }
+                        if (selected)
+                            ImGui::SetItemDefaultFocus();
+                    }
+                    ImGui::EndCombo();
+                }
+
+                if (InputNames::IsGamepadSource(binding.Source))
+                {
+                    if (ImGui::BeginCombo("Gamepad", InputNames::GamepadName(binding.Gamepad)))
+                    {
+                        if (ImGui::Selectable("Any", binding.Gamepad < 0))
+                        {
+                            binding.Gamepad = -1;
+                            changed = true;
+                        }
+                        for (int gamepad = 0; gamepad < 16; ++gamepad)
+                        {
+                            const std::string label = InputNames::GamepadName(gamepad);
+                            if (ImGui::Selectable(label.c_str(), binding.Gamepad == gamepad))
+                            {
+                                binding.Gamepad = gamepad;
+                                changed = true;
+                            }
+                        }
+                        ImGui::EndCombo();
+                    }
+                }
+
+                if (ImGui::DragFloat("Scale", &binding.Scale, 0.05f, -100.0f, 100.0f, "%.2f"))
+                    changed = true;
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip(
+                        "Multiplier: use -1 for an opposite keyboard key, or a sensitivity "
+                        "for mouse/gamepad axes. Button bindings use abs(value * scale).");
+                }
+
+                if (InputNames::IsKeyboardOrMouse(binding.Source))
+                {
+                    bool shift = (binding.Modifiers & InputModifier_Shift) != 0u;
+                    bool ctrl = (binding.Modifiers & InputModifier_Ctrl) != 0u;
+                    bool alt = (binding.Modifiers & InputModifier_Alt) != 0u;
+                    if (ImGui::Checkbox("Shift", &shift))
+                    {
+                        binding.Modifiers = shift ? (binding.Modifiers | InputModifier_Shift)
+                                                   : (binding.Modifiers & ~InputModifier_Shift);
+                        changed = true;
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Checkbox("Ctrl", &ctrl))
+                    {
+                        binding.Modifiers = ctrl ? (binding.Modifiers | InputModifier_Ctrl)
+                                                 : (binding.Modifiers & ~InputModifier_Ctrl);
+                        changed = true;
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Checkbox("Alt", &alt))
+                    {
+                        binding.Modifiers = alt ? (binding.Modifiers | InputModifier_Alt)
+                                                : (binding.Modifiers & ~InputModifier_Alt);
+                        changed = true;
+                    }
+                }
+
+                if (ImGui::SmallButton("Remove Binding"))
+                    removeBinding = bindingIndex;
+                ImGui::PopID();
+            }
+            if (removeBinding >= 0)
+            {
+                action.Bindings.erase(action.Bindings.begin() + removeBinding);
+                changed = true;
+            }
+            if (ImGui::Button("+ Add Binding"))
+            {
+                InputActionBinding binding;
+                binding.Source = InputBindingSource::Keyboard;
+                binding.Code = action.Type == InputActionType::Axis ? GLFW_KEY_D : GLFW_KEY_SPACE;
+                action.Bindings.push_back(binding);
+                changed = true;
+            }
+
+            if (InputActions::Get().HasAction(action.Name))
+            {
+                ImGui::SameLine();
+                ImGui::TextDisabled("Live: %.2f  |  pressed %s  |  just pressed %s",
+                                    InputActions::Get().GetValue(action.Name),
+                                    InputActions::Get().IsPressed(action.Name) ? "yes" : "no",
+                                    InputActions::Get().IsJustPressed(action.Name) ? "yes" : "no");
+            }
+            if (ImGui::SmallButton("Remove Action"))
+                removeAction = actionIndex;
+        }
+        ImGui::PopID();
+    }
+    if (removeAction >= 0)
+    {
+        m_InputMapEditing.Actions.erase(m_InputMapEditing.Actions.begin() + removeAction);
+        changed = true;
+    }
+
+    if (changed)
+    {
+        m_InputMapDirty = true;
+        m_InputMapError.clear();
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("Use Input.IsActionPressed(name), IsActionJustPressed(name), "
+                        "GetActionAxis(name) in Lua. C++: InputActions::Get().");
+
+    ImGui::End();
+    m_ShowInputActions = open;
 }
 
 void EditorUI::DrawMaterialEditor()

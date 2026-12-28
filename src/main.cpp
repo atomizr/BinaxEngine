@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include "Core/Window.h"
 #include "Core/Input.h"
+#include "Input/InputActions.h"
 #include "Core/Timer.h"
 #include "Core/JobSystem.h"
 #include "Utils/Log.h"
@@ -295,6 +296,7 @@ int main(int argc, char** argv)
     Binax::Reflect::RegisterEngineComponents();
     if (prefabSelfTest)
         return Binax::RunPrefabSelfTest() ? 0 : 1;
+    Binax::InputActions::Get().LoadDefault();
     BINAX_LOG_INFO("Binax Engine Starting...");
     Binax::JobSystem::Get().Init();
 
@@ -710,6 +712,7 @@ int main(int argc, char** argv)
 
             Binax::Input::Update();
             window.Update();
+            Binax::InputActions::Get().Update();
 
             editorUI.SyncViewportSize();
             const float vpAspect = viewport.GetAspect();
