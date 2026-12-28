@@ -65,6 +65,24 @@ MeshHandle MeshLibrary::Find(const std::string& name) const
     return it == m_ByName.end() ? kInvalidMesh : it->second;
 }
 
+bool MeshLibrary::GetGeometry(MeshHandle h, std::vector<Vertex>& outVertices,
+                              std::vector<uint32_t>& outIndices) const
+{
+    if (!IsValid(h))
+        return false;
+    const MeshGPU& mesh = m_Meshes[h];
+    const uint64_t vertexEnd = static_cast<uint64_t>(mesh.BaseVertex) + mesh.VertexCount;
+    const uint64_t indexEnd = static_cast<uint64_t>(mesh.BaseIndex) + mesh.IndexCount;
+    if (vertexEnd > m_CPUVertices.size() || indexEnd > m_CPUIndices.size())
+        return false;
+
+    const auto vBegin = m_CPUVertices.begin() + mesh.BaseVertex;
+    const auto iBegin = m_CPUIndices.begin() + mesh.BaseIndex;
+    outVertices.assign(vBegin, vBegin + mesh.VertexCount);
+    outIndices.assign(iBegin, iBegin + mesh.IndexCount);
+    return true;
+}
+
 void MeshLibrary::BindVAO() const
 {
     glBindVertexArray(m_VAO);

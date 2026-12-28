@@ -31,8 +31,30 @@ struct DrawElementsIndirect {
     uint BaseInstance;
 };
 
+struct LodLevelGPU {
+    uint  MeshId;
+    float MaxDistance;
+};
+
+struct LodChainGPU {
+    uint LevelCount;
+    LodLevelGPU Levels[8];
+    uint Padding[3];
+};
+
+struct InstanceLodGPU {
+    uint  ChainIndex;
+    int   ForcedLevel;
+    float DistanceBias;
+    uint  _pad;
+};
+
 layout(std430, binding = 1) readonly buffer Instances {
     InstanceGPU instances[];
+};
+
+layout(std430, binding = 4) readonly buffer InstanceLods {
+    InstanceLodGPU instanceLods[];
 };
 
 layout(std430, binding = 5) readonly buffer Meshes {
@@ -48,16 +70,30 @@ layout(std430, binding = 7) buffer DrawState {
     uint vertexCount;
     uint indexCount;
     uint visibleInstanceCount;
+    uint visibleIndexCursor;
+    uint _pad0;
+    uint _pad1;
+    uint _pad2;
 };
 
 layout(std430, binding = 8) readonly buffer GroupTemplates {
     DrawElementsIndirect groupTemplates[];
 };
 
+layout(std430, binding = 9) readonly buffer LodChains {
+    LodChainGPU lodChains[];
+};
+
+layout(std430, binding = 10) writeonly buffer VisibleInstanceIndices {
+    uint visibleInstanceIndices[];
+};
+
 uniform vec4 u_Frustum[6];
 uniform uint u_GroupCount;
 uniform uint u_MaxDraws;
-uniform uint u_MeshCount;   
+uniform uint u_MeshCount;
+uniform uint u_LodChainCount;
+uniform vec3 u_CameraPosition;
 
 // ---- Hierarchical Z-buffer occlusion culling (previous-frame depth) --------
 const int kMaxHzbMips = 16;
@@ -68,6 +104,7 @@ uniform mat4      u_PrevViewProj;
 uniform vec2      u_HzbResolution;
 
 const uint kInstanceFlagSkinned = 1u;
+const int  kMaxLodLevels = 8;
 
 // Returns true when the instance's previous-frame AABB is completely behind
 // the HZB. Uses the previous-frame model/view-projection so the test matches
@@ -143,9 +180,122 @@ bool IsOccludedByHzb(const InstanceGPU inst, const MeshGPU mesh)
     return nearest > farthest + 1e-5;
 }
 
-shared uint s_anyVisible;
-shared uint s_visibleCount;
-shared uint s_meshIndex;       
+struct LodChoice
+{
+    uint Level;
+    uint MeshId;
+    bool InRange;
+};
+
+LodChoice ChooseLod(const InstanceGPU inst, const InstanceLodGPU lod,
+                    const LodChainGPU chain, uint levelCount, bool hasLod,
+                    uint baseMeshId)
+{
+    LodChoice choice;
+    choice.Level = 0u;
+    choice.MeshId = baseMeshId;
+    choice.InRange = true;
+
+    if (!hasLod || levelCount == 0u ||
+        (inst.Flags & kInstanceFlagSkinned) != 0u)
+        return choice;
+
+    const MeshGPU baseMesh = meshes[baseMeshId];
+    const vec3 localCenter = (baseMesh.AABBMin + baseMesh.AABBMax) * 0.5;
+    const vec3 worldCenter = (inst.Model * vec4(localCenter, 1.0)).xyz;
+    const float bias = max(lod.DistanceBias, 0.01);
+    // A larger bias divides the distance and therefore keeps a higher level for
+    // longer. The last level's MaxDistance is the chain's cull distance.
+    const float distance = length(u_CameraPosition - worldCenter) / bias;
+    if (distance > chain.Levels[levelCount - 1u].MaxDistance)
+    {
+        choice.InRange = false;
+        return choice;
+    }
+
+    uint level = levelCount - 1u;
+    if (lod.ForcedLevel >= 0)
+    {
+        level = min(uint(lod.ForcedLevel), levelCount - 1u);
+    }
+    else
+    {
+        for (uint i = 0u; i < levelCount; ++i)
+        {
+            if (distance <= chain.Levels[i].MaxDistance)
+            {
+                level = i;
+                break;
+            }
+        }
+    }
+
+    choice.Level = level;
+    choice.MeshId = chain.Levels[level].MeshId;
+    if (choice.MeshId >= u_MeshCount)
+    {
+        choice.Level = 0u;
+        choice.MeshId = baseMeshId;
+    }
+    return choice;
+}
+
+struct InstanceEval
+{
+    bool Visible;
+    uint Level;
+};
+
+InstanceEval EvaluateInstance(uint instanceIndex, uint baseMeshId,
+                              const LodChainGPU chain, uint levelCount, bool hasLod)
+{
+    InstanceEval result;
+    result.Visible = false;
+    result.Level = 0u;
+
+    const InstanceGPU inst = instances[instanceIndex];
+    const InstanceLodGPU lod = instanceLods[instanceIndex];
+    const LodChoice choice = ChooseLod(inst, lod, chain, levelCount, hasLod,
+                                       baseMeshId);
+    result.Level = choice.Level;
+    if (!choice.InRange)
+        return result;
+
+    const bool skinned = (inst.Flags & kInstanceFlagSkinned) != 0u;
+    bool visible = true;
+    const MeshGPU mesh = meshes[choice.MeshId];
+
+    if (!skinned)
+    {
+        const vec3 localCenter = (mesh.AABBMin + mesh.AABBMax) * 0.5;
+        const vec3 localExtent = (mesh.AABBMax - mesh.AABBMin) * 0.5;
+        const vec3 worldCenter = (inst.Model * vec4(localCenter, 1.0)).xyz;
+        const mat3 absBasis = mat3(abs(inst.Model[0].xyz),
+                                   abs(inst.Model[1].xyz),
+                                   abs(inst.Model[2].xyz));
+        const vec3 worldExtent = absBasis * localExtent;
+
+        for (int p = 0; p < 6; ++p)
+        {
+            const vec3 n = u_Frustum[p].xyz;
+            const float d = u_Frustum[p].w;
+            if (dot(n, worldCenter) + d < -dot(abs(n), worldExtent))
+            {
+                visible = false;
+                break;
+            }
+        }
+        if (visible)
+            visible = !IsOccludedByHzb(inst, mesh);
+    }
+
+    result.Visible = visible;
+    return result;
+}
+
+shared uint s_levelCount[kMaxLodLevels];
+shared uint s_levelVisibleStart[kMaxLodLevels];
+shared uint s_levelWriteCursor[kMaxLodLevels];
 
 void main()
 {
@@ -161,76 +311,84 @@ void main()
 
     const uint lane   = gl_LocalInvocationID.x;
     const uint stride = gl_WorkGroupSize.x;
-
-    
-    const uint meshIdx = instances[base].MeshId;
-
-    
-    
-    
-    if (meshIdx >= u_MeshCount)
+    const uint baseMeshId = instances[base].MeshId;
+    if (baseMeshId >= u_MeshCount)
         return;
 
-    if (lane == 0u) {
-        s_anyVisible   = 0u;
-        s_visibleCount = 0u;
-        s_meshIndex    = meshIdx;
+    const InstanceLodGPU groupLod = instanceLods[base];
+    bool groupHasLod = groupLod.ChainIndex < u_LodChainCount;
+    LodChainGPU chain = lodChains[0];
+    uint levelCount = 1u;
+    if (groupHasLod)
+    {
+        chain = lodChains[groupLod.ChainIndex];
+        levelCount = min(chain.LevelCount, uint(kMaxLodLevels));
+        if (levelCount == 0u)
+        {
+            groupHasLod = false;
+            levelCount = 1u;
+        }
+    }
+
+    for (uint l = lane; l < uint(kMaxLodLevels); l += stride)
+    {
+        s_levelCount[l] = 0u;
+        s_levelVisibleStart[l] = 0u;
+        s_levelWriteCursor[l] = 0u;
     }
     barrier();
 
-    const uint safeMeshIdx = s_meshIndex;
-    const MeshGPU mesh = meshes[safeMeshIdx];
-
+    // Pass 1: select a LOD and cull each instance; count visible instances per
+    // level so each chosen level can become its own indirect draw.
     for (uint i = lane; i < count; i += stride)
     {
-        const uint instanceIndex = base + i;
-        const InstanceGPU inst = instances[instanceIndex];
+        const InstanceEval eval = EvaluateInstance(base + i, baseMeshId, chain,
+                                                   levelCount, groupHasLod);
+        if (eval.Visible)
+            atomicAdd(s_levelCount[eval.Level], 1u);
+    }
+    barrier();
 
-        bool visible = ((inst.Flags & kInstanceFlagSkinned) != 0u);
+    // Pass 2: reserve one contiguous range in the compact visible-index list per
+    // non-empty level, then emit a draw command that starts at that range.
+    if (lane < levelCount && s_levelCount[lane] > 0u)
+    {
+        const uint levelVisible = s_levelCount[lane];
+        const uint visStart = atomicAdd(visibleIndexCursor, levelVisible);
+        s_levelVisibleStart[lane] = visStart;
 
-        if (!visible)
+        const uint meshId = groupHasLod ? chain.Levels[lane].MeshId : baseMeshId;
+        if (meshId < u_MeshCount)
         {
-            const vec3 localCenter = (mesh.AABBMin + mesh.AABBMax) * 0.5;
-            const vec3 localExtent = (mesh.AABBMax - mesh.AABBMin) * 0.5;
-            const vec3 worldCenter = (inst.Model * vec4(localCenter, 1.0)).xyz;
-            const mat3 absBasis = mat3(abs(inst.Model[0].xyz),
-                                       abs(inst.Model[1].xyz),
-                                       abs(inst.Model[2].xyz));
-            const vec3 worldExtent = absBasis * localExtent;
-
-            visible = true;
-            for (int p = 0; p < 6; ++p)
+            const MeshGPU mesh = meshes[meshId];
+            const uint slot = atomicAdd(drawCount, 1u);
+            if (slot < u_MaxDraws)
             {
-                const vec3  n = u_Frustum[p].xyz;
-                const float d = u_Frustum[p].w;
-                if (dot(n, worldCenter) + d < -dot(abs(n), worldExtent))
-                {
-                    visible = false;
-                    break;
-                }
+                DrawElementsIndirect cmd;
+                cmd.Count = mesh.IndexCount;
+                cmd.InstanceCount = levelVisible;
+                cmd.FirstIndex = mesh.BaseIndex;
+                cmd.BaseVertex = mesh.BaseVertex;
+                cmd.BaseInstance = visStart;
+                draws[slot] = cmd;
+
+                atomicAdd(vertexCount, mesh.VertexCount * levelVisible);
+                atomicAdd(indexCount, mesh.IndexCount * levelVisible);
+                atomicAdd(visibleInstanceCount, levelVisible);
             }
-        }
-
-        if (visible && (inst.Flags & kInstanceFlagSkinned) == 0u)
-            visible = !IsOccludedByHzb(inst, mesh);
-
-        if (visible) {
-            atomicOr(s_anyVisible, 1u);
-            atomicAdd(s_visibleCount, 1u);
         }
     }
     barrier();
 
-    if (lane == 0u && s_anyVisible != 0u)
+    // Pass 3: compact the original instance indices, grouped by chosen level.
+    // geometry.vert resolves gl_BaseInstance + gl_InstanceID through this list.
+    for (uint i = lane; i < count; i += stride)
     {
-        const uint slot = atomicAdd(drawCount, 1u);
-        if (slot >= u_MaxDraws)
-            return;
-
-        draws[slot] = tpl;
-
-        atomicAdd(vertexCount,          mesh.VertexCount * s_visibleCount);
-        atomicAdd(indexCount,           mesh.IndexCount  * s_visibleCount);
-        atomicAdd(visibleInstanceCount, s_visibleCount);
+        const InstanceEval eval = EvaluateInstance(base + i, baseMeshId, chain,
+                                                   levelCount, groupHasLod);
+        if (!eval.Visible)
+            continue;
+        const uint write = atomicAdd(s_levelWriteCursor[eval.Level], 1u);
+        visibleInstanceIndices[s_levelVisibleStart[eval.Level] + write] = base + i;
     }
 }

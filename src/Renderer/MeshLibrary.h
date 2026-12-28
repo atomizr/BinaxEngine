@@ -51,6 +51,8 @@ public:
     const MeshGPU&     Get(MeshHandle h) const     { return m_Meshes[h]; }
     const std::string& GetName(MeshHandle h) const { return m_Names[h]; }
     uint32_t           GetMeshCount() const        { return (uint32_t)m_Meshes.size(); }
+    bool GetGeometry(MeshHandle h, std::vector<Vertex>& outVertices,
+                     std::vector<uint32_t>& outIndices) const;
 
     void BindVAO() const;
     void Flush();

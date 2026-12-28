@@ -113,6 +113,9 @@ set(SOURCES
     src/Prefab/PrefabSerializer.cpp
     src/Prefab/PrefabSystem.cpp
     src/Particles/ParticleSystem.cpp
+    src/LOD/LodAsset.cpp
+    src/LOD/LodGenerator.cpp
+    src/LOD/LodLibrary.cpp
     src/Reflect/Reflection.cpp
     src/Reflect/ComponentRegistry.cpp
     src/Reflect/EngineReflection.cpp
@@ -134,6 +137,10 @@ set(SOURCES
     ${THIRDPARTY_DIR}/imgui/ImGuizmo.cpp
     ${THIRDPARTY_DIR}/imgui/imgui_impl_glfw.cpp
     ${THIRDPARTY_DIR}/imgui/imgui_impl_opengl3.cpp
+    ${THIRDPARTY_DIR}/meshoptimizer/allocator.cpp
+    ${THIRDPARTY_DIR}/meshoptimizer/simplifier.cpp
+    ${THIRDPARTY_DIR}/meshoptimizer/vcacheoptimizer.cpp
+    ${THIRDPARTY_DIR}/meshoptimizer/vfetchoptimizer.cpp
 )
 
 if (WIN32)
@@ -167,6 +174,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${THIRDPARTY_DIR}/nlohmann
     ${THIRDPARTY_DIR}/spdlog
     ${THIRDPARTY_DIR}/stb
+    ${THIRDPARTY_DIR}/meshoptimizer
     ${ASSIMP_INCLUDE}          # >>> ASSIMP
     ${JOLT_INCLUDE}            # >>> JOLT
     ${LUA_DIR}                 # >>> LUA

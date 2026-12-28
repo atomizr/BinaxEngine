@@ -93,6 +93,9 @@ DeferredRenderer::~DeferredRenderer()
     if (m_BonesDummySSBO)   glDeleteBuffers(1, &m_BonesDummySSBO);
     if (m_DrawStateSSBO)    glDeleteBuffers(1, &m_DrawStateSSBO);
     if (m_GroupDataSSBO)    glDeleteBuffers(1, &m_GroupDataSSBO);   
+    if (m_VisibleInstanceSSBO) glDeleteBuffers(1, &m_VisibleInstanceSSBO);
+    if (m_InstanceLodSSBO)  glDeleteBuffers(1, &m_InstanceLodSSBO);
+    if (m_LodChainSSBO)     glDeleteBuffers(1, &m_LodChainSSBO);
     if (m_ShadowIndirectSSBO) glDeleteBuffers(1, &m_ShadowIndirectSSBO);
     if (m_ShaftEBO)         glDeleteBuffers(1, &m_ShaftEBO);
     if (m_ShaftVBO)         glDeleteBuffers(1, &m_ShaftVBO);
@@ -110,7 +113,7 @@ void DeferredRenderer::InitCullResources()
 {
     glGenBuffers(1, &m_DrawStateSSBO);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_DrawStateSSBO);
-    glBufferData(GL_SHADER_STORAGE_BUFFER, 4 * sizeof(uint32_t), nullptr, GL_DYNAMIC_DRAW);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, 8 * sizeof(uint32_t), nullptr, GL_DYNAMIC_DRAW);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
     
@@ -471,6 +474,69 @@ void DeferredRenderer::EnsureDrawBuffers(uint32_t drawCount)
     }
 }
 
+void DeferredRenderer::EnsureLodBuffers(const FrameRenderData& frame)
+{
+    const uint32_t instanceCount = static_cast<uint32_t>(frame.Instances.size());
+    const uint32_t chainCount = static_cast<uint32_t>(frame.LodChains.size());
+
+    auto ensureCapacity = [](uint32_t& buffer, uint32_t& capacity,
+                             uint32_t needed, GLsizeiptr bytesPerElement)
+    {
+        if (capacity >= needed && buffer != 0)
+            return;
+        uint32_t cap = capacity == 0 ? 256u : capacity;
+        while (cap < needed)
+            cap *= 2u;
+        capacity = cap;
+        if (buffer == 0)
+            glGenBuffers(1, &buffer);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, cap * bytesPerElement,
+                     nullptr, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    };
+
+    ensureCapacity(m_VisibleInstanceSSBO, m_VisibleInstanceCapacity,
+                   std::max(1u, instanceCount), sizeof(uint32_t));
+    ensureCapacity(m_InstanceLodSSBO, m_InstanceLodCapacity,
+                   std::max(1u, instanceCount), sizeof(InstanceLodGPU));
+    ensureCapacity(m_LodChainSSBO, m_LodChainCapacity,
+                   std::max(1u, chainCount), sizeof(LodChainGPU));
+
+    if (instanceCount > 0)
+    {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_InstanceLodSSBO);
+        if (frame.InstanceLods.size() == frame.Instances.size())
+        {
+            glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0,
+                            static_cast<GLsizeiptr>(instanceCount * sizeof(InstanceLodGPU)),
+                            frame.InstanceLods.data());
+        }
+        else
+        {
+            std::vector<InstanceLodGPU> fallback(instanceCount);
+            glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0,
+                            static_cast<GLsizeiptr>(instanceCount * sizeof(InstanceLodGPU)),
+                            fallback.data());
+        }
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    }
+
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_LodChainSSBO);
+    if (chainCount > 0)
+    {
+        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0,
+                        static_cast<GLsizeiptr>(chainCount * sizeof(LodChainGPU)),
+                        frame.LodChains.data());
+    }
+    else
+    {
+        LodChainGPU dummy{};
+        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(LodChainGPU), &dummy);
+    }
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+}
+
 void DeferredRenderer::EnsureParticleResources(uint32_t emitterCount,
                                                 uint32_t totalParticles)
 {
@@ -569,13 +635,17 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
     if (frame.Draws.empty()) return;
 
     MaterialLibrary::Get().Flush();
+    MeshLibrary::Get().Flush();
     
 
     const uint32_t groupCount = (uint32_t)frame.Draws.size();   
     const bool gpuCull = m_FrustumCullingEnabled && m_CullShader != nullptr &&
                          !frame.Instances.empty();
+    const uint32_t maxDraws =
+        gpuCull ? groupCount * static_cast<uint32_t>(kMaxLodLevels) : groupCount;
 
-    EnsureDrawBuffers(groupCount);   
+    EnsureDrawBuffers(maxDraws);
+    EnsureLodBuffers(frame);
 
     glBindBuffer(GL_DRAW_INDIRECT_BUFFER, m_DrawIndirectSSBO);
 
@@ -598,6 +668,9 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, MaterialLibrary::Get().GetMaterialSSBO());
     BindBonePalette();
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, m_InstanceLodSSBO);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 9, m_LodChainSSBO);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 10, m_VisibleInstanceSSBO);
 
     m_GBuffer->Bind();
     glViewport(0, 0, (GLsizei)m_GBuffer->GetWidth(), (GLsizei)m_GBuffer->GetHeight());
@@ -610,7 +683,8 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
     glFrontFace(GL_CCW);
 
     if (gpuCull)
-        PrepareCullPass(viewMatrix, projectionMatrix, groupCount);
+        PrepareCullPass(viewMatrix, projectionMatrix, groupCount,
+                        static_cast<uint32_t>(frame.LodChains.size()), maxDraws);
 
     const glm::mat4 projectionJittered = JitteredProjection(projectionMatrix);
 
@@ -629,6 +703,7 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
     m_GeometryShader->SetMat4("u_View",          viewMatrix);
     m_GeometryShader->SetMat4("u_Projection",    projectionJittered);
     m_GeometryShader->SetMat4("u_PrevViewProj",  m_PrevViewProj);
+    m_GeometryShader->SetInt("u_UseVisibleInstanceMap", gpuCull ? 1 : 0);
 
     MeshLibrary::Get().BindVAO();
     if (gpuCull)
@@ -637,7 +712,7 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
         glMultiDrawElementsIndirectCount(GL_TRIANGLES, GL_UNSIGNED_INT,
                                          (void*)0,
                                           0,
-                                         (GLsizei)groupCount,   
+                                         (GLsizei)maxDraws,
                                          0);
         glBindBuffer(GL_PARAMETER_BUFFER, 0);
     }
@@ -687,12 +762,14 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
 
 void DeferredRenderer::PrepareCullPass(const glm::mat4& viewMatrix,
                                        const glm::mat4& projectionMatrix,
-                                       uint32_t groupCount)
+                                       uint32_t groupCount,
+                                       uint32_t lodChainCount,
+                                       uint32_t maxDraws)
 {
     PollCullStats();
 
     
-    static const GLuint kZeroState[4] = { 0u, 0u, 0u, 0u };
+    static const GLuint kZeroState[8] = { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_DrawStateSSBO);
     glClearBufferSubData(GL_SHADER_STORAGE_BUFFER, GL_R32UI, 0,
                          sizeof(kZeroState), GL_RED_INTEGER, GL_UNSIGNED_INT,
@@ -719,8 +796,10 @@ void DeferredRenderer::PrepareCullPass(const glm::mat4& viewMatrix,
     }
     
 m_CullShader->SetUInt("u_GroupCount", groupCount);
-m_CullShader->SetUInt("u_MaxDraws",   groupCount);
+m_CullShader->SetUInt("u_MaxDraws",   maxDraws);
 m_CullShader->SetUInt("u_MeshCount",  MeshLibrary::Get().GetMeshCount());
+m_CullShader->SetUInt("u_LodChainCount", lodChainCount);
+m_CullShader->SetVec3("u_CameraPosition", glm::vec3(glm::inverse(viewMatrix)[3]));
 
     // ---- GPU occlusion culling against the previous-frame HZB ---------------
     const bool hzbActive = m_OcclusionCullingEnabled && m_HzbValid &&

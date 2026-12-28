@@ -324,6 +324,12 @@ private:
     uint32_t m_BonesDummySSBO   = 0;
     uint32_t m_DrawCapacity     = 0;
     uint32_t m_GroupDataSSBO    = 0;
+    uint32_t m_VisibleInstanceSSBO = 0;
+    uint32_t m_VisibleInstanceCapacity = 0;
+    uint32_t m_InstanceLodSSBO = 0;
+    uint32_t m_InstanceLodCapacity = 0;
+    uint32_t m_LodChainSSBO = 0;
+    uint32_t m_LodChainCapacity = 0;
 
     uint32_t m_DrawStateSSBO = 0;
     GLsync   m_CullFence     = nullptr;
@@ -381,6 +387,7 @@ private:
     void InitCullResources();
     void EnsureQuad();
     void EnsureDrawBuffers(uint32_t drawCount);
+    void EnsureLodBuffers(const FrameRenderData& frame);
     void EnsureParticleResources(uint32_t emitterCount, uint32_t totalParticles);
     void EnsureParticleDepthCopy(uint32_t width, uint32_t height);
     void RenderParticles(const ParticleFrameData& particles,
@@ -420,7 +427,9 @@ private:
 
     void PrepareCullPass(const glm::mat4& viewMatrix,
                          const glm::mat4& projectionMatrix,
-                         uint32_t groupCount);
+                         uint32_t groupCount,
+                         uint32_t lodChainCount,
+                         uint32_t maxDraws);
 
     void PollCullStats();
 

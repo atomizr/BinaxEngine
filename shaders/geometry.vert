@@ -25,9 +25,14 @@ layout(std430, binding = 3) readonly buffer Bones {
     mat4 bones[];
 };
 
+layout(std430, binding = 10) readonly buffer VisibleInstanceIndices {
+    uint visibleInstanceIndices[];
+};
+
 uniform mat4 u_View;
 uniform mat4 u_Projection;
 uniform mat4 u_PrevViewProj;
+uniform int  u_UseVisibleInstanceMap;
 
 out vec3 v_WorldPos;
 out vec3 v_Normal;
@@ -38,6 +43,8 @@ flat out uint v_InstanceIndex;
 void main()
 {
     uint instanceId = uint(gl_BaseInstance) + uint(gl_InstanceID);
+    if (u_UseVisibleInstanceMap != 0)
+        instanceId = visibleInstanceIndices[instanceId];
     InstanceGPU inst = instances[instanceId];
 
     vec4 localPos    = vec4(a_Position, 1.0);

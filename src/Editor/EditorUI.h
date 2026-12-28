@@ -270,6 +270,8 @@ private:
     void CreateAudioReverbZoneEntity();
     void DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc);
     void DrawAudioSourceReverbUI(AudioSourceComponent &ac);
+    void DrawLodComponentUI(entt::entity entity);
+    void GenerateLodAsset(entt::entity entity);
     bool m_PendingSaveProbes = false;
     entt::entity m_PendingPrefabSave = entt::null;
     char m_PrefabSaveName[128] = {};

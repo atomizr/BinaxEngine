@@ -16,8 +16,11 @@
 #include "Renderer/DrawCommand.h"
 #include "Renderer/GPULight.h"
 #include "Renderer/InstanceBuffer.h"
+#include "Renderer/LodGPU.h"
 #include "Renderer/MaterialLibrary.h"
 #include "Renderer/MeshLibrary.h"
+#include "LOD/LodLibrary.h"
+#include "LOD/LodSettings.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/PrevTransform.h"
 #include "ECS/Components/WorldTransform.h"
@@ -27,6 +30,7 @@
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
 #include "ECS/Components/SkinnedBoneOffset.h"
+#include "ECS/Components/LodComponent.h"
 
 namespace Binax {
 
@@ -36,6 +40,8 @@ struct FrameRenderData
     std::vector<entt::entity>         InstanceEntities;
     std::vector<DrawElementsIndirect> Draws;
     std::vector<uint32_t>             DrawVertexCounts;
+    std::vector<LodChainGPU>          LodChains;
+    std::vector<InstanceLodGPU>       InstanceLods;
         struct ReflectionProbeEntry
     {
         glm::vec3 Position;
@@ -63,6 +69,8 @@ public:
         out.InstanceEntities.clear();
         out.Draws.clear();
         out.DrawVertexCounts.clear();
+        out.LodChains.clear();
+        out.InstanceLods.clear();
         out.ReflectionProbes.clear();
         out.TransparentInstances.clear();
 
@@ -73,6 +81,9 @@ public:
             MaterialHandle Material;
             glm::mat4      Model;
             glm::mat4      PrevModel;
+            uint32_t       LodChain = 0xFFFFFFFFu;
+            float          LodBias = 1.0f;
+            int            ForcedLevel = -1;
         };
 
         std::vector<Candidate> cands;
@@ -196,11 +207,95 @@ public:
                 continue;
             }
 
-            cands.push_back({ e, mc.MeshId, mat, model, prevModel });
+            uint32_t lodChain = 0xFFFFFFFFu;
+            float lodBias = 1.0f;
+            int forcedLevel = -1;
+            if (const LodComponent* lc = registry.try_get<LodComponent>(e);
+                lc && lc->Enabled && !lc->LodAssetPath.empty())
+            {
+                const MeshSkinData* skin = MeshLibrary::Get().GetSkin(mc.MeshId);
+                const bool skinned = skin && skin->HasSkin;
+                if (!skinned)
+                {
+                    const LodAssetRuntime* lod =
+                        LodLibrary::Get().Load(lc->LodAssetPath);
+                    // The asset must have been generated from this exact mesh.
+                    if (lod && lod->SourceMeshName ==
+                                   MeshLibrary::Get().GetName(mc.MeshId))
+                    {
+                        const int levelCount = LodSettings::ResolveLevelCount(
+                            *lc, static_cast<int>(lod->MeshIds.size()));
+                        if (levelCount >= 2)
+                        {
+                            LodChainGPU chain{};
+                            chain.LevelCount = static_cast<uint32_t>(levelCount);
+                            bool valid = true;
+                            for (int level = 0; level < levelCount; ++level)
+                            {
+                                const MeshHandle levelMesh =
+                                    level == 0 ? mc.MeshId : lod->MeshIds[level - 1];
+                                if (!MeshLibrary::Get().IsValid(levelMesh))
+                                {
+                                    valid = false;
+                                    break;
+                                }
+                                chain.Levels[level].MeshId = levelMesh;
+                                chain.Levels[level].MaxDistance =
+                                    LodSettings::LevelMaxDistance(*lc, level, levelCount);
+                            }
+                            if (valid)
+                            {
+                                int chainIndex = -1;
+                                for (int ci = 0;
+                                     ci < static_cast<int>(out.LodChains.size()); ++ci)
+                                {
+                                    const LodChainGPU& candidate = out.LodChains[ci];
+                                    if (candidate.LevelCount != chain.LevelCount)
+                                        continue;
+                                    bool same = true;
+                                    for (int level = 0; level < levelCount; ++level)
+                                    {
+                                        if (candidate.Levels[level].MeshId !=
+                                                chain.Levels[level].MeshId ||
+                                            candidate.Levels[level].MaxDistance !=
+                                                chain.Levels[level].MaxDistance)
+                                        {
+                                            same = false;
+                                            break;
+                                        }
+                                    }
+                                    if (same)
+                                    {
+                                        chainIndex = ci;
+                                        break;
+                                    }
+                                }
+                                if (chainIndex < 0)
+                                {
+                                    chainIndex = static_cast<int>(out.LodChains.size());
+                                    out.LodChains.push_back(chain);
+                                }
+                                lodChain = static_cast<uint32_t>(chainIndex);
+                                lodBias = std::clamp(lc->LodBias, 0.05f, 8.0f);
+                                forcedLevel = std::clamp(lc->ForcedLevel, -1,
+                                                         kMaxLodLevels - 1);
+                            }
+                        }
+                    }
+                }
+            }
+
+            cands.push_back({ e, mc.MeshId, mat, model, prevModel,
+                              lodChain, lodBias, forcedLevel });
         }
 
         std::sort(cands.begin(), cands.end(),
-            [](const Candidate& a, const Candidate& b){ return a.Mesh < b.Mesh; });
+            [](const Candidate& a, const Candidate& b)
+            {
+                if (a.Mesh != b.Mesh)
+                    return a.Mesh < b.Mesh;
+                return a.LodChain < b.LodChain;
+            });
 
         uint32_t instanceCursor = 0;
         size_t i = 0;
@@ -208,8 +303,11 @@ public:
         while (i < cands.size())
         {
             const MeshHandle meshId = cands[i].Mesh;
+            const uint32_t lodChain = cands[i].LodChain;
             size_t j = i;
-            while (j < cands.size() && cands[j].Mesh == meshId) ++j;
+            while (j < cands.size() && cands[j].Mesh == meshId &&
+                   cands[j].LodChain == lodChain)
+                ++j;
 
             const uint32_t baseInstance = instanceCursor;
             const uint32_t instCount    = (uint32_t)(j - i);
@@ -239,6 +337,11 @@ public:
                 g.Flags = skinFlag | (probeId << 16);
                 out.Instances.push_back(g);
                 out.InstanceEntities.push_back(cands[k].Entity);
+                InstanceLodGPU lodGpu;
+                lodGpu.ChainIndex = lodChain;
+                lodGpu.ForcedLevel = static_cast<int32_t>(cands[k].ForcedLevel);
+                lodGpu.DistanceBias = cands[k].LodBias;
+                out.InstanceLods.push_back(lodGpu);
             }
 
             instanceCursor += instCount;

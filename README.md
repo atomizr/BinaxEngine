@@ -2,7 +2,7 @@
 
 <p align="center">
 <b>A custom game engine and editor built with C++20 / OpenGL 4.6</b><br>
-Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes · ECS · GPU-driven pipeline · GPU particles · Skeletal animation · Jolt physics · Prefabs · Input Actions · Ragdoll · Lua scripting · Built-in scene editor
+Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes · ECS · GPU-driven pipeline · GPU particles · Mesh LODs · Skeletal animation · Jolt physics · Prefabs · Input Actions · Ragdoll · Lua scripting · Built-in scene editor
 </p>
 
 <p align="center">
@@ -118,6 +118,15 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Storage / limits** — global pool of 131072 slots (up to 8192 per emitter); 64-byte particle records and 336-byte emitter descriptors live in SSBOs. Emission uses a 0.1 s frame-delta clamp. Adding/removing/reordering emitters or changing their capacity reinitialises the GPU pool.
 - **Editor** — the Inspector exposes the full setting set, live cycle/burst/ring-cursor readout and a **Restart Emission** button; the Stats overlay reports active emitters, allocated slots and particles spawned per frame.
 
+### Mesh LODs — `.bxlod`
+- **Component** — `LodComponent` (shown as **LOD Component**) works with an entity's Mesh Component. Reflected settings: enabled, LOD asset path, level count (1–8 including LOD 0), base distance, distance scale, maximum distance, LOD 1 quality (triangle ratio), quality step, LOD bias and forced level (`-1` = automatic).
+- **In-engine generation** — the Inspector's **Generate LODs & Save .bxlod** button reads the source mesh geometry and runs [meshoptimizer](https://github.com/zeux/meshoptimizer)'s `meshopt_simplify`, then `meshopt_optimizeVertexCache` and `meshopt_optimizeVertexFetch` to compact each level. It creates up to seven simplified levels; level 0 is always the original mesh.
+- **Asset** — self-contained binary `.bxlod` (v1) under `resources/lods/` by default: name, source mesh name, level quality/distance metadata, and vertex/index buffers. **Reload .bxlod** re-imports the file into `MeshLibrary` and refreshes the GPU chain. Files appear under **LODs** in the Asset Browser.
+- **Distance chain** — LOD 0 is used up to **Base Distance**; intermediate thresholds multiply by **Distance Scale**; the last threshold is **Max Distance**, which also culls the object. `LOD Bias > 1` divides the evaluated distance and keeps higher detail for longer. `Forced Level` pins a specific level for debugging.
+- **GPU selection** — `frustum_cull.comp` chooses the level per instance from the camera distance, tests the selected mesh's AABB, and emits one indirect draw per non-empty level. A compact visible-instance index buffer lets one original mesh group draw several LOD meshes; `geometry.vert` resolves the remapped instance index. Selection and culling happen in the same compute dispatch.
+- **Scene/prefab persistence** — all `LodComponent` settings (including the asset path) serialize through the reflected component system. The `.bxlod` holds geometry; distance settings stay editable on the component. `.bxlvl` v4 remains unchanged.
+- **Restrictions** — generated LODs target opaque, non-skinned meshes. Transparent instances and skinned meshes always use the original mesh; shadow passes still use the original geometry.
+
 ### Input Actions — `.bxinput`
 - **Versioned JSON asset (v1)** — `format: "bxinput"`, `version: 1`, `name` and an `actions[]` array. An action has a unique name, a type (**Button** or **Axis**), a dead zone/threshold and a list of bindings.
 - **Bindings** — `Keyboard`, `MouseButton`, `MouseAxis`, `GamepadButton` and `GamepadAxis` sources. Each binding has a readable code (`Space`, `Left`, `X`, `LeftX`, `RightTrigger`, …), a multiplier `scale` (negative values invert an axis / keyboard pair) and optional keyboard/mouse `Shift` / `Ctrl` / `Alt` modifiers. Gamepad bindings can target one gamepad (`0–15`) or **Any** connected pad.
@@ -147,22 +156,23 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Protected entities — system entities (EditorCamera, Skybox, PostProcessingCfg) cannot be destroyed or modified from Lua.
 
 ### Architecture
-- **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `ParticleSystemComponent`, `PrefabInstanceComponent`.
+- **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `LodComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `ParticleSystemComponent`, `PrefabInstanceComponent`.
 - **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing + palette upload), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`, `ParticleSystem` (emission schedule → GPU descriptor bridge).
 - **Input** — `Input` (GLFW keyboard, mouse and polled gamepad state), `InputActionMap` (`.bxinput` parsing, validation, keyboard/gamepad name tables) and `InputActions` (per-frame edge evaluation of the active map).
+- **LOD** — `LodComponent` (authoring settings), `LodAsset` (`.bxlod` binary v1), `LodGenerator` (meshoptimizer simplification) and `LodLibrary` (loads generated levels into `MeshLibrary`). Per-instance LOD chain indices feed `frustum_cull.comp`.
 - **Custom reflection** (`BINAX_REFLECT`) with per-field ranges, speeds, enum tables, asset types, read-only/transient flags and `VisibleWhen` predicates — drives both the Inspector and serialization automatically.
 - **JobSystem** — worker pool with `ParallelFor(count, grainSize, fn)`, live worker-count control.
-- **Serialization** — scene `.bxlvl` (v4), prefabs `.bxprefab` (v1), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, audio reverb presets `audioreverbzone_*.bxdata`; binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
+- **Serialization** — scene `.bxlvl` (v4), prefabs `.bxprefab` (v1), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, audio reverb presets `audioreverbzone_*.bxdata`, generated LOD chains `.bxlod` (binary v1); binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
 - **Undo/Redo** — full-scene JSON snapshots, 30-state history with branch pruning.
 
 ### Editor
 - Modern dark theme with a white accent, OKLAB colour interpolation, animated UI via [ImAnim](https://github.com/SoufianeKHIAT/im_anim).
 - Hierarchy with drag-and-drop reparenting, search, multi-select, per-object enable/disable, context menus (save as prefab / duplicate / delete / unparent / import animation).
-- Reflection-driven Inspector with custom sections for Material, Reflection Probe, Animator, Rigidbody, Colliders, Ragdoll, Audio Source, Audio Reverb Zone, Script, Character Controller, Player Camera and GPU particle runtime readout (**Restart Emission**).
+- Reflection-driven Inspector with custom sections for Material, Reflection Probe, Animator, Rigidbody, Colliders, Ragdoll, Audio Source, Audio Reverb Zone, Script, Character Controller, Player Camera, LOD generation/reload and GPU particle runtime readout (**Restart Emission**).
 - Viewport gizmos ([ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo)) — translate / rotate / scale, world/local toggle, grid snapping.
 - Debug gizmos — lights (point range circles, spot cones, directional arrows), reflection probe boxes, collider wireframes, audio range spheres, reverb zone boxes (inner + fade shell), camera frustums, ragdoll capsules.
 - Object picking by reading the G-Buffer position (no CPU raycasts).
-- Asset Browser with thumbnail previews, asset categories (including **Prefabs** and **Input Maps**) and viewport drag-and-drop; material editor; in-editor shader editor (F4) with syntax highlighting and hot reload; embedded console (`~`) backed by an 8192-entry ring-buffer spdlog sink.
+- Asset Browser with thumbnail previews, asset categories (including **Prefabs**, **LODs** and **Input Maps**) and viewport drag-and-drop; material editor; in-editor shader editor (F4) with syntax highlighting and hot reload; embedded console (`~`) backed by an 8192-entry ring-buffer spdlog sink.
 - Import dialog — bounds preview, auto-fit / original / custom scale, floor recentering, UV and normal flip fix-ups, skinned-model detection.
 - Stats overlay — FPS graph, frame budget bar, draw calls, vertices, triangles, visible/culled instances, particle emitters/slots/spawn count, TAA/PostFX state, physics bodies and step time, animation worker slider, Lua script count and timing, audio sound count.
 - Toast notifications ([imgui-notify](https://github.com/patrickcjk/imgui-notify) + Font Awesome 5).
@@ -191,6 +201,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 | Image Loading | [stb_image](https://github.com/nothings/stb) |
 | Model / Animation Import | [Assimp](https://github.com/assimp/assimp) (static, `assimp-vc143-mt`) |
 | JSON | [nlohmann/json](https://github.com/nlohmann/json) |
+| Mesh simplification | [meshoptimizer](https://github.com/zeux/meshoptimizer) |
 | Threading | Custom `JobSystem` + Jolt `JobSystemThreadPool` |
 | Build System | CMake 3.20+ |
 
@@ -198,6 +209,9 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 
 ### GPU Particle System
 - `ParticleSystemComponent` with full emitter, simulation, appearance and rendering settings; compute-based emission/simulation/culling; indirect camera-facing billboards; SSBO particle pool; optional bindless sprites, soft particles and plane collision; Inspector runtime readout and scene/prefab persistence. See **GPU Particles** above for the feature list and current limitations.
+
+### Mesh LODs (`.bxlod`)
+- `LodComponent` with distance thresholds, quality/ratio controls, bias and forced-level debugging; in-engine meshoptimizer simplification saved as self-contained binary LOD assets; per-instance GPU LOD selection and compacted indirect draws in the frustum-cull compute pass; LOD Asset Browser category. See **Mesh LODs** above for details and restrictions.
 
 ### Input Actions (`.bxinput`)
 - Device-independent Button/Axis actions with multi-binding support, keyboard/mouse/gamepad sources, per-binding scale and Shift/Ctrl/Alt modifiers; runtime `InputActions` queries, Lua API, an in-editor map editor, a dedicated Asset Browser category and a starter map. See **Input Actions** above for format and API details.
@@ -287,6 +301,10 @@ Honest list of what is wired up but not finished:
 - Particle culling is frustum + max-distance only; HZB occlusion culling does not cull individual particles. No GPU sorting or two-pass soft-particle depth resolve.
 - Particles do not contribute motion vectors to the G-Buffer, so TAA/motion blur have no per-particle history.
 - No Lua particle API yet: authoring is Inspector / scene / prefab only. Particle instance state is not serialised; scene load or a pool-layout change restarts the pool empty.
+- Generated LODs do not cover skinned or transparent meshes, and shadow maps still render the original mesh. There is no GPU-driven LOD in the transparent forward pass.
+- LOD transitions are discrete distance thresholds — no screen-space metric, cross-fade, dithered transition or automatic streaming. Changing the geometry settings requires pressing **Generate LODs & Save .bxlod** again.
+- Meshoptimizer simplification is topology/position based; there are no per-material or attribute error weights, and very small or UV-seam-heavy meshes may not reach the requested triangle ratio. `.bxlod` geometry is uncompressed.
+- LOD generation runs synchronously on the editor thread (can freeze the UI on very large meshes) and does not automatically regenerate when a mesh is re-imported.
 - Input Actions startup always loads `resources/input.bxinput`; opening another `.bxinput` changes the active map only for the current editor session — there is no saved project-level active-map setting yet.
 - Input Actions are polling-only: no runtime rebinding/remap screen, per-player maps, hold/tap/combo/sequence actions, action events or input buffering. Use two Axis actions (for example MoveX/MoveY) for 2D input.
 - Gamepad support follows GLFW's gamepad mapping database; hot-plugging works, but device-specific remapping and rumble are not implemented. Mouse axis bindings read frame deltas and are not smoothed.
@@ -311,6 +329,8 @@ Honest list of what is wired up but not finished:
 - [ ] Sprite / quad renderer + SDF text → game UI canvas
 - [x] GPU particle system — compute emission/simulation, frustum culling, indirect billboards, soft particles and plane collision
 - [ ] Particle system extensions — flipbooks/atlases, sub-emitters, lit particles, scene-geometry collision, GPU sorting
+- [x] Mesh LODs — reflected `LodComponent`, meshoptimizer generation, `.bxlod` assets, distance thresholds and per-instance GPU LOD selection
+- [ ] LOD extensions — automatic generation on import, screen-space/cross-fade transitions, skinned and shadow LODs, compressed assets
 - [ ] Input action extensions — per-player maps, runtime rebinding UI/profiles, action sequences/events and input buffering
 - [ ] Ragdoll v3 — powered PD-driven mode, get-up in place, debug capsule gizmos
 - [ ] Lua: expose raycast/overlap/shape-cast to scripts
@@ -374,13 +394,14 @@ BinaxEngine/
  ├── src/
  │   ├── Core/            # Window, Input, Timer, JobSystem, GameMode
  │   ├── Input/           # InputActionMap (.bxinput), InputActions runtime evaluation
+ │   ├── LOD/             # LodAsset (.bxlod), LodGenerator (meshoptimizer), LodLibrary, LodSettings
  │   ├── ECS/
  │   │   ├── Components/  # Transform, WorldTransform, PrevTransform, Parent, Name,
  │   │   │                # EntityFlags, Mesh, Material, Light, Camera, EditorCamera,
  │   │   │                # Skybox, PostProcess, ReflectionProbe, Animator,
  │   │   │                # SkinnedBoneOffset, Rigidbody, Box/Sphere/CapsuleCollider,
  │   │   │                # Ragdoll, CharacterController, PlayerCamera, AudioSource,
- │   │   │                # AudioReverbZone, Script, ParticleSystem, SystemEntityTag
+ │   │   │                # AudioReverbZone, Script, ParticleSystem, LodComponent, SystemEntityTag
  │   │   └── Systems/     # TransformSystem, RenderSystem, AnimationSystem,
  │   │                    # CharacterControllerSystem, PlayerCameraSystem
  │   ├── Physics/         # PhysicsWorld (Jolt), PhysicsShapeFactory, PhysicsLayers,
@@ -395,7 +416,7 @@ BinaxEngine/
  │   │                    # Mesh/MeshLibrary/MeshImporter, MaterialLibrary,
  │   │                    # InstanceBuffer, BonePaletteBuffer, Skeleton, AnimationClip,
  │   │                    # Texture, Cubemap, AssetRegistry, ShadowMap, ShadowCubemap,
- │   │                    # ReflectionProbeLibrary, LightingSettings, ParticleGPU, ImAnim
+ │   │                    # ReflectionProbeLibrary, LightingSettings, ParticleGPU, LodGPU, ImAnim
  │   ├── Serialization/   # Scene, Property, Material, PostProcess, MeshCache,
  │   │                    # AudioReverbSerializer
  │   ├── Prefab/          # PrefabAsset (.bxprefab), PrefabSerializer,
@@ -411,6 +432,7 @@ BinaxEngine/
  │   ├── skeletons/       # .bxskel files
  │   ├── animations/      # .bxanim clips
  │   ├── prefabs/         # .bxprefab assets (created on first save)
+ │   ├── lods/            # generated .bxlod LOD chains
  │   ├── input.bxinput    # Starter Input Actions map (loaded at startup)
  │   ├── audioreverb/     # audioreverbzone_*.bxdata presets
  │   ├── reflection_bakes.bxbake

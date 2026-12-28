@@ -61,6 +61,7 @@ enum class AssetKind : int
     Animation,
     Skeleton,
     Prefab,
+    LodAsset,
     InputMap,
     Other
 };
@@ -75,6 +76,7 @@ enum AssetCategory : int
     CatAudio,
     CatAnimations,
     CatPrefabs,
+    CatLods,
     CatInputMaps,
     CatOther,
     CatCount
@@ -82,7 +84,7 @@ enum AssetCategory : int
 
 const char* const kCategoryNames[CatCount] = {
     "All assets", "Models", "Materials", "Textures",
-    "Scripts", "Audio", "Animations", "Prefabs", "Input Maps", "Other"
+    "Scripts", "Audio", "Animations", "Prefabs", "LODs", "Input Maps", "Other"
 };
 
 struct AssetEntry
@@ -154,6 +156,7 @@ AssetKind KindFromExtension(const std::string& ext)
     if (ext == ".bxanim") return AssetKind::Animation;
     if (ext == ".bxskel") return AssetKind::Skeleton;
     if (ext == ".bxprefab") return AssetKind::Prefab;
+    if (ext == ".bxlod") return AssetKind::LodAsset;
     if (ext == ".bxinput") return AssetKind::InputMap;
     if (ext == ".bxlvl" || ext == ".bxdata" || ext == ".vert" ||
         ext == ".frag" || ext == ".comp" || ext == ".geom" || ext == ".glsl")
@@ -173,6 +176,7 @@ int CategoryForKind(AssetKind kind)
     case AssetKind::Audio:     return CatAudio;
     case AssetKind::Animation: return CatAnimations;
     case AssetKind::Prefab:    return CatPrefabs;
+    case AssetKind::LodAsset:  return CatLods;
     case AssetKind::InputMap:  return CatInputMaps;
     default:                   return CatOther;
     }
@@ -192,6 +196,7 @@ const char* KindLabel(AssetKind kind)
     case AssetKind::Animation: return "ANIMATION";
     case AssetKind::Skeleton:  return "SKELETON";
     case AssetKind::Prefab:    return "PREFAB";
+    case AssetKind::LodAsset:  return "LOD";
     case AssetKind::InputMap:  return "INPUT";
     case AssetKind::Other:     return "FILE";
     default:                   return "FILE";
@@ -212,6 +217,7 @@ const char* KindLongName(AssetKind kind)
     case AssetKind::Animation: return "Animation clip";
     case AssetKind::Skeleton:  return "Skeleton";
     case AssetKind::Prefab:    return "Prefab (.bxprefab)";
+    case AssetKind::LodAsset:  return "LOD chain (.bxlod)";
     case AssetKind::InputMap:  return "Input map (.bxinput)";
     case AssetKind::Other:     return "Other asset";
     default:                   return "File";
@@ -1009,6 +1015,16 @@ void DrawAssetIcon(ImDrawList* dl, AssetKind kind, const ImVec2& a,
                     IM_COL32(126, 222, 255, 255), txt);
         break;
     }
+    case AssetKind::LodAsset:
+    {
+        DrawDocumentIcon(dl, a, b, IM_COL32(42, 34, 66, 255),
+                         IM_COL32(143, 121, 224, 255));
+        const char* txt = "LD";
+        const ImVec2 ts = ImGui::CalcTextSize(txt);
+        dl->AddText(ImVec2(c.x - ts.x * 0.5f, b.y - h * 0.34f),
+                    IM_COL32(201, 184, 255, 255), txt);
+        break;
+    }
     case AssetKind::Model:
     {
         const float s = w * 0.26f;
@@ -1784,6 +1800,8 @@ void AssetBrowser::DrawBrowser(EditorUI& owner)
                 ImGui::TextDisabled("Drag into the viewport or double-click to instantiate");
             if (e.Kind == AssetKind::InputMap)
                 ImGui::TextDisabled("Double-click to edit and activate input bindings");
+            if (e.Kind == AssetKind::LodAsset)
+                ImGui::TextDisabled("Created by a LOD Component; assign it as the LOD Asset");
             if (IsPlaceableKind(e.Kind))
                 ImGui::TextDisabled("Drag into the viewport to place or assign");
             ImGui::EndTooltip();

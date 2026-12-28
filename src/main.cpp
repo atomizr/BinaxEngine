@@ -23,6 +23,7 @@
 #include "Core/Window.h"
 #include "Core/Input.h"
 #include "Input/InputActions.h"
+#include "LOD/LodLibrary.h"
 #include "Core/Timer.h"
 #include "Core/JobSystem.h"
 #include "Utils/Log.h"
@@ -1084,6 +1085,7 @@ int main(int argc, char** argv)
             lib.Clear();
         }
 
+        Binax::LodLibrary::Get().Clear();
         Binax::MeshLibrary::Get().Clear();
         iam_clip_shutdown();
     }

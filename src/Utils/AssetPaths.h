@@ -16,4 +16,6 @@ inline constexpr const char *kAnimationExt = ".bxanim";
 inline constexpr const char *kAudioReverbDir = "resources/audioreverb";
 inline constexpr const char *kAudioReverbPrefix = "audioreverbzone_";
 inline constexpr const char *kAudioReverbExt = ".bxdata";
+inline constexpr const char *kLodsDir = "resources/lods";
+inline constexpr const char *kLodExt = ".bxlod";
 }

@@ -25,6 +25,7 @@
 #include "ECS/Components/CharacterControllerComponent.h"
 #include "ECS/Components/PlayerCameraComponent.h"
 #include "ECS/Components/ParticleSystemComponent.h"
+#include "ECS/Components/LodComponent.h"
 #include "Renderer/ParticleGPU.h"
 
 using namespace Binax;
@@ -879,6 +880,28 @@ BINAX_REFLECT(Binax::ParticleSystemComponent)
     hideRuntime(info.Add(&ParticleSystemComponent::EmissionCursor, "Emission Cursor", PropertyKind::UInt));
 }
 
+BINAX_REFLECT(Binax::LodComponent)
+{
+    info.Add(&LodComponent::Enabled, "Enabled", PropertyKind::Bool);
+    info.Add(&LodComponent::LodAssetPath, "LOD Asset", PropertyKind::String);
+    info.Add(&LodComponent::LevelCount, "Levels (incl. Base)", PropertyKind::Int)
+        .SetRange(1.0f, 8.0f).SetSpeed(1.0f);
+    info.Add(&LodComponent::BaseDistance, "Base Distance", PropertyKind::Float)
+        .SetRange(0.01f, 10000.0f).SetSpeed(0.5f);
+    info.Add(&LodComponent::DistanceScale, "Distance Scale", PropertyKind::Float)
+        .SetRange(1.0f, 8.0f).SetSpeed(0.05f);
+    info.Add(&LodComponent::MaxDistance, "Max Distance", PropertyKind::Float)
+        .SetRange(0.02f, 20000.0f).SetSpeed(1.0f);
+    info.Add(&LodComponent::SimplifyRatio, "LOD 1 Quality (triangle ratio)", PropertyKind::Float)
+        .SetRange(0.01f, 1.0f).SetSpeed(0.01f);
+    info.Add(&LodComponent::SimplifyStep, "Quality Step", PropertyKind::Float)
+        .SetRange(0.05f, 1.0f).SetSpeed(0.01f);
+    info.Add(&LodComponent::LodBias, "LOD Bias", PropertyKind::Float)
+        .SetRange(0.05f, 8.0f).SetSpeed(0.05f);
+    info.Add(&LodComponent::ForcedLevel, "Forced Level (-1 Auto)", PropertyKind::Int)
+        .SetRange(-1.0f, 7.0f).SetSpeed(1.0f);
+}
+
 namespace Binax::Reflect
 {
     void RegisterEngineComponents()
@@ -913,5 +936,6 @@ namespace Binax::Reflect
         cr.Register<PlayerCameraComponent>("Player Camera");
         cr.Register<CharacterControllerComponent>("Character Controller");
         cr.Register<ParticleSystemComponent>("Particle System");
+        cr.Register<LodComponent>("LOD Component");
     }
 }

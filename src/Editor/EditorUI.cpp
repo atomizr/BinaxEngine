@@ -53,6 +53,11 @@
 #include "Prefab/PrefabSystem.h"
 #include "Prefab/PrefabSerializer.h"
 #include "Particles/ParticleSystem.h"
+#include "ECS/Components/LodComponent.h"
+#include "LOD/LodAsset.h"
+#include "LOD/LodGenerator.h"
+#include "LOD/LodLibrary.h"
+#include "LOD/LodSettings.h"
 #include "Serialization/MaterialSerializer.h"
 #include "Serialization/PostProcessSerializer.h"
 #include "Utils/AssetPaths.h"
@@ -2271,6 +2276,11 @@ void EditorUI::DrawInspector()
                                   "Already alive particles finish their lifetime normally.");
             ImGui::TextDisabled("Spawn, simulate, cull and indirect draw run on the GPU.");
         }
+        if (entry.Name == "LOD Component" &&
+            m_Registry.any_of<LodComponent>(m_SelectedEntity))
+        {
+            DrawLodComponentUI(m_SelectedEntity);
+        }
         if (entry.Name == "Rigidbody" &&
             m_Registry.any_of<RigidbodyComponent>(m_SelectedEntity))
         {
@@ -2864,6 +2874,148 @@ void EditorUI::DrawAddComponentMenu()
         ImGui::EndPopup();
     }
 }
+void EditorUI::GenerateLodAsset(entt::entity entity)
+{
+    if (!m_Registry.valid(entity) ||
+        !m_Registry.any_of<LodComponent, MeshComponent>(entity))
+        return;
+
+    LodComponent& lc = m_Registry.get<LodComponent>(entity);
+    const MeshComponent& mc = m_Registry.get<MeshComponent>(entity);
+    if (!MeshLibrary::Get().IsValid(mc.MeshId))
+    {
+        Notify(ImGuiToastType_Error, 3200, "LOD generation needs a valid Mesh Component");
+        return;
+    }
+    const MeshSkinData* skin = MeshLibrary::Get().GetSkin(mc.MeshId);
+    if (skin && skin->HasSkin)
+    {
+        Notify(ImGuiToastType_Error, 3200,
+               "Skinned meshes do not support generated LODs yet");
+        return;
+    }
+
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    if (!MeshLibrary::Get().GetGeometry(mc.MeshId, vertices, indices))
+    {
+        Notify(ImGuiToastType_Error, 3200, "Cannot read the source mesh geometry");
+        return;
+    }
+
+    const int levelCount = std::clamp(lc.LevelCount, 2, kMaxLodLevels);
+    lc.LevelCount = levelCount;
+    const int generatedLevels = levelCount - 1;
+    std::vector<LodLevelData> levels;
+    std::string error;
+    if (!LodGenerator::Generate(vertices, indices, generatedLevels,
+                                lc.SimplifyRatio, lc.SimplifyStep, levels, &error))
+    {
+        Notify(ImGuiToastType_Error, 4000, "LOD generation failed: %s", error.c_str());
+        return;
+    }
+
+    for (int i = 0; i < generatedLevels; ++i)
+        levels[i].MaxDistance = LodSettings::LevelMaxDistance(lc, i + 1, levelCount);
+
+    LodAssetData data;
+    data.SourceMeshName = MeshLibrary::Get().GetName(mc.MeshId);
+    data.Name = data.SourceMeshName + " LODs";
+    data.Levels = std::move(levels);
+
+    std::string path = lc.LodAssetPath;
+    if (path.empty())
+    {
+        path = std::string(AssetFiles::kLodsDir) + "/" +
+               SanitizeFileName(data.SourceMeshName) + AssetFiles::kLodExt;
+    }
+    const std::string resolved = Paths::Resolve(path);
+    if (!LodAsset::SaveToFile(resolved, data, &error))
+    {
+        Notify(ImGuiToastType_Error, 4000, "Cannot save LOD asset: %s", error.c_str());
+        return;
+    }
+
+    lc.LodAssetPath = path;
+    if (!LodLibrary::Get().Reload(path, &error))
+    {
+        Notify(ImGuiToastType_Error, 4000, "Cannot load generated LODs: %s", error.c_str());
+        return;
+    }
+
+    m_InspectorPendingRec = true;
+    m_AssetBrowser.Refresh();
+    Notify(ImGuiToastType_Success, 3500, "Generated %d LODs -> %s",
+           generatedLevels, path.c_str());
+}
+
+void EditorUI::DrawLodComponentUI(entt::entity entity)
+{
+    if (!m_Registry.valid(entity) || !m_Registry.any_of<LodComponent>(entity))
+        return;
+
+    LodComponent& lc = m_Registry.get<LodComponent>(entity);
+    ImGui::Separator();
+
+    if (!m_Registry.any_of<MeshComponent>(entity) ||
+        !MeshLibrary::Get().IsValid(m_Registry.get<MeshComponent>(entity).MeshId))
+    {
+        ImGui::TextDisabled("Add a valid Mesh Component before generating LODs.");
+        return;
+    }
+    const MeshHandle meshId = m_Registry.get<MeshComponent>(entity).MeshId;
+    const MeshSkinData* skin = MeshLibrary::Get().GetSkin(meshId);
+    if (skin && skin->HasSkin)
+    {
+        ImGui::TextDisabled("Skinned meshes do not support generated LODs yet.");
+        return;
+    }
+
+    const LodAssetRuntime* asset =
+        lc.LodAssetPath.empty() ? nullptr : LodLibrary::Get().Find(lc.LodAssetPath);
+    const int generated = asset ? static_cast<int>(asset->MeshIds.size()) : 0;
+    const int levels = LodSettings::ResolveLevelCount(lc, generated);
+
+    if (!asset)
+    {
+        ImGui::TextDisabled("No generated .bxlod loaded. Generate & Save to create one.");
+    }
+    else
+    {
+        ImGui::TextDisabled("GPU LOD chain: %d levels (%d generated meshes)",
+                            levels, generated);
+        for (int level = 0; level < levels; ++level)
+        {
+            ImGui::BulletText("LOD %d  |  quality %.0f%%  |  <= %.1f m",
+                              level,
+                              LodSettings::QualityForLevel(lc, level) * 100.0f,
+                              LodSettings::LevelMaxDistance(lc, level, levels));
+        }
+        if (lc.LevelCount > levels)
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.25f, 1.0f),
+                               "Asset has %d generated levels. Regenerate to add more.",
+                               generated);
+        }
+    }
+
+    if (ImGui::Button("Generate LODs & Save .bxlod"))
+        GenerateLodAsset(entity);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(lc.LodAssetPath.empty());
+    if (ImGui::Button("Reload .bxlod"))
+    {
+        std::string error;
+        if (LodLibrary::Get().Reload(lc.LodAssetPath, &error))
+            Notify(ImGuiToastType_Info, 2000, "Reloaded LOD asset");
+        else
+            Notify(ImGuiToastType_Error, 3500, "Cannot reload LOD asset: %s", error.c_str());
+    }
+    ImGui::EndDisabled();
+    ImGui::TextDisabled("Level 0 is the original mesh. Quality is a target triangle ratio.");
+    ImGui::TextDisabled("The final level distance is also the cull distance; LOD Bias > 1 keeps detail longer.");
+}
+
 void EditorUI::DrawLightingSettingsWindow()
 {
     if (!m_ShowLightingSettings)
