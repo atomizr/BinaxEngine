@@ -2,7 +2,11 @@
 
 <p align="center">
 <b>A custom game engine and editor built with C++20 / OpenGL 4.6</b><br>
+<<<<<<< HEAD
+Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes · ECS · GPU-driven pipeline · GPU particles · Skeletal animation · Jolt physics · Prefabs · Input Actions · Ragdoll · Lua scripting · Built-in scene editor
+=======
 Deferred rendering · PBR · CSM/Spot/Point shadows · SSAO · Volumetric Fog · Reflection probes · ECS · GPU-driven pipeline · GPU particles · Skeletal animation · Jolt physics · Prefabs · Ragdoll · Lua scripting · Built-in scene editor
+>>>>>>> 14b67aa94dec36d549e2c8a5db73d6afd1ca895a
 </p>
 
 <p align="center">
@@ -118,6 +122,20 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Storage / limits** — global pool of 131072 slots (up to 8192 per emitter); 64-byte particle records and 336-byte emitter descriptors live in SSBOs. Emission uses a 0.1 s frame-delta clamp. Adding/removing/reordering emitters or changing their capacity reinitialises the GPU pool.
 - **Editor** — the Inspector exposes the full setting set, live cycle/burst/ring-cursor readout and a **Restart Emission** button; the Stats overlay reports active emitters, allocated slots and particles spawned per frame.
 
+<<<<<<< HEAD
+### Input Actions — `.bxinput`
+- **Versioned JSON asset (v1)** — `format: "bxinput"`, `version: 1`, `name` and an `actions[]` array. An action has a unique name, a type (**Button** or **Axis**), a dead zone/threshold and a list of bindings.
+- **Bindings** — `Keyboard`, `MouseButton`, `MouseAxis`, `GamepadButton` and `GamepadAxis` sources. Each binding has a readable code (`Space`, `Left`, `X`, `LeftX`, `RightTrigger`, …), a multiplier `scale` (negative values invert an axis / keyboard pair) and optional keyboard/mouse `Shift` / `Ctrl` / `Alt` modifiers. Gamepad bindings can target one gamepad (`0–15`) or **Any** connected pad.
+- **Button semantics** — a Button is pressed when any binding reaches its threshold using `abs(raw * scale)`. `IsActionJustPressed` / `IsActionJustReleased` expose edge transitions.
+- **Axis semantics** — contributions from all bindings are summed, clamped to `-1..1`, then passed through the action dead zone with the remaining range rescaled. Two keys such as A/D or W/S give a keyboard axis; sticks, triggers and mouse X/Y/wheel work in the same action.
+- **Runtime C++ API** — `InputActions::Get().LoadDefault()` / `LoadFromFile(path)` / `SetMap(map, path)` / `Unload()` / `Update()`, then `IsPressed`, `IsJustPressed`, `IsJustReleased`, `GetValue`, `GetAxis`, `HasAction`. The default map is `resources/input.bxinput`, loaded at startup. `Update` runs once per frame after GLFW input polling.
+- **Gamepad state** — `Input` polls up to 16 GLFW-mapped gamepads and exposes connected state, button press/just-pressed/just-released and axis queries (`gamepad < 0` means any connected pad). Keyboard/mouse polling remains available alongside actions.
+- **Lua API** — `Input.IsActionPressed(name)`, `IsActionJustPressed(name)`, `IsActionJustReleased(name)`, `GetActionAxis(name)`, `GetActionValue(name)`, `HasAction(name)`, `GetActiveInputMap()`.
+- **Editor** — **Settings → Input Actions...** opens an editor for map name, asset path, actions, types, dead zones, bindings, device/code combos, scale, gamepad target and modifiers, with a live value readout and **Open / Load / Reload / New / Save / Apply to Runtime** actions. `.bxinput` files have an **Input Maps** Asset Browser category and icon; double-clicking one opens the editor and activates it for the current session.
+- **Starter map** — `resources/input.bxinput` includes `MoveX` / `MoveY` / `LookX` / `LookY` axes and `Jump` / `Interact` / `Sprint` / `Fire` / `Pause` buttons with keyboard, mouse and gamepad bindings.
+
+=======
+>>>>>>> 14b67aa94dec36d549e2c8a5db73d6afd1ca895a
 ### Scripting — Lua 5.4 + sol2
 - `ScriptEngine` — sandboxed Lua state with base/math/string/table/utf8 libraries; `dofile`/`loadfile` disabled for security.
 - `ScriptComponent` — attach a `.lua` file to any entity; public `Properties` table is auto-extracted and exposed in the Inspector with type inference (bool, int, float, Vec3, Color3, String).
@@ -128,7 +146,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Animation API — PlayAnimation (by index or name), SetAnimationSpeed/Time/Looping, GetClipCount/Name.
 - Audio API — PlayAudio, StopAudio, SetAudioVolume/Pitch/Loop, GetAudioTime.
 - Character API — Move, MoveLocal, StopMoving, Jump, IsGrounded, GetGroundNormal, TeleportCharacter, SetCharacterSpeed/Sprint/Height.
-- Input API — keyboard/mouse state, mouse delta, scroll offset, cursor mode.
+- Input API — keyboard/mouse state, mouse delta, scroll offset, cursor mode, plus device-independent Input Actions (`IsActionPressed`, `IsActionJustPressed`, `IsActionJustReleased`, `GetActionAxis`, `GetActionValue`, `HasAction`, `GetActiveInputMap`).
 - Math utilities — Lerp, InverseLerp, Clamp, Random, RandomRange, Deg2Rad, Rad2Deg, etc.
 - Camera API — FOV, near/far, position, rotation, sensitivity, free-fly toggle.
 - Game mode API — IsActive, SetActive, HasCamera.
@@ -138,6 +156,10 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 ### Architecture
 - **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `ParticleSystemComponent`, `PrefabInstanceComponent`.
 - **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing + palette upload), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`, `ParticleSystem` (emission schedule → GPU descriptor bridge).
+<<<<<<< HEAD
+- **Input** — `Input` (GLFW keyboard, mouse and polled gamepad state), `InputActionMap` (`.bxinput` parsing, validation, keyboard/gamepad name tables) and `InputActions` (per-frame edge evaluation of the active map).
+=======
+>>>>>>> 14b67aa94dec36d549e2c8a5db73d6afd1ca895a
 - **Custom reflection** (`BINAX_REFLECT`) with per-field ranges, speeds, enum tables, asset types, read-only/transient flags and `VisibleWhen` predicates — drives both the Inspector and serialization automatically.
 - **JobSystem** — worker pool with `ParallelFor(count, grainSize, fn)`, live worker-count control.
 - **Serialization** — scene `.bxlvl` (v4), prefabs `.bxprefab` (v1), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, audio reverb presets `audioreverbzone_*.bxdata`; binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
@@ -150,7 +172,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Viewport gizmos ([ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo)) — translate / rotate / scale, world/local toggle, grid snapping.
 - Debug gizmos — lights (point range circles, spot cones, directional arrows), reflection probe boxes, collider wireframes, audio range spheres, reverb zone boxes (inner + fade shell), camera frustums, ragdoll capsules.
 - Object picking by reading the G-Buffer position (no CPU raycasts).
-- Asset Browser with thumbnail previews, asset categories (including **Prefabs**) and viewport drag-and-drop; material editor; in-editor shader editor (F4) with syntax highlighting and hot reload; embedded console (`~`) backed by an 8192-entry ring-buffer spdlog sink.
+- Asset Browser with thumbnail previews, asset categories (including **Prefabs** and **Input Maps**) and viewport drag-and-drop; material editor; in-editor shader editor (F4) with syntax highlighting and hot reload; embedded console (`~`) backed by an 8192-entry ring-buffer spdlog sink.
 - Import dialog — bounds preview, auto-fit / original / custom scale, floor recentering, UV and normal flip fix-ups, skinned-model detection.
 - Stats overlay — FPS graph, frame budget bar, draw calls, vertices, triangles, visible/culled instances, particle emitters/slots/spawn count, TAA/PostFX state, physics bodies and step time, animation worker slider, Lua script count and timing, audio sound count.
 - Toast notifications ([imgui-notify](https://github.com/patrickcjk/imgui-notify) + Font Awesome 5).
@@ -187,6 +209,12 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 ### GPU Particle System
 - `ParticleSystemComponent` with full emitter, simulation, appearance and rendering settings; compute-based emission/simulation/culling; indirect camera-facing billboards; SSBO particle pool; optional bindless sprites, soft particles and plane collision; Inspector runtime readout and scene/prefab persistence. See **GPU Particles** above for the feature list and current limitations.
 
+<<<<<<< HEAD
+### Input Actions (`.bxinput`)
+- Device-independent Button/Axis actions with multi-binding support, keyboard/mouse/gamepad sources, per-binding scale and Shift/Ctrl/Alt modifiers; runtime `InputActions` queries, Lua API, an in-editor map editor, a dedicated Asset Browser category and a starter map. See **Input Actions** above for format and API details.
+
+=======
+>>>>>>> 14b67aa94dec36d549e2c8a5db73d6afd1ca895a
 ### Prefabs (`.bxprefab`)
 - Versioned JSON prefab assets, hierarchy authoring from the editor, Asset Browser placement, runtime instantiate/destroy, scene and undo/redo persistence, inspector tools, a Lua API and a headless self-test. See the Prefabs section above for format and API details.
 
@@ -272,6 +300,12 @@ Honest list of what is wired up but not finished:
 - Particle culling is frustum + max-distance only; HZB occlusion culling does not cull individual particles. No GPU sorting or two-pass soft-particle depth resolve.
 - Particles do not contribute motion vectors to the G-Buffer, so TAA/motion blur have no per-particle history.
 - No Lua particle API yet: authoring is Inspector / scene / prefab only. Particle instance state is not serialised; scene load or a pool-layout change restarts the pool empty.
+<<<<<<< HEAD
+- Input Actions startup always loads `resources/input.bxinput`; opening another `.bxinput` changes the active map only for the current editor session — there is no saved project-level active-map setting yet.
+- Input Actions are polling-only: no runtime rebinding/remap screen, per-player maps, hold/tap/combo/sequence actions, action events or input buffering. Use two Axis actions (for example MoveX/MoveY) for 2D input.
+- Gamepad support follows GLFW's gamepad mapping database; hot-plugging works, but device-specific remapping and rumble are not implemented. Mouse axis bindings read frame deltas and are not smoothed.
+=======
+>>>>>>> 14b67aa94dec36d549e2c8a5db73d6afd1ca895a
 - Lua scripts run only during physics simulation (Play mode); no edit-mode scripting.
 - No asset GUID database — assets are referenced by path/name strings.
 
@@ -285,7 +319,7 @@ Honest list of what is wired up but not finished:
 - [x] Prefabs (`.bxprefab`) with runtime instantiate/destroy — snapshot-based instances, editor authoring, scene persistence and Lua API
 - [ ] Contact/trigger events via Jolt `ContactListener`
 - [ ] User physics layers + collision matrix
-- [ ] Input actions (`.bxinput`) — abstract buttons/axes, keyboard/mouse/gamepad bindings
+- [x] Input actions (`.bxinput`) — abstract buttons/axes, keyboard/mouse/gamepad bindings, modifiers, editor and Lua API
 
 ### Phase 2 — Game Feel
 - [ ] AnimatorController — state machine, transitions, parameters, blend trees, cross-fade, root motion
@@ -293,6 +327,10 @@ Honest list of what is wired up but not finished:
 - [ ] Sprite / quad renderer + SDF text → game UI canvas
 - [x] GPU particle system — compute emission/simulation, frustum culling, indirect billboards, soft particles and plane collision
 - [ ] Particle system extensions — flipbooks/atlases, sub-emitters, lit particles, scene-geometry collision, GPU sorting
+<<<<<<< HEAD
+- [ ] Input action extensions — per-player maps, runtime rebinding UI/profiles, action sequences/events and input buffering
+=======
+>>>>>>> 14b67aa94dec36d549e2c8a5db73d6afd1ca895a
 - [ ] Ragdoll v3 — powered PD-driven mode, get-up in place, debug capsule gizmos
 - [ ] Lua: expose raycast/overlap/shape-cast to scripts
 
@@ -354,6 +392,7 @@ Headless prefab smoke test:
 BinaxEngine/
  ├── src/
  │   ├── Core/            # Window, Input, Timer, JobSystem, GameMode
+ │   ├── Input/           # InputActionMap (.bxinput), InputActions runtime evaluation
  │   ├── ECS/
  │   │   ├── Components/  # Transform, WorldTransform, PrevTransform, Parent, Name,
  │   │   │                # EntityFlags, Mesh, Material, Light, Camera, EditorCamera,
@@ -391,6 +430,7 @@ BinaxEngine/
  │   ├── skeletons/       # .bxskel files
  │   ├── animations/      # .bxanim clips
  │   ├── prefabs/         # .bxprefab assets (created on first save)
+ │   ├── input.bxinput    # Starter Input Actions map (loaded at startup)
  │   ├── audioreverb/     # audioreverbzone_*.bxdata presets
  │   ├── reflection_bakes.bxbake
  │   ├── lighting.bxdata
