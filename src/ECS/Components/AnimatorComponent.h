@@ -1,6 +1,7 @@
 #pragma once
 #include "Renderer/Skeleton.h"
 #include "Renderer/AnimationClip.h"
+#include "Animation/AnimatorRuntime.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -27,6 +28,13 @@ struct AnimatorComponent
     float LastEvalTime = -1e30f;
     int LastEvalClip = -1;
     SkeletonHandle LastEvalSkeleton = kInvalidSkeleton;
+
+    // --- AnimatorController ---------------------------------------------
+    // Name of a controller in AnimatorControllerLibrary ("" = legacy single
+    // clip playback above).  When a controller is set, it drives the palette
+    // and Runtime holds parameters, current state, cross-fade and root motion.
+    std::string ControllerName;
+    AnimatorRuntime Runtime;
 };
 
 }

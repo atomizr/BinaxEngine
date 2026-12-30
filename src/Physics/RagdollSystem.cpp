@@ -378,6 +378,27 @@ namespace Binax
             }
         }
 
+        void EvaluateNodeWorldPose(const SkeletonAsset &skel, const AnimatorPose &pose,
+                                   std::vector<glm::mat4> &out)
+        {
+            const size_t n = skel.Nodes.size();
+            out.assign(n, glm::mat4(1.0f));
+            if (pose.Positions.size() != n || pose.Rotations.size() != n ||
+                pose.Scales.size() != n)
+                return;
+            for (size_t i = 0; i < n; ++i)
+            {
+                const SkeletonNode &node = skel.Nodes[i];
+                const glm::mat4 local =
+                    glm::translate(glm::mat4(1.0f), pose.Positions[i]) *
+                    glm::mat4_cast(pose.Rotations[i]) *
+                    glm::scale(glm::mat4(1.0f), pose.Scales[i]);
+                out[i] = (node.Parent >= 0 && node.Parent < static_cast<int>(i))
+                             ? out[node.Parent] * local
+                             : local;
+            }
+        }
+
         void DecomposeRigid(const glm::mat4 &m, glm::vec3 &t, glm::quat &r, glm::vec3 &s)
         {
             t = glm::vec3(m[3]);
@@ -694,7 +715,10 @@ namespace Binax
             }
 
             std::vector<glm::mat4> animWorld;
-            EvaluateNodeWorld(skel, clip, ac.Time, animWorld);
+            if (!ac.ControllerName.empty() && ac.Runtime.Pose.Positions.size() == nodeCount)
+                EvaluateNodeWorldPose(skel, ac.Runtime.Pose, animWorld);
+            else
+                EvaluateNodeWorld(skel, clip, ac.Time, animWorld);
 
             const glm::mat4 skinRoot =
                 TransformSystem::GetWorldMatrix(registry, e) * skel.GlobalInverse;
@@ -1190,7 +1214,10 @@ namespace Binax
             }
 
             std::vector<glm::mat4> animWorld;
-            EvaluateNodeWorld(skel, clip, ac.Time, animWorld);
+            if (!ac.ControllerName.empty() && ac.Runtime.Pose.Positions.size() == nodeCount)
+                EvaluateNodeWorldPose(skel, ac.Runtime.Pose, animWorld);
+            else
+                EvaluateNodeWorld(skel, clip, ac.Time, animWorld);
 
             const glm::mat4 skinRoot =
                 TransformSystem::GetWorldMatrix(registry, e) * skel.GlobalInverse;

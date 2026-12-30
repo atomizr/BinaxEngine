@@ -103,6 +103,9 @@ set(SOURCES
     src/Renderer/Skeleton.cpp
     src/Renderer/AnimationClip.cpp
     src/Renderer/BonePaletteBuffer.cpp
+    src/Animation/AnimatorController.cpp
+    src/Animation/AnimatorRuntime.cpp
+    src/Animation/AnimatorControllerSelfTest.cpp
     src/Editor/EditorUI.cpp
     src/Editor/AssetPipelinePanel.cpp
     src/Editor/AssetBrowser.cpp

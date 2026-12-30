@@ -668,6 +668,7 @@ void EditorUI::LoadScene()
 
     SkeletonLibrary::Get().LoadAll(Paths::Resolve(AssetFiles::kSkeletonsDir));
     AnimationLibrary::Get().LoadAll(Paths::Resolve(AssetFiles::kAnimationsDir));
+    AnimatorControllerLibrary::Get().LoadAll(Paths::Resolve(AssetFiles::kControllersDir));
 
     if (std::filesystem::exists(Paths::FromUtf8(ppPath), ec) && !ec)
         PostProcessSerializer::Load(m_Registry, ppPath);
@@ -1187,6 +1188,7 @@ void EditorUI::Draw()
     DrawLightingSettingsWindow();
     DrawPhysicsLayersWindow();
     DrawInputActionsWindow();
+    DrawAnimatorControllersWindow();
     DrawDiscardConfirmDialog();
     DrawPrefabSaveDialog();
 
@@ -3098,6 +3100,174 @@ void EditorUI::DrawInspector()
             else
                 ImGui::TextDisabled("No skeleton — import a skinned model");
 
+            auto &ctrlLib = AnimatorControllerLibrary::Get();
+            const char *ctrlPreview = ac.ControllerName.empty()
+                                          ? "(none)"
+                                          : ac.ControllerName.c_str();
+            ImGui::SetNextItemWidth(260.0f);
+            if (ImGui::BeginCombo("Controller", ctrlPreview))
+            {
+                if (ImGui::Selectable("(none)", ac.ControllerName.empty()))
+                {
+                    ac.ControllerName.clear();
+                    ac.Runtime = AnimatorRuntime{};
+                    m_InspectorPendingRec = true;
+                }
+                for (uint32_t ci = 0; ci < ctrlLib.GetCount(); ++ci)
+                {
+                    const std::string &name = ctrlLib.GetName(ci);
+                    const bool sel = ac.ControllerName == name;
+                    if (ImGui::Selectable(name.c_str(), sel))
+                    {
+                        ac.ControllerName = name;
+                        ac.Runtime = AnimatorRuntime{};
+                        m_InspectorPendingRec = true;
+                    }
+                    if (sel)
+                        ImGui::SetItemDefaultFocus();
+                }
+                if (ctrlLib.GetCount() == 0)
+                    ImGui::TextDisabled("No .bxcontroller files loaded");
+                ImGui::EndCombo();
+            }
+
+            if (ImGui::Button("Animator Controller Editor..."))
+            {
+                const AnimatorControllerHandle h = ctrlLib.Find(ac.ControllerName);
+                if (ctrlLib.IsValid(h))
+                {
+                    m_AnimatorControllerEditing = ctrlLib.Get(h);
+                    m_AnimatorControllerPath =
+                        std::string(AssetFiles::kControllersDir) + "/" +
+                        SanitizeFileName(m_AnimatorControllerEditing.Name) +
+                        AssetFiles::kControllerExt;
+                    m_AnimatorControllerState = 0;
+                    m_AnimatorControllerDirty = false;
+                    m_AnimatorControllerError.clear();
+                    m_ShowAnimatorControllers = true;
+                }
+                else
+                {
+                    OpenAnimatorControllerEditor();
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("New Controller From Clips") && !ac.ClipNames.empty())
+            {
+                AnimatorController controller;
+                controller.Name = GetEntityName(m_SelectedEntity) + " Controller";
+                for (size_t ci = 0; ci < ac.ClipNames.size(); ++ci)
+                {
+                    AnimatorState state;
+                    state.Name = ac.ClipNames[ci];
+                    state.Clip = ac.ClipNames[ci];
+                    controller.States.push_back(std::move(state));
+                }
+                controller.DefaultState = ac.ClipNames.front();
+                m_AnimatorControllerEditing = std::move(controller);
+                m_AnimatorControllerPath =
+                    std::string(AssetFiles::kControllersDir) + "/" +
+                    SanitizeFileName(m_AnimatorControllerEditing.Name) +
+                    AssetFiles::kControllerExt;
+                m_AnimatorControllerState = 0;
+                m_AnimatorControllerDirty = true;
+                m_AnimatorControllerError.clear();
+                m_ShowAnimatorControllers = true;
+            }
+
+            bool controllerActive = false;
+            if (!ac.ControllerName.empty())
+            {
+                const AnimatorControllerHandle ch = ctrlLib.Find(ac.ControllerName);
+                if (ctrlLib.IsValid(ch))
+                {
+                    controllerActive = true;
+                    const AnimatorController &ctrl = ctrlLib.Get(ch);
+                    if (!ac.Runtime.Bound || ac.Runtime.BoundRevision != ctrl.Revision)
+                        ac.Runtime.Bind(ctrl, true);
+                    ImGui::Text("State: %s  |  time %.2f",
+                                ac.Runtime.GetCurrentStateName(ctrl).c_str(),
+                                ac.Runtime.StateTime);
+                    if (ac.Runtime.IsInTransition())
+                    {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("fade %.2f", ac.Runtime.GetFadeAlpha());
+                    }
+                    if (ImGui::CollapsingHeader("Parameters##animatorcontroller",
+                                                ImGuiTreeNodeFlags_DefaultOpen))
+                    {
+                        for (size_t pi = 0; pi < ctrl.Parameters.size(); ++pi)
+                        {
+                            const AnimatorParameter &p = ctrl.Parameters[pi];
+                            ImGui::PushID(static_cast<int>(pi));
+                            ImGui::TextUnformatted(p.Name.c_str());
+                            ImGui::SameLine(150.0f);
+                            ImGui::SetNextItemWidth(140.0f);
+                            switch (p.Type)
+                            {
+                            case AnimatorParameterType::Float:
+                            {
+                                float v = ac.Runtime.GetFloat(ctrl, p.Name);
+                                if (ImGui::DragFloat("##param", &v, 0.05f))
+                                {
+                                    ac.Runtime.SetFloat(ctrl, p.Name, v);
+                                    m_InspectorPendingRec = true;
+                                }
+                                break;
+                            }
+                            case AnimatorParameterType::Int:
+                            {
+                                int v = ac.Runtime.GetInt(ctrl, p.Name);
+                                if (ImGui::InputInt("##param", &v))
+                                {
+                                    ac.Runtime.SetInt(ctrl, p.Name, v);
+                                    m_InspectorPendingRec = true;
+                                }
+                                break;
+                            }
+                            case AnimatorParameterType::Bool:
+                            {
+                                bool v = ac.Runtime.GetBool(ctrl, p.Name);
+                                if (ImGui::Checkbox("##param", &v))
+                                {
+                                    ac.Runtime.SetBool(ctrl, p.Name, v);
+                                    m_InspectorPendingRec = true;
+                                }
+                                break;
+                            }
+                            case AnimatorParameterType::Trigger:
+                            {
+                                if (ImGui::Button("Trigger"))
+                                {
+                                    ac.Runtime.SetTrigger(ctrl, p.Name);
+                                    m_InspectorPendingRec = true;
+                                }
+                                ImGui::SameLine();
+                                ImGui::TextDisabled(ac.Runtime.GetTrigger(ctrl, p.Name)
+                                                        ? "set"
+                                                        : "clear");
+                                break;
+                            }
+                            }
+                            ImGui::PopID();
+                        }
+                    }
+                    ImGui::TextDisabled("Root motion delta: (%.3f, %.3f, %.3f)%s",
+                                        ac.Runtime.RootMotionDeltaPosition.x,
+                                        ac.Runtime.RootMotionDeltaPosition.y,
+                                        ac.Runtime.RootMotionDeltaPosition.z,
+                                        ac.Runtime.RootMotionActive ? "" : "  [off]");
+                }
+                else
+                {
+                    ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f),
+                                       "Controller '%s' not found",
+                                       ac.ControllerName.c_str());
+                }
+            }
+
+            if (!controllerActive)
+            {
             float duration = 0.0f;
             if (ac.CurrentClip >= 0 && ac.CurrentClip < (int)ac.ClipNames.size())
             {
@@ -3165,6 +3335,7 @@ void EditorUI::DrawInspector()
             }
             ImGui::TextDisabled("%u clip(s)  |  %.2f s",
                                 (uint32_t)ac.ClipNames.size(), duration);
+            }
         }
 
         if (entry.Name == "Material" &&
@@ -3839,6 +4010,584 @@ void EditorUI::OpenInputMapEditor()
         }
     }
     m_ShowInputActions = true;
+}
+
+static bool AnimatorUiStringCombo(const char* label, std::string& value,
+                                  const std::vector<std::string>& options)
+{
+    bool changed = false;
+    const char* preview = value.empty() ? "(none)" : value.c_str();
+    if (ImGui::BeginCombo(label, preview))
+    {
+        const bool noneSelected = value.empty();
+        if (ImGui::Selectable("(none)", noneSelected))
+        {
+            value.clear();
+            changed = true;
+        }
+        if (noneSelected)
+            ImGui::SetItemDefaultFocus();
+        for (size_t i = 0; i < options.size(); ++i)
+        {
+            const bool selected = value == options[i];
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::Selectable(options[i].c_str(), selected))
+            {
+                value = options[i];
+                changed = true;
+            }
+            ImGui::PopID();
+            if (selected)
+                ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+static bool AnimatorUiIntCombo(const char* label, int& value,
+                               const char* const* items, int count)
+{
+    bool changed = false;
+    const int clamped = (value >= 0 && value < count) ? value : 0;
+    if (ImGui::BeginCombo(label, items[clamped]))
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const bool selected = (i == value);
+            if (ImGui::Selectable(items[i], selected))
+            {
+                value = i;
+                changed = true;
+            }
+            if (selected)
+                ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+static void AnimatorUiRenameParameter(AnimatorController& controller,
+                                      const std::string& oldName,
+                                      const std::string& newName)
+{
+    for (AnimatorState& state : controller.States)
+    {
+        if (state.Blend.Parameter == oldName) state.Blend.Parameter = newName;
+        if (state.Blend.ParameterX == oldName) state.Blend.ParameterX = newName;
+        if (state.Blend.ParameterY == oldName) state.Blend.ParameterY = newName;
+        for (AnimatorTransition& transition : state.Transitions)
+            for (AnimatorCondition& condition : transition.Conditions)
+                if (condition.Parameter == oldName)
+                    condition.Parameter = newName;
+    }
+}
+
+static void AnimatorUiRenameState(AnimatorController& controller,
+                                  const std::string& oldName,
+                                  const std::string& newName)
+{
+    for (AnimatorState& state : controller.States)
+        for (AnimatorTransition& transition : state.Transitions)
+            if (transition.Destination == oldName)
+                transition.Destination = newName;
+    if (controller.DefaultState == oldName)
+        controller.DefaultState = newName;
+}
+
+void EditorUI::OpenAnimatorControllerAsset(const std::string& path)
+{
+    auto& lib = AnimatorControllerLibrary::Get();
+    if (!lib.Load(path))
+    {
+        m_AnimatorControllerError = "Failed to load " + path;
+        Notify(ImGuiToastType_Error, 3500, "Failed to load '%s'", path.c_str());
+        return;
+    }
+    AnimatorControllerHandle best = kInvalidAnimatorController;
+    uint64_t bestRevision = 0;
+    for (uint32_t i = 0; i < lib.GetCount(); ++i)
+    {
+        if (lib.Get(i).Revision >= bestRevision)
+        {
+            bestRevision = lib.Get(i).Revision;
+            best = i;
+        }
+    }
+    if (!lib.IsValid(best))
+        return;
+    m_AnimatorControllerEditing = lib.Get(best);
+    m_AnimatorControllerPath = path;
+    m_AnimatorControllerState = 0;
+    m_AnimatorControllerDirty = false;
+    m_AnimatorControllerError.clear();
+    m_ShowAnimatorControllers = true;
+    Notify(ImGuiToastType_Success, 2200, "Loaded controller: %s",
+           m_AnimatorControllerEditing.Name.c_str());
+}
+
+void EditorUI::OpenAnimatorControllerEditor()
+{
+    if (m_AnimatorControllerEditing.Name.empty() &&
+        m_AnimatorControllerEditing.States.empty())
+    {
+        m_AnimatorControllerEditing = AnimatorController{};
+        m_AnimatorControllerEditing.Name = "New Controller";
+        m_AnimatorControllerPath = "resources/controllers/new_controller.bxcontroller";
+        m_AnimatorControllerState = 0;
+        m_AnimatorControllerDirty = true;
+        m_AnimatorControllerError.clear();
+    }
+    m_ShowAnimatorControllers = true;
+}
+
+void EditorUI::DrawAnimatorControllersWindow()
+{
+    if (!m_ShowAnimatorControllers)
+        return;
+
+    ImGui::SetNextWindowSize(ImVec2(920.0f, 820.0f), ImGuiCond_FirstUseEver);
+    bool open = m_ShowAnimatorControllers;
+    if (!ImGui::Begin("Animator Controllers", &open, ImGuiWindowFlags_NoCollapse))
+    {
+        ImGui::End();
+        m_ShowAnimatorControllers = open;
+        return;
+    }
+
+    AnimatorController& c = m_AnimatorControllerEditing;
+    auto& lib = AnimatorControllerLibrary::Get();
+    auto& animLib = AnimationLibrary::Get();
+    bool changed = false;
+
+    std::vector<std::string> clipNames;
+    clipNames.reserve(animLib.GetCount());
+    for (uint32_t i = 0; i < animLib.GetCount(); ++i)
+        clipNames.push_back(animLib.GetName(i));
+
+    std::vector<std::string> stateNames;
+    stateNames.reserve(c.States.size());
+    for (const AnimatorState& state : c.States)
+        stateNames.push_back(state.Name);
+
+    std::vector<std::string> parameterNames;
+    std::vector<std::string> floatParameterNames;
+    std::vector<std::string> intParameterNames;
+    for (const AnimatorParameter& p : c.Parameters)
+    {
+        parameterNames.push_back(p.Name);
+        if (p.Type == AnimatorParameterType::Float)
+            floatParameterNames.push_back(p.Name);
+        else if (p.Type == AnimatorParameterType::Int)
+            intParameterNames.push_back(p.Name);
+    }
+
+    char buf[512] = {};
+    std::snprintf(buf, sizeof(buf), "%s", c.Name.c_str());
+    if (ImGui::InputText("Controller Name", buf, sizeof(buf)))
+    {
+        c.Name = buf;
+        changed = true;
+    }
+    std::snprintf(buf, sizeof(buf), "%s", m_AnimatorControllerPath.c_str());
+    if (ImGui::InputText("Asset Path", buf, sizeof(buf)))
+        m_AnimatorControllerPath = buf;
+
+    if (ImGui::Button("New"))
+    {
+        c = AnimatorController{};
+        c.Name = "New Controller";
+        m_AnimatorControllerPath = "resources/controllers/new_controller.bxcontroller";
+        m_AnimatorControllerState = 0;
+        m_AnimatorControllerError.clear();
+        m_AnimatorControllerDirty = true;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Load"))
+    {
+        OpenAnimatorControllerAsset(m_AnimatorControllerPath);
+        ImGui::End();
+        m_ShowAnimatorControllers = open;
+        return;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save"))
+    {
+        std::string error;
+        if (m_AnimatorControllerPath.empty())
+            error = "Enter an asset path before saving";
+        else if (c.Name.empty())
+            error = "Controller name must not be empty";
+        else if (!c.Validate(&error))
+        {
+            // Validate filled the error text.
+        }
+        else
+        {
+            const AnimatorControllerHandle h = lib.Add(c.Name, c);
+            const std::string resolved = Paths::Resolve(m_AnimatorControllerPath);
+            std::error_code ec;
+            const auto parent = std::filesystem::path(Paths::FromUtf8(resolved)).parent_path();
+            if (!parent.empty())
+                std::filesystem::create_directories(parent, ec);
+            if (!lib.Save(h, resolved))
+                error = "Cannot write " + resolved;
+            else
+            {
+                c = lib.Get(h);
+                m_AnimatorControllerError.clear();
+                m_AnimatorControllerDirty = false;
+                m_AssetBrowser.Refresh();
+                Notify(ImGuiToastType_Success, 2400, "Animator controller saved: %s",
+                       c.Name.c_str());
+            }
+        }
+        if (!error.empty())
+        {
+            m_AnimatorControllerError = error;
+            Notify(ImGuiToastType_Error, 3500, "Controller invalid: %s", error.c_str());
+        }
+    }
+    ImGui::SameLine();
+    if (m_AnimatorControllerDirty)
+        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "Unsaved changes");
+
+    ImGui::SetNextItemWidth(320.0f);
+    if (ImGui::BeginCombo("Loaded Controller", "(pick to edit)"))
+    {
+        for (uint32_t i = 0; i < lib.GetCount(); ++i)
+        {
+            const std::string& name = lib.GetName(i);
+            if (ImGui::Selectable(name.c_str()))
+            {
+                c = lib.Get(i);
+                m_AnimatorControllerPath =
+                    std::string(AssetFiles::kControllersDir) + "/" +
+                    SanitizeFileName(c.Name) + AssetFiles::kControllerExt;
+                m_AnimatorControllerState = 0;
+                m_AnimatorControllerError.clear();
+                m_AnimatorControllerDirty = false;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (!m_AnimatorControllerError.empty())
+        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s",
+                           m_AnimatorControllerError.c_str());
+
+    ImGui::SetNextItemWidth(220.0f);
+    AnimatorUiStringCombo("Default State", c.DefaultState, stateNames);
+    std::snprintf(buf, sizeof(buf), "%s", c.RootMotionNode.c_str());
+    if (ImGui::InputText("Root Motion Node", buf, sizeof(buf)))
+    {
+        c.RootMotionNode = buf;
+        changed = true;
+    }
+
+    ImGui::Separator();
+    if (ImGui::CollapsingHeader("Parameters##animatorcontroller",
+                                ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        static const char* kTypeNames[] = { "Float", "Int", "Bool", "Trigger" };
+        int removeParameter = -1;
+        for (int i = 0; i < static_cast<int>(c.Parameters.size()); ++i)
+        {
+            ImGui::PushID(i);
+            AnimatorParameter& p = c.Parameters[static_cast<size_t>(i)];
+            std::snprintf(buf, sizeof(buf), "%s", p.Name.c_str());
+            if (ImGui::InputText("##pname", buf, sizeof(buf)))
+            {
+                const std::string oldName = p.Name;
+                p.Name = buf;
+                if (!oldName.empty() && oldName != p.Name)
+                    AnimatorUiRenameParameter(c, oldName, p.Name);
+                changed = true;
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(95.0f);
+            int type = static_cast<int>(p.Type);
+            if (AnimatorUiIntCombo("##ptype", type, kTypeNames, 4))
+            {
+                p.Type = static_cast<AnimatorParameterType>(type);
+                changed = true;
+            }
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(120.0f);
+            switch (p.Type)
+            {
+            case AnimatorParameterType::Float:
+                if (ImGui::DragFloat("##pdefault", &p.DefaultFloat, 0.05f))
+                    changed = true;
+                break;
+            case AnimatorParameterType::Int:
+                if (ImGui::InputInt("##pdefault", &p.DefaultInt))
+                    changed = true;
+                break;
+            case AnimatorParameterType::Bool:
+                if (ImGui::Checkbox("##pdefault", &p.DefaultBool))
+                    changed = true;
+                break;
+            case AnimatorParameterType::Trigger:
+                ImGui::TextDisabled("edge");
+                break;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Remove"))
+                removeParameter = i;
+            ImGui::PopID();
+        }
+        if (removeParameter >= 0)
+        {
+            c.Parameters.erase(c.Parameters.begin() + removeParameter);
+            changed = true;
+        }
+        if (ImGui::Button("Add Parameter"))
+        {
+            AnimatorParameter p;
+            p.Name = "NewParameter";
+            for (int suffix = 2; c.FindParameter(p.Name) >= 0; ++suffix)
+                p.Name = "NewParameter" + std::to_string(suffix);
+            c.Parameters.push_back(std::move(p));
+            changed = true;
+        }
+    }
+
+    ImGui::Separator();
+    if (ImGui::CollapsingHeader("States", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        if (ImGui::Button("Add State"))
+        {
+            AnimatorState state;
+            state.Name = "New State";
+            for (int suffix = 2; c.FindState(state.Name) >= 0; ++suffix)
+                state.Name = "New State" + std::to_string(suffix);
+            c.States.push_back(std::move(state));
+            m_AnimatorControllerState = static_cast<int>(c.States.size()) - 1;
+            if (c.DefaultState.empty())
+                c.DefaultState = c.States.back().Name;
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Remove State") && !c.States.empty())
+        {
+            if (m_AnimatorControllerState >= 0 &&
+                m_AnimatorControllerState < static_cast<int>(c.States.size()))
+            {
+                c.States.erase(c.States.begin() + m_AnimatorControllerState);
+                m_AnimatorControllerState = std::min(
+                    m_AnimatorControllerState, static_cast<int>(c.States.size()) - 1);
+                changed = true;
+            }
+        }
+        if (m_AnimatorControllerState < 0 ||
+            m_AnimatorControllerState >= static_cast<int>(c.States.size()))
+            m_AnimatorControllerState = c.States.empty()
+                ? 0 : static_cast<int>(c.States.size()) - 1;
+
+        ImGui::BeginChild("##AnimatorStateList", ImVec2(0.0f, 100.0f), true);
+        for (int i = 0; i < static_cast<int>(c.States.size()); ++i)
+        {
+            ImGui::PushID(i);
+            const std::string& name = c.States[static_cast<size_t>(i)].Name;
+            if (ImGui::Selectable(name.empty() ? "(unnamed)" : name.c_str(),
+                                  i == m_AnimatorControllerState))
+                m_AnimatorControllerState = i;
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+
+        if (m_AnimatorControllerState >= 0 &&
+            m_AnimatorControllerState < static_cast<int>(c.States.size()))
+        {
+            AnimatorState& s = c.States[static_cast<size_t>(m_AnimatorControllerState)];
+            std::snprintf(buf, sizeof(buf), "%s", s.Name.c_str());
+            if (ImGui::InputText("State Name", buf, sizeof(buf)))
+            {
+                const std::string oldName = s.Name;
+                s.Name = buf;
+                if (!oldName.empty() && oldName != s.Name)
+                    AnimatorUiRenameState(c, oldName, s.Name);
+                changed = true;
+            }
+            ImGui::SetNextItemWidth(220.0f);
+            AnimatorUiStringCombo("Clip", s.Clip, clipNames);
+            ImGui::SetNextItemWidth(110.0f);
+            if (ImGui::DragFloat("Speed", &s.Speed, 0.05f, -5.0f, 5.0f))
+                changed = true;
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Loop", &s.Loop))
+                changed = true;
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Root Motion", &s.RootMotion))
+                changed = true;
+
+            if (ImGui::Checkbox("Blend Tree", &s.Blend.Enabled))
+                changed = true;
+            if (s.Blend.Enabled)
+            {
+                static const char* kBlendNames[] = { "Simple 1D", "Simple 2D", "Direct" };
+                int blendType = static_cast<int>(s.Blend.Type);
+                if (AnimatorUiIntCombo("Blend Type", blendType, kBlendNames, 3))
+                {
+                    s.Blend.Type = static_cast<AnimatorBlendType>(blendType);
+                    changed = true;
+                }
+                if (s.Blend.Type == AnimatorBlendType::Simple2D)
+                {
+                    AnimatorUiStringCombo("Parameter X", s.Blend.ParameterX, floatParameterNames);
+                    AnimatorUiStringCombo("Parameter Y", s.Blend.ParameterY, floatParameterNames);
+                }
+                else if (s.Blend.Type == AnimatorBlendType::Direct)
+                    AnimatorUiStringCombo("Parameter", s.Blend.Parameter, intParameterNames);
+                else
+                    AnimatorUiStringCombo("Parameter", s.Blend.Parameter, floatParameterNames);
+
+                int removeChild = -1;
+                for (int ci = 0; ci < static_cast<int>(s.Blend.Children.size()); ++ci)
+                {
+                    ImGui::PushID(ci);
+                    AnimatorBlendChild& child = s.Blend.Children[static_cast<size_t>(ci)];
+                    AnimatorUiStringCombo("Child Clip", child.Clip, clipNames);
+                    if (s.Blend.Type == AnimatorBlendType::Simple1D)
+                    {
+                        ImGui::SetNextItemWidth(100.0f);
+                        if (ImGui::DragFloat("Threshold", &child.Threshold, 0.1f))
+                            changed = true;
+                    }
+                    else if (s.Blend.Type == AnimatorBlendType::Simple2D)
+                    {
+                        ImGui::SetNextItemWidth(90.0f);
+                        if (ImGui::DragFloat("X", &child.X, 0.1f))
+                            changed = true;
+                        ImGui::SameLine();
+                        ImGui::SetNextItemWidth(90.0f);
+                        if (ImGui::DragFloat("Y", &child.Y, 0.1f))
+                            changed = true;
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Remove##blendchild"))
+                        removeChild = ci;
+                    ImGui::PopID();
+                }
+                if (removeChild >= 0)
+                {
+                    s.Blend.Children.erase(s.Blend.Children.begin() + removeChild);
+                    changed = true;
+                }
+                if (ImGui::Button("Add Blend Child"))
+                {
+                    AnimatorBlendChild child;
+                    if (!clipNames.empty())
+                        child.Clip = clipNames.front();
+                    s.Blend.Children.push_back(std::move(child));
+                    changed = true;
+                }
+            }
+
+            ImGui::Separator();
+            ImGui::TextUnformatted("Transitions");
+            static const char* kConditionNames[] = {
+                "If", "If Not", "Greater", "Less", "Equals", "Not Equal"
+            };
+            int removeTransition = -1;
+            for (int ti = 0; ti < static_cast<int>(s.Transitions.size()); ++ti)
+            {
+                ImGui::PushID(ti);
+                AnimatorTransition& t = s.Transitions[static_cast<size_t>(ti)];
+                const std::string header = "Transition " + std::to_string(ti + 1) +
+                    " -> " + (t.Destination.empty() ? "(none)" : t.Destination);
+                if (ImGui::CollapsingHeader(header.c_str()))
+                {
+                    AnimatorUiStringCombo("To", t.Destination, stateNames);
+                    ImGui::SetNextItemWidth(120.0f);
+                    if (ImGui::DragFloat("Duration", &t.Duration, 0.02f, 0.0f, 10.0f))
+                        changed = true;
+                    if (ImGui::Checkbox("Has Exit Time", &t.HasExitTime))
+                        changed = true;
+                    if (t.HasExitTime)
+                    {
+                        ImGui::SetNextItemWidth(120.0f);
+                        if (ImGui::SliderFloat("Exit Time", &t.ExitTime, 0.0f, 1.0f, "%.2f"))
+                            changed = true;
+                    }
+                    int removeCondition = -1;
+                    for (int ci = 0; ci < static_cast<int>(t.Conditions.size()); ++ci)
+                    {
+                        ImGui::PushID(ci);
+                        AnimatorCondition& condition = t.Conditions[static_cast<size_t>(ci)];
+                        AnimatorUiStringCombo("Parameter", condition.Parameter, parameterNames);
+                        int mode = static_cast<int>(condition.Mode);
+                        if (AnimatorUiIntCombo("Mode", mode, kConditionNames, 6))
+                        {
+                            condition.Mode = static_cast<AnimatorConditionMode>(mode);
+                            changed = true;
+                        }
+                        ImGui::SetNextItemWidth(120.0f);
+                        if (ImGui::DragFloat("Threshold", &condition.Threshold, 0.05f))
+                            changed = true;
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("Remove##condition"))
+                            removeCondition = ci;
+                        ImGui::PopID();
+                    }
+                    if (removeCondition >= 0)
+                    {
+                        t.Conditions.erase(t.Conditions.begin() + removeCondition);
+                        changed = true;
+                    }
+                    if (ImGui::Button("Add Condition"))
+                    {
+                        AnimatorCondition condition;
+                        if (!parameterNames.empty())
+                            condition.Parameter = parameterNames.front();
+                        t.Conditions.push_back(std::move(condition));
+                        changed = true;
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Remove Transition"))
+                        removeTransition = ti;
+                }
+                ImGui::PopID();
+            }
+            if (removeTransition >= 0)
+            {
+                s.Transitions.erase(s.Transitions.begin() + removeTransition);
+                changed = true;
+            }
+            if (ImGui::Button("Add Transition"))
+            {
+                AnimatorTransition t;
+                if (!stateNames.empty())
+                {
+                    t.Destination = stateNames.front() == s.Name && stateNames.size() > 1
+                        ? stateNames[1] : stateNames.front();
+                }
+                s.Transitions.push_back(std::move(t));
+                changed = true;
+            }
+        }
+    }
+
+    if (changed)
+        m_AnimatorControllerDirty = true;
+    ImGui::Separator();
+    if (ImGui::Button("Validate"))
+    {
+        std::string error;
+        if (c.Validate(&error))
+            Notify(ImGuiToastType_Success, 1800, "Controller is valid");
+        else
+            Notify(ImGuiToastType_Error, 3500, "Controller invalid: %s", error.c_str());
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%zu parameter(s)  |  %zu state(s)",
+                        c.Parameters.size(), c.States.size());
+
+    ImGui::End();
+    m_ShowAnimatorControllers = open;
 }
 
 void EditorUI::DrawInputActionsWindow()
@@ -4621,6 +5370,8 @@ entt::entity EditorUI::DuplicateSingle(entt::entity src)
         dstA.Skeleton = srcA.Skeleton;
         dstA.ClipNames = srcA.ClipNames;
         dstA.Clips = srcA.Clips;
+        dstA.ControllerName = srcA.ControllerName;
+        dstA.Runtime = AnimatorRuntime{};
         dstA.CurrentClip = srcA.CurrentClip;
         dstA.Time = 0.0f;
     }

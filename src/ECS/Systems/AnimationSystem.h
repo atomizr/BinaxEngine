@@ -13,6 +13,7 @@
 #include "ECS/Components/SkinnedBoneOffset.h"
 #include "Renderer/MeshLibrary.h"
 #include "Renderer/BonePaletteBuffer.h"
+#include "Animation/AnimatorController.h"
 #include "Core/JobSystem.h"
 #include <algorithm>
 
@@ -23,7 +24,10 @@ class AnimationSystem
 public:
     static constexpr int kMaxParentDepth = 64;
 
-    static void Update(entt::registry& registry, float delta)
+    // allowRootMotion is false in edit mode: the controller still samples the
+    // graph and reports the delta on AnimatorRuntime, but does not move the
+    // entity Transform.  Callers that simulate gameplay pass true (default).
+    static void Update(entt::registry& registry, float delta, bool allowRootMotion = true)
     {
         auto& skelLib = SkeletonLibrary::Get();
         auto& animLib = AnimationLibrary::Get();
@@ -50,7 +54,32 @@ public:
                                      UpdateAnimator(*animators[i], delta, skelLib, animLib);
                              });
         }
+        if (allowRootMotion)
+            ApplyRootMotion(registry);
         UploadPalettes(registry);
+    }
+
+    // Applies AnimatorRuntime::RootMotionDelta* to the owning entity's local
+    // Transform. The model-space translation is scaled and rotated by the
+    // entity, then the yaw delta is composed into its rotation.
+    static void ApplyRootMotion(entt::registry& registry)
+    {
+        auto view = registry.view<AnimatorComponent, Transform>();
+        for (auto e : view)
+        {
+            auto& ac = view.get<AnimatorComponent>(e);
+            AnimatorRuntime& rt = ac.Runtime;
+            if (!rt.RootMotionActive)
+                continue;
+            auto& tr = registry.get<Transform>(e);
+            const glm::vec3 delta = rt.RootMotionDeltaPosition * tr.Scale;
+            if (glm::dot(delta, delta) > 1e-12f)
+                tr.Position += tr.Rotation * delta;
+            const glm::quat rotation = tr.Rotation * rt.RootMotionDeltaRotation;
+            const float lengthSq = glm::dot(rotation, rotation);
+            if (lengthSq > 1e-10f)
+                tr.Rotation = glm::normalize(rotation);
+        }
     }
     static void UploadPalettes(entt::registry &registry)
     {
@@ -134,6 +163,22 @@ private:
         }
         const SkeletonAsset &skel = skelLib.Get(ac.Skeleton);
 
+        // AnimatorController path. Legacy single-clip playback below remains
+        // the fallback when no controller is assigned.
+        if (!ac.ControllerName.empty())
+        {
+            auto &ctrlLib = AnimatorControllerLibrary::Get();
+            const AnimatorControllerHandle ch = ctrlLib.Find(ac.ControllerName);
+            if (ctrlLib.IsValid(ch))
+            {
+                const AnimatorController& controller = ctrlLib.Get(ch);
+                ac.Runtime.Update(controller, skel, animLib, delta,
+                                  ac.Playing, ac.Speed);
+                BuildPaletteFromPose(skel, ac.Runtime.Pose, ac.Palette);
+                return;
+            }
+        }
+
         const AnimationClip *clip = nullptr;
         if (ac.CurrentClip >= 0 && ac.CurrentClip < (int)ac.Clips.size() &&
             animLib.IsValid(ac.Clips[ac.CurrentClip]))
@@ -187,6 +232,40 @@ private:
             cur = pc->Parent;
         }
         return entt::null;
+    }
+
+    static void BuildPaletteFromPose(const SkeletonAsset& skel,
+                                     const AnimatorPose& pose,
+                                     std::vector<glm::mat4>& out)
+    {
+        const size_t n = skel.Nodes.size();
+        if (pose.Positions.size() != n || pose.Rotations.size() != n ||
+            pose.Scales.size() != n)
+        {
+            out.assign(skel.Bones.size(), glm::mat4(1.0f));
+            return;
+        }
+        static thread_local std::vector<glm::mat4> world;
+        world.assign(n, glm::mat4(1.0f));
+        for (size_t i = 0; i < n; ++i)
+        {
+            const SkeletonNode& node = skel.Nodes[i];
+            const glm::mat4 local =
+                glm::translate(glm::mat4(1.0f), pose.Positions[i]) *
+                glm::mat4_cast(pose.Rotations[i]) *
+                glm::scale(glm::mat4(1.0f), pose.Scales[i]);
+            world[i] = (node.Parent >= 0 && node.Parent < (int)i)
+                ? world[node.Parent] * local
+                : local;
+        }
+        out.resize(skel.Bones.size());
+        for (size_t b = 0; b < skel.Bones.size(); ++b)
+        {
+            const SkeletonBone& bone = skel.Bones[b];
+            out[b] = (bone.Node >= 0 && bone.Node < (int)n)
+                ? skel.GlobalInverse * world[bone.Node] * bone.Offset
+                : glm::mat4(1.0f);
+        }
     }
 
     static void Evaluate(const SkeletonAsset& skel,

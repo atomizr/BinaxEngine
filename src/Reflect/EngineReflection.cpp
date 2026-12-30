@@ -270,6 +270,8 @@ BINAX_REFLECT(Binax::AnimatorComponent)
 {
     info.Add(&AnimatorComponent::SkeletonName, "Skeleton", PropertyKind::String)
         .SetReadOnly();
+    info.Add(&AnimatorComponent::ControllerName, "Controller", PropertyKind::String)
+        .SetReadOnly();
     info.Add(&AnimatorComponent::Speed, "Speed", PropertyKind::Float)
         .SetRange(-4.0f, 4.0f)
         .SetSpeed(0.05f);

@@ -384,6 +384,7 @@ void SceneSerializer::SerializeEntity(entt::registry& registry,
         const auto &ac = registry.get<AnimatorComponent>(entity);
         auto &acJson = outJson["components"]["Animator"];
         acJson["Clips"] = ac.ClipNames;
+        acJson["Controller"] = ac.ControllerName;
     }
     if (registry.any_of<ScriptComponent>(entity))
     {
@@ -485,6 +486,9 @@ void SceneSerializer::ApplyEntityData(entt::registry& registry,
             ac.ClipNames.clear();
             ac.Clips.clear();
             const auto &acJson = c["Animator"];
+            ac.ControllerName = acJson.value("Controller", std::string{});
+            // Force a fresh runtime bind (parameters, default state).
+            ac.Runtime = AnimatorRuntime{};
             if (acJson.contains("Clips") && acJson["Clips"].is_array())
             {
                 for (const auto &cj : acJson["Clips"])

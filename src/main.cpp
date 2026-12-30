@@ -72,6 +72,8 @@
 #include "Physics/RagdollSystem.h"
 #include "Renderer/Skeleton.h"
 #include "Renderer/AnimationClip.h"
+#include "Animation/AnimatorController.h"
+#include "Animation/AnimatorControllerSelfTest.h"
 #include "Renderer/BonePaletteBuffer.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioSystem.h"
@@ -351,8 +353,10 @@ int main(int argc, char** argv)
         argc > 1 && std::strcmp(argv[1], "--selftest-assets") == 0;
     const bool physicsSelfTest =
         argc > 1 && std::strcmp(argv[1], "--selftest-physics") == 0;
+    const bool animatorSelfTest =
+        argc > 1 && std::strcmp(argv[1], "--selftest-animator") == 0;
 #ifdef _WIN32
-    if (!prefabSelfTest && !assetSelfTest && !physicsSelfTest)
+    if (!prefabSelfTest && !assetSelfTest && !physicsSelfTest && !animatorSelfTest)
     {
         if (HWND hwnd = GetConsoleWindow())
             ShowWindow(hwnd, SW_HIDE);
@@ -367,6 +371,8 @@ int main(int argc, char** argv)
         return Binax::RunAssetSystemSelfTest() ? 0 : 1;
     if (physicsSelfTest)
         return Binax::RunPhysicsSelfTest() ? 0 : 1;
+    if (animatorSelfTest)
+        return Binax::RunAnimatorControllerSelfTest() ? 0 : 1;
     Binax::InputActions::Get().LoadDefault();
     BINAX_LOG_INFO("Binax Engine Starting...");
     Binax::JobSystem::Get().Init();
@@ -485,6 +491,8 @@ int main(int argc, char** argv)
 
         Binax::AnimationLibrary::Get().LoadAll(
             Binax::Paths::Resolve(Binax::AssetFiles::kAnimationsDir));
+        Binax::AnimatorControllerLibrary::Get().LoadAll(
+            Binax::Paths::Resolve(Binax::AssetFiles::kControllersDir));
 
         {
             auto &reverbLib = Binax::AudioReverbLibrary::Get();
@@ -989,7 +997,8 @@ int main(int argc, char** argv)
             Binax::ScriptSystem::Update(registry, delta);
             Binax::CharacterControllerSystem::Update(registry, delta);
             Binax::PhysicsWorld::Get().Step(registry, delta);
-            Binax::AnimationSystem::Update(registry, delta);
+            Binax::AnimationSystem::Update(
+                registry, delta, Binax::PhysicsWorld::Get().IsSimulating());
             Binax::RagdollSystem::Update(registry, delta);
             Binax::TransformSystem::UpdateWorldTransforms(registry);
             if (gameMode)
@@ -1162,6 +1171,7 @@ int main(int argc, char** argv)
         Binax::BonePaletteBuffer::Get().Clear();
         Binax::SkeletonLibrary::Get().Clear();
         Binax::AnimationLibrary::Get().Clear();
+        Binax::AnimatorControllerLibrary::Get().Clear();
         Binax::AssetSystem::Get().Shutdown();
         Binax::AssetRegistry::Get().Clear();
         Binax::MaterialLibrary::Get().Clear();

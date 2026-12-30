@@ -18,6 +18,7 @@
 #include "Renderer/MeshImporter.h"
 #include "Renderer/LightingSettings.h"
 #include "Input/InputActionMap.h"
+#include "Animation/AnimatorController.h"
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/LightComponent.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
@@ -268,6 +269,15 @@ private:
     void OpenInputMapEditor();
     void OpenInputMapAsset(const std::string& path);
     void DrawInputActionsWindow();
+    AnimatorController m_AnimatorControllerEditing;
+    std::string m_AnimatorControllerPath;
+    std::string m_AnimatorControllerError;
+    bool m_ShowAnimatorControllers = false;
+    bool m_AnimatorControllerDirty = false;
+    int m_AnimatorControllerState = 0;
+    void OpenAnimatorControllerAsset(const std::string& path);
+    void OpenAnimatorControllerEditor();
+    void DrawAnimatorControllersWindow();
     void CreateReflectionProbeEntity();
     void DrawReflectionProbeGizmos();
     void DrawColliderGizmos();

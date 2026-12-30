@@ -159,7 +159,7 @@ AssetKind KindFromExtension(const std::string& ext)
     if (ext == ".bxprefab") return AssetKind::Prefab;
     if (ext == ".bxlod") return AssetKind::LodAsset;
     if (ext == ".bxinput") return AssetKind::InputMap;
-    if (ext == ".bxlvl" || ext == ".bxdata" || ext == ".vert" ||
+    if (ext == ".bxlvl" || ext == ".bxdata" || ext == ".bxcontroller" || ext == ".vert" ||
         ext == ".frag" || ext == ".comp" || ext == ".geom" || ext == ".glsl")
         return AssetKind::Other;
     return AssetKind::Unknown;
@@ -1308,6 +1308,12 @@ void AssetBrowser::ActivateAsset(EditorUI& owner, int kindInt,
         owner.OpenInputMapAsset(path);
         return;
     }
+    if (kind == AssetKind::Other &&
+        ExtensionLower(Paths::FromUtf8(path)) == ".bxcontroller")
+    {
+        owner.OpenAnimatorControllerAsset(path);
+        return;
+    }
     if (kind == AssetKind::Material)
     {
         std::string matName;
@@ -1767,6 +1773,8 @@ void AssetBrowser::DrawBrowser(EditorUI& owner)
                 ImGui::TextDisabled("Drag into the viewport or double-click to instantiate");
             if (e.Kind == AssetKind::InputMap)
                 ImGui::TextDisabled("Double-click to edit and activate input bindings");
+            if (e.Kind == AssetKind::Other && e.Extension == ".bxcontroller")
+                ImGui::TextDisabled("Double-click to edit the animator state machine");
             if (e.Kind == AssetKind::LodAsset)
                 ImGui::TextDisabled("Created by a LOD Component; assign it as the LOD Asset");
             if (IsPlaceableKind(e.Kind))
@@ -1783,6 +1791,11 @@ void AssetBrowser::DrawBrowser(EditorUI& owner)
                 navigated = true;
             }
             else if (e.Kind == AssetKind::InputMap)
+            {
+                ActivateAsset(owner, (int)e.Kind, e.FullPath);
+                navigated = true;
+            }
+            else if (e.Kind == AssetKind::Other && e.Extension == ".bxcontroller")
             {
                 ActivateAsset(owner, (int)e.Kind, e.FullPath);
                 navigated = true;

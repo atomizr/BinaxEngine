@@ -101,6 +101,27 @@ ac.Playing = true;
 return true;
 }
 
+struct AnimatorControllerAccess
+{
+AnimatorComponent* Component = nullptr;
+const AnimatorController* Controller = nullptr;
+};
+
+AnimatorControllerAccess AccessAnimatorController(const ScriptEntity& e)
+{
+AnimatorControllerAccess access;
+if (!EntityValid(e))
+return access;
+access.Component = e.Registry->try_get<AnimatorComponent>(e.Handle);
+if (!access.Component || access.Component->ControllerName.empty())
+return access;
+auto& lib = AnimatorControllerLibrary::Get();
+const AnimatorControllerHandle h = lib.Find(access.Component->ControllerName);
+if (lib.IsValid(h))
+access.Controller = &lib.Get(h);
+return access;
+}
+
 std::mt19937 &Rng()
 {
     static std::mt19937 rng(0x42494E41u);
@@ -797,6 +818,97 @@ const auto *ac = e.Registry->try_get<AnimatorComponent>(e.Handle);
 if (!ac || index < 0 || index >= static_cast<int>(ac->ClipNames.size()))
 return {};
 return ac->ClipNames[static_cast<size_t>(index)]; },
+
+                                   "SetAnimatorController", [](ScriptEntity &e, const std::string &name) -> bool
+                                   {
+if (!EntityValid(e))
+return false;
+auto *ac = e.Registry->try_get<AnimatorComponent>(e.Handle);
+if (!ac)
+return false;
+if (name.empty())
+{
+ac->ControllerName.clear();
+ac->Runtime = AnimatorRuntime{};
+return true;
+}
+if (!AnimatorControllerLibrary::Get().IsValid(AnimatorControllerLibrary::Get().Find(name)))
+{
+BINAX_LOG_WARN("Lua Entity:SetAnimatorController: controller '{}' not found", name);
+return false;
+}
+ac->ControllerName = name;
+ac->Runtime = AnimatorRuntime{};
+return true; }, "GetAnimatorController", [](const ScriptEntity &e) -> std::string
+                                   {
+if (!EntityValid(e))
+return {};
+const auto *ac = e.Registry->try_get<AnimatorComponent>(e.Handle);
+return ac ? ac->ControllerName : std::string{}; }, "SetAnimatorFloat", [](ScriptEntity &e, const std::string &name, float value) -> bool
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.SetFloat(*access.Controller, name, value); },
+                                   "SetAnimatorInt", [](ScriptEntity &e, const std::string &name, int value) -> bool
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.SetInt(*access.Controller, name, value); },
+                                   "SetAnimatorBool", [](ScriptEntity &e, const std::string &name, bool value) -> bool
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.SetBool(*access.Controller, name, value); },
+                                   "SetAnimatorTrigger", [](ScriptEntity &e, const std::string &name) -> bool
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.SetTrigger(*access.Controller, name); },
+                                   "ResetAnimatorTrigger", [](ScriptEntity &e, const std::string &name) -> bool
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.ResetTrigger(*access.Controller, name); },
+                                   "GetAnimatorFloat", [](ScriptEntity &e, const std::string &name) -> float
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller ? access.Component->Runtime.GetFloat(*access.Controller, name) : 0.0f; },
+                                   "GetAnimatorInt", [](ScriptEntity &e, const std::string &name) -> int
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller ? access.Component->Runtime.GetInt(*access.Controller, name) : 0; },
+                                   "GetAnimatorBool", [](ScriptEntity &e, const std::string &name) -> bool
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.GetBool(*access.Controller, name); },
+                                   "GetAnimatorTrigger", [](ScriptEntity &e, const std::string &name) -> bool
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.GetTrigger(*access.Controller, name); },
+                                   "PlayAnimatorState", sol::overload([](ScriptEntity &e, const std::string &name) -> bool
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.PlayState(*access.Controller, name); },
+                                   [](ScriptEntity &e, const std::string &name, float fade) -> bool
+                                   {
+auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.PlayState(*access.Controller, name, fade); }),
+                                   "GetAnimatorState", [](ScriptEntity &e) -> std::string
+                                   {
+auto access = AccessAnimatorController(e);
+if (!access.Controller)
+return {};
+access.Component->Runtime.EnsureBound(*access.Controller);
+return access.Component->Runtime.GetCurrentStateName(*access.Controller); },
+                                   "GetAnimatorStateTime", [](ScriptEntity &e) -> float
+                                   {
+auto access = AccessAnimatorController(e);
+if (!access.Controller)
+return 0.0f;
+access.Component->Runtime.EnsureBound(*access.Controller);
+return access.Component->Runtime.StateTime; }, "IsAnimatorInTransition", [](ScriptEntity &e) -> bool
+                                   {
+const auto access = AccessAnimatorController(e);
+return access.Controller && access.Component->Runtime.IsInTransition(); },
+                                   "GetAnimatorRootMotion", [](ScriptEntity &e) -> glm::vec3
+                                   {
+const auto access = AccessAnimatorController(e);
+return access.Controller ? access.Component->Runtime.RootMotionDeltaPosition : glm::vec3(0.0f); },
 
                                    "SetAudioPitch", [](ScriptEntity &e, float pitch)
                                    {

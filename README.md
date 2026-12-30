@@ -51,6 +51,18 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Animator inspector — clip picker, play/pause/restart, loop toggle, timeline scrubbing, skeleton bone count, "Import Animation…" onto an existing rig (with channel-match diagnostics for mismatched rigs).
 - Evaluation cache — palettes are only re-evaluated when time / clip / skeleton actually change.
 
+### AnimatorController
+- **Asset + runtime** — `AnimatorController` (`.bxcontroller`, JSON v1) is stored by `AnimatorControllerLibrary` in `resources/controllers/` and selected by `AnimatorComponent.ControllerName`. `AnimatorRuntime` holds the per-entity parameter values, active state, cross-fade and root-motion deltas. When no controller is assigned the original single-clip Animator path still works unchanged.
+- **Parameters** — Float / Int / Bool / Trigger with typed default values. Setters reject mismatched types. Triggers start cleared, can be set/reset from the Inspector or Lua, and are consumed only by the transition that actually fires.
+- **State machine** — states hold a clip (or a blend tree), playback speed, loop flag and root-motion flag. Transitions are evaluated in authored order after the play-head advances; all conditions are ANDed, an optional normalised exit time can be required in addition, the first matching transition wins and at most one transition runs per frame (self-transitions restart the state). Exit-time crossing is detected across loop wraps. The first transition with no conditions/exit time fires immediately when its state is entered.
+- **Conditions** — `If`, `If Not`, `Greater`, `Less`, `Equals`, `Not Equal` over the controller parameters; numeric thresholds are used for comparisons and equality.
+- **Blend trees** — `Simple 1D` (linear between sorted thresholds), `Simple 2D` (inverse-distance weighting over child X/Y positions) and `Direct` (int parameter chooses a child). Children reference clips by name; all clips share the state's normalised timeline, so clips of different lengths stay in phase.
+- **Cross-fade** — transitions carry a duration; outgoing and incoming poses are blended per skeleton node (positions/scales linear, rotations shortest-path weighted), the outgoing state keeps playing during the fade, and fading uses unscaled seconds. `PlayAnimatorState` can also start a cross-fade from code.
+- **Root motion** — a state with `RootMotion` samples the skeleton node named by `RootMotionNode` (empty = node 0), takes the per-update translation delta and yaw rotation delta from the blended state root, and is wrap-safe for looping clips. `AnimationSystem` rotates the delta by the entity, applies it to the owning entity's local `Transform.Position`, and composes the yaw into `Transform.Rotation`. The delta is also available on `AnimatorRuntime::RootMotionDeltaPosition/Rotation`. It is applied only while the physics simulation runs; in edit mode the graph still evaluates and only Transform application is suppressed. Ragdoll snapshots use the controller pose when one is active.
+- **Editor** — the Animator Inspector has a controller picker, live state/time and cross-fade readout, typed parameter controls, trigger buttons and a root-motion delta readout. **Animator Controller Editor…** edits parameters (including automatic reference renaming), states, clips, blend-tree children, transition destinations/durations/exit times/conditions, and **New Controller From Clips** seeds a controller from the entity's imported clips. **Save** validates the graph, writes `.bxcontroller`, refreshes the library and bumps the revision so live runtimes re-bind.
+- **Lua** — `SetAnimatorController` / `GetAnimatorController`, `SetAnimatorFloat/Int/Bool/Trigger`, `ResetAnimatorTrigger`, `GetAnimatorFloat/Int/Bool/Trigger`, `PlayAnimatorState(name [, fade])`, `GetAnimatorState`, `GetAnimatorStateTime`, `IsAnimatorInTransition`, `GetAnimatorRootMotion`.
+- **Headless test** — `BinaxEngine.exe --selftest-animator` covers validation, JSON round-trip, typed parameters, conditions/trigger consumption, cross-fade blending, exit-time transitions, 1D/2D/Direct blend trees, wrap-safe root motion (translation + yaw) and ECS Transform application.
+
 ### Physics — Jolt Physics 5.5.0
 - `RigidbodyComponent` — Static / Kinematic / Dynamic, mass, linear & angular damping, gravity toggle, per-axis position and rotation locks (mapped to Jolt `EAllowedDOFs`).
 - Colliders — `BoxColliderComponent`, `SphereColliderComponent`, `CapsuleColliderComponent`, each with local offset, trigger flag, friction and restitution. Offset is baked into a `RotatedTranslatedShape`; entity scale is baked into the shape.
@@ -165,7 +177,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Hot-reload — file write-time polling every 0.5 s during Play; changed scripts are stopped, re-parsed and restarted while preserving matching Inspector property values.
 - Full Entity API — position/rotation/scale (local & world), parent/children, FindByName, Create, Destroy, Translate, Rotate, LookAt.
 - Physics API — AddImpulse, SetVelocity, AddForce, AddTorque, Raycast, IsAwake, plus per-script collision and trigger hooks (`OnCollisionEnter/Stay/Exit`, `OnTriggerEnter/Stay/Exit`).
-- Animation API — PlayAnimation (by index or name), SetAnimationSpeed/Time/Looping, GetClipCount/Name.
+- Animation API — PlayAnimation (by index or name), SetAnimationSpeed/Time/Looping, GetClipCount/Name, plus the AnimatorController API above.
 - Audio API — PlayAudio, StopAudio, SetAudioVolume/Pitch/Loop, GetAudioTime.
 - Character API — Move, MoveLocal, StopMoving, Jump, IsGrounded, GetGroundNormal, TeleportCharacter, SetCharacterSpeed/Sprint/Height.
 - Input API — keyboard/mouse state, mouse delta, scroll offset, cursor mode, plus device-independent Input Actions (`IsActionPressed`, `IsActionJustPressed`, `IsActionJustReleased`, `GetActionAxis`, `GetActionValue`, `HasAction`, `GetActiveInputMap`).
@@ -177,13 +189,13 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 
 ### Architecture
 - **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `LodComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `ParticleSystemComponent`, `PrefabInstanceComponent`.
-- **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing + palette upload), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`, `ParticleSystem` (emission schedule → GPU descriptor bridge).
+- **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing, AnimatorController evaluation + root motion + palette upload), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`, `ParticleSystem` (emission schedule → GPU descriptor bridge).
 - **Input** — `Input` (GLFW keyboard, mouse and polled gamepad state), `InputActionMap` (`.bxinput` parsing, validation, keyboard/gamepad name tables) and `InputActions` (per-frame edge evaluation of the active map).
 - **LOD** — `LodComponent` (authoring settings), `LodAsset` (`.bxlod` binary v1), `LodGenerator` (meshoptimizer simplification) and `LodLibrary` (loads generated levels into `MeshLibrary`). Per-instance LOD chain indices feed `frustum_cull.comp`.
 - **Custom reflection** (`BINAX_REFLECT`) with per-field ranges, speeds, enum tables, asset types, read-only/transient flags and `VisibleWhen` predicates — drives both the Inspector and serialization automatically.
 - **JobSystem** — worker pool with `ParallelFor(count, grainSize, fn)`, live worker-count control.
 - **Asset pipeline** — `AssetProject` (`.bxproj`), `AssetMeta` (`.bxmeta`), `ImportCache` (`.bximport`), `AssetSystem` (async worker/finalize, dependency graph, polling hot reload, diagnostics), `AssetRegistry` GUID resolution and the **Asset Pipeline** editor window.
-- **Serialization** — scene `.bxlvl` (v4), prefabs `.bxprefab` (v1), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, audio reverb presets `audioreverbzone_*.bxdata`, generated LOD chains `.bxlod` (binary v1); binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
+- **Serialization** — scene `.bxlvl` (v4), prefabs `.bxprefab` (v1), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, animator controllers `.bxcontroller`, audio reverb presets `audioreverbzone_*.bxdata`, generated LOD chains `.bxlod` (binary v1); binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
 - **Undo/Redo** — full-scene JSON snapshots, 30-state history with branch pruning.
 
 ### Editor
@@ -319,6 +331,7 @@ Honest list of what is wired up but not finished:
 - Raycasts return only the closest hit; Lua has no overlap or shape-cast query yet.
 - Only root entities get bodies — child colliders are ignored, so there are no compound shapes yet.
 - Skinned meshes bypass GPU frustum culling (bind-pose AABBs would be wrong) — fine for a handful of characters, expensive for crowds.
+- AnimatorController limits: one transition is evaluated per update in authored order, with no Any-State node, state-machine layers, avatar masks, humanoid retargeting or IK layers. The 2D blend tree uses inverse-distance weighting, not a freeform gradient. Root motion is sampled from the current state only (the outgoing state's motion is not mixed during a cross-fade), discards pitch/roll and applies while the physics simulation runs. Clip and parameter references are names, so renaming a clip leaves a configured controller pointing at the old name until it is fixed in the editor; validation does not require referenced clips to exist.
 - Ragdoll has no powered/active PD-driven mode yet; Get Up returns the character to its original root position.
 - Scene format v4 hard-fails on version mismatch — no migration path.
 - Undo snapshots the whole scene on every edit — will not scale to large scenes.
@@ -354,7 +367,7 @@ Honest list of what is wired up but not finished:
 - [x] Input actions (`.bxinput`) — abstract buttons/axes, keyboard/mouse/gamepad bindings, modifiers, editor and Lua API
 
 ### Phase 2 — Game Feel
-- [ ] AnimatorController — state machine, transitions, parameters, blend trees, cross-fade, root motion
+- [x] AnimatorController — state machine, transitions, parameters, blend trees, cross-fade, root motion
 - [ ] Game camera — virtual cameras, follow/look-at, damping, shake, camera brain
 - [ ] Sprite / quad renderer + SDF text → game UI canvas
 - [x] GPU particle system — compute emission/simulation, frustum culling, indirect billboards, soft particles and plane collision
