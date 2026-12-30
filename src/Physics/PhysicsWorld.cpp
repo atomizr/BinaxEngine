@@ -11,6 +11,7 @@
 #include "Physics/PhysicsWorld.h"
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
@@ -36,8 +37,10 @@
 #include <cstring>
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 namespace
 {
@@ -74,6 +77,29 @@ namespace
         return false;
     }
 #endif
+
+    class RaycastBodyFilter final : public JPH::BodyFilter
+    {
+    public:
+        RaycastBodyFilter(const JPH::BodyID &ignoreBody, bool ignoreTriggers)
+            : m_IgnoreBody(ignoreBody), m_IgnoreTriggers(ignoreTriggers)
+        {
+        }
+
+        bool ShouldCollide(const JPH::BodyID &inBodyID) const override
+        {
+            return inBodyID != m_IgnoreBody;
+        }
+
+        bool ShouldCollideLocked(const JPH::Body &inBody) const override
+        {
+            return !m_IgnoreTriggers || !inBody.IsSensor();
+        }
+
+    private:
+        JPH::BodyID m_IgnoreBody;
+        bool m_IgnoreTriggers = false;
+    };
 }
 
 namespace Binax
@@ -249,6 +275,104 @@ namespace Binax
         bool Simulating = false;
         float Accumulator = 0.0f;
         float LastStepMs = 0.0f;
+
+        // Contact callbacks run on Jolt worker threads while the bodies are
+        // locked. The listener only copies plain event data into this queue;
+        // user callbacks are invoked later, from Step() on the main thread.
+        struct PendingContact
+        {
+            PhysicsContactEvent Event;
+            JPH::BodyID BodyA;
+            JPH::BodyID BodyB;
+        };
+
+        struct ContactListenerImpl final : JPH::ContactListener
+        {
+            explicit ContactListenerImpl(Impl &owner)
+                : Owner(&owner)
+            {
+            }
+
+            PhysicsContactEvent MakeEvent(PhysicsContactPhase phase,
+                                          const JPH::Body &inBody1,
+                                          const JPH::Body &inBody2,
+                                          const JPH::ContactManifold &inManifold) const
+            {
+                PhysicsContactEvent event;
+                event.Phase = phase;
+                event.EntityA = static_cast<entt::entity>(
+                    static_cast<uint32_t>(inBody1.GetUserData()));
+                event.EntityB = static_cast<entt::entity>(
+                    static_cast<uint32_t>(inBody2.GetUserData()));
+                event.IsTrigger = inBody1.IsSensor() || inBody2.IsSensor();
+                event.PenetrationDepth = inManifold.mPenetrationDepth;
+                if (!inManifold.mRelativeContactPointsOn1.empty())
+                    event.Point = PhysicsConvert::ToGlm(
+                        JPH::Vec3(inManifold.GetWorldSpaceContactPointOn1(0)));
+                const JPH::Vec3 normal = inManifold.mWorldSpaceNormal;
+                if (normal.LengthSq() > 1e-12f)
+                    event.Normal = PhysicsConvert::ToGlm(normal.Normalized());
+                return event;
+            }
+
+            void OnContactAdded(const JPH::Body &inBody1, const JPH::Body &inBody2,
+                                const JPH::ContactManifold &inManifold,
+                                JPH::ContactSettings &ioSettings) override
+            {
+                PhysicsContactEvent event = MakeEvent(
+                    PhysicsContactPhase::Added, inBody1, inBody2, inManifold);
+                // A contact can be forced into sensor mode by a contact
+                // callback. Treat that the same as an authored trigger.
+                event.IsTrigger = event.IsTrigger || ioSettings.mIsSensor;
+                const JPH::SubShapeIDPair key(
+                    inBody1.GetID(), inManifold.mSubShapeID1,
+                    inBody2.GetID(), inManifold.mSubShapeID2);
+                const PendingContact pending{
+                    event, inBody1.GetID(), inBody2.GetID()};
+                std::lock_guard<std::mutex> lock(Owner->ContactMutex);
+                Owner->ActiveContacts[key] = pending;
+                Owner->PendingContacts.push_back(pending);
+            }
+
+            void OnContactPersisted(const JPH::Body &inBody1, const JPH::Body &inBody2,
+                                    const JPH::ContactManifold &inManifold,
+                                    JPH::ContactSettings &ioSettings) override
+            {
+                PhysicsContactEvent event = MakeEvent(
+                    PhysicsContactPhase::Persisted, inBody1, inBody2, inManifold);
+                event.IsTrigger = event.IsTrigger || ioSettings.mIsSensor;
+                const JPH::SubShapeIDPair key(
+                    inBody1.GetID(), inManifold.mSubShapeID1,
+                    inBody2.GetID(), inManifold.mSubShapeID2);
+                const PendingContact pending{
+                    event, inBody1.GetID(), inBody2.GetID()};
+                std::lock_guard<std::mutex> lock(Owner->ContactMutex);
+                Owner->ActiveContacts[key] = pending;
+                Owner->PendingContacts.push_back(pending);
+            }
+
+            void OnContactRemoved(const JPH::SubShapeIDPair &inSubShapePair) override
+            {
+                // Jolt does not allow touching bodies here. Use the last
+                // manifold cached by Added/Persisted for point, normal and
+                // trigger metadata.
+                std::lock_guard<std::mutex> lock(Owner->ContactMutex);
+                const auto it = Owner->ActiveContacts.find(inSubShapePair);
+                if (it == Owner->ActiveContacts.end())
+                    return;
+                PendingContact pending = it->second;
+                Owner->ActiveContacts.erase(it);
+                pending.Event.Phase = PhysicsContactPhase::Removed;
+                Owner->PendingContacts.push_back(pending);
+            }
+
+            Impl *Owner = nullptr;
+        };
+
+        std::unique_ptr<ContactListenerImpl> ContactListener;
+        std::mutex ContactMutex;
+        std::vector<PendingContact> PendingContacts;
+        std::unordered_map<JPH::SubShapeIDPair, PendingContact> ActiveContacts;
     };
 
     PhysicsWorld &PhysicsWorld::Get()
@@ -294,6 +418,10 @@ namespace Binax
         m_Impl->Physics.SetGravity(JPH::Vec3(0.0f, -9.81f, 0.0f));
         m_Impl->Physics.OptimizeBroadPhase();
 
+        m_Impl->ContactListener =
+            std::make_unique<Impl::ContactListenerImpl>(*m_Impl);
+        m_Impl->Physics.SetContactListener(m_Impl->ContactListener.get());
+
         m_Impl->Initialized = true;
         BINAX_LOG_INFO("PhysicsWorld: Jolt initialized (SSE2, {} worker threads + main, max {} bodies)",
                        kPhysicsThreads, kMaxBodies);
@@ -305,6 +433,8 @@ namespace Binax
         if (!m_Impl)
             return;
 
+        if (m_Impl->Initialized)
+            m_Impl->Physics.SetContactListener(nullptr);
         m_Impl.reset();
 
         if (JPH::Factory::sInstance != nullptr)
@@ -441,8 +571,18 @@ namespace Binax
     bool PhysicsWorld::Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
                                float maxDistance, PhysicsRayHit &outHit, entt::entity ignoreEntity) const
     {
+        return Raycast(origin, direction, maxDistance, outHit, ignoreEntity, false);
+    }
+    bool PhysicsWorld::Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
+                               float maxDistance, PhysicsRayHit &outHit,
+                               entt::entity ignoreEntity, bool ignoreTriggers) const
+    {
         outHit = PhysicsRayHit{};
         if (!m_Impl || !m_Impl->Simulating)
+            return false;
+        if (!std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z) ||
+            !std::isfinite(direction.x) || !std::isfinite(direction.y) ||
+            !std::isfinite(direction.z) || !std::isfinite(maxDistance))
             return false;
         const float len = glm::length(direction);
         if (len < 1e-6f || maxDistance <= 0.0f)
@@ -459,7 +599,7 @@ namespace Binax
             if (it != m_Impl->Bodies.end())
                 ignoreId = it->second.Id;
         }
-        const JPH::IgnoreSingleBodyFilter bodyFilter(ignoreId);
+        const RaycastBodyFilter bodyFilter(ignoreId, ignoreTriggers);
         if (!m_Impl->Physics.GetNarrowPhaseQuery().CastRay(
                 ray, result, {}, {}, bodyFilter))
             return false;
@@ -476,8 +616,76 @@ namespace Binax
         outHit.Distance = result.mFraction * maxDistance;
         outHit.Entity = static_cast<entt::entity>(
             static_cast<uint32_t>(bi.GetUserData(result.mBodyID)));
+        outHit.IsTrigger = bi.IsSensor(result.mBodyID);
         return true;
     }
+
+    uint64_t PhysicsWorld::AddContactListener(PhysicsContactCallback callback)
+    {
+        if (!callback)
+            return 0;
+        std::lock_guard<std::mutex> lock(m_ContactListenerMutex);
+        const uint64_t id = m_NextContactListenerId++;
+        m_ContactListeners.emplace(id, std::move(callback));
+        return id;
+    }
+
+    bool PhysicsWorld::RemoveContactListener(uint64_t listenerId)
+    {
+        if (listenerId == 0)
+            return false;
+        std::lock_guard<std::mutex> lock(m_ContactListenerMutex);
+        return m_ContactListeners.erase(listenerId) > 0;
+    }
+
+    void PhysicsWorld::SetContactCallback(PhysicsContactCallback callback)
+    {
+        std::lock_guard<std::mutex> lock(m_ContactListenerMutex);
+        if (callback)
+            m_ContactListeners[1] = std::move(callback);
+        else
+            m_ContactListeners.erase(1);
+    }
+
+    void PhysicsWorld::ClearContactCallback()
+    {
+        std::lock_guard<std::mutex> lock(m_ContactListenerMutex);
+        m_ContactListeners.erase(1);
+    }
+
+    void PhysicsWorld::DispatchContactEvents(const std::vector<PhysicsContactEvent> &events)
+    {
+        for (const PhysicsContactEvent &event : events)
+        {
+            if (!m_Impl || !m_Impl->Simulating)
+                break;
+
+            std::vector<std::pair<uint64_t, PhysicsContactCallback>> callbacks;
+            {
+                std::lock_guard<std::mutex> lock(m_ContactListenerMutex);
+                callbacks.reserve(m_ContactListeners.size());
+                for (const auto &entry : m_ContactListeners)
+                    callbacks.emplace_back(entry.first, entry.second);
+            }
+            for (const auto &[id, callback] : callbacks)
+            {
+                {
+                    std::lock_guard<std::mutex> lock(m_ContactListenerMutex);
+                    if (m_ContactListeners.find(id) == m_ContactListeners.end())
+                        continue;
+                }
+                try
+                {
+                    callback(event);
+                }
+                catch (const std::exception &ex)
+                {
+                    BINAX_LOG_ERROR("PhysicsWorld: contact listener threw: {}", ex.what());
+                }
+            }
+        }
+    }
+
     void *PhysicsWorld::GetNativePhysicsSystem()
     {
         return (m_Impl && m_Impl->Initialized)
@@ -490,6 +698,11 @@ namespace Binax
             return;
 
         m_Impl->Snapshot.clear();
+        {
+            std::lock_guard<std::mutex> lock(m_Impl->ContactMutex);
+            m_Impl->PendingContacts.clear();
+            m_Impl->ActiveContacts.clear();
+        }
         uint32_t nStatic = 0, nKinematic = 0, nDynamic = 0, nSensor = 0;
 
         auto view = registry.view<Transform>();
@@ -577,6 +790,11 @@ namespace Binax
         m_Impl->Accumulator = 0.0f;
         m_Impl->LastStepMs = 0.0f;
 
+        {
+            std::lock_guard<std::mutex> lock(m_Impl->ContactMutex);
+            m_Impl->PendingContacts.clear();
+            m_Impl->ActiveContacts.clear();
+        }
         BINAX_LOG_INFO("PhysicsWorld: STOP - scene restored ({} transforms)", restored);
     }
 
@@ -791,5 +1009,32 @@ namespace Binax
             rec.LastPos = tr.Position;
             rec.LastRot = tr.Rotation;
         }
+
+        std::vector<Impl::PendingContact> pendingContacts;
+        {
+            std::lock_guard<std::mutex> lock(impl.ContactMutex);
+            pendingContacts.swap(impl.PendingContacts);
+        }
+        std::vector<PhysicsContactEvent> contactEvents;
+        contactEvents.reserve(pendingContacts.size());
+        const JPH::BodyLockInterfaceNoLock &bodyLock =
+            impl.Physics.GetBodyLockInterfaceNoLock();
+        for (const Impl::PendingContact &pending : pendingContacts)
+        {
+            if (pending.Event.Phase == PhysicsContactPhase::Removed)
+            {
+                // Jolt also removes contacts when an island goes to sleep.
+                // That is not a gameplay "exit": both bodies still exist and
+                // are simply inactive. A real exit, body removal or trigger
+                // disable leaves at least one body missing or active.
+                const JPH::Body *bodyA = bodyLock.TryGetBody(pending.BodyA);
+                const JPH::Body *bodyB = bodyLock.TryGetBody(pending.BodyB);
+                if (bodyA != nullptr && bodyB != nullptr &&
+                    !bodyA->IsActive() && !bodyB->IsActive())
+                    continue;
+            }
+            contactEvents.push_back(pending.Event);
+        }
+        DispatchContactEvents(contactEvents);
     }
 }

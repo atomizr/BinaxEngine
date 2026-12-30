@@ -31,6 +31,7 @@
 #include "Assets/AssetSystem.h"
 #include "Editor/AssetPipelinePanel.h"
 #include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsSelfTest.h"
 #include "Renderer/DeferredRenderer.h"
 #include "Renderer/LightingSettings.h"
 #include "Renderer/Mesh.h"
@@ -347,8 +348,10 @@ int main(int argc, char** argv)
         argc > 1 && std::strcmp(argv[1], "--selftest-prefabs") == 0;
     const bool assetSelfTest =
         argc > 1 && std::strcmp(argv[1], "--selftest-assets") == 0;
+    const bool physicsSelfTest =
+        argc > 1 && std::strcmp(argv[1], "--selftest-physics") == 0;
 #ifdef _WIN32
-    if (!prefabSelfTest && !assetSelfTest)
+    if (!prefabSelfTest && !assetSelfTest && !physicsSelfTest)
     {
         if (HWND hwnd = GetConsoleWindow())
             ShowWindow(hwnd, SW_HIDE);
@@ -361,6 +364,8 @@ int main(int argc, char** argv)
         return Binax::RunPrefabSelfTest() ? 0 : 1;
     if (assetSelfTest)
         return Binax::RunAssetSystemSelfTest() ? 0 : 1;
+    if (physicsSelfTest)
+        return Binax::RunPhysicsSelfTest() ? 0 : 1;
     Binax::InputActions::Get().LoadDefault();
     BINAX_LOG_INFO("Binax Engine Starting...");
     Binax::JobSystem::Get().Init();

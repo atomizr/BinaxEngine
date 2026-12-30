@@ -38,6 +38,12 @@ sol::table Self;
 sol::protected_function OnStart;
 sol::protected_function OnUpdate;
 sol::protected_function OnDestroy;
+sol::protected_function OnCollisionEnter;
+sol::protected_function OnCollisionStay;
+sol::protected_function OnCollisionExit;
+sol::protected_function OnTriggerEnter;
+sol::protected_function OnTriggerStay;
+sol::protected_function OnTriggerExit;
 bool Started = false;
 bool Failed = false;
 std::string LastError;
@@ -53,6 +59,8 @@ float g_ScriptElapsed = 0.0f;
 bool g_AutoReload = true;
 float g_ReloadCheckTimer = 0.0f;
 double g_LastUpdateMs = 0.0;
+uint64_t g_ContactListenerId = 0;
+entt::registry* g_ContactRegistry = nullptr;
 constexpr float kReloadCheckInterval = 0.5f;
 
 std::string LowerAscii(std::string s)
@@ -323,6 +331,12 @@ rt.Self["entity"] = ScriptEntity{e, &reg};
 rt.OnStart   = env["OnStart"];
 rt.OnUpdate  = env["OnUpdate"];
 rt.OnDestroy = env["OnDestroy"];
+rt.OnCollisionEnter = env["OnCollisionEnter"];
+rt.OnCollisionStay  = env["OnCollisionStay"];
+rt.OnCollisionExit  = env["OnCollisionExit"];
+rt.OnTriggerEnter   = env["OnTriggerEnter"];
+rt.OnTriggerStay    = env["OnTriggerStay"];
+rt.OnTriggerExit    = env["OnTriggerExit"];
 if (rt.OnStart.valid())
 {
 sol::protected_function_result r = rt.OnStart(rt.Self);
@@ -373,6 +387,114 @@ for (auto& entry : g_Runtime)
 StopRuntime(reg, entry.first, entry.second);
 g_Runtime.clear();
 }
+
+const char* ContactPhaseName(PhysicsContactPhase phase)
+{
+switch (phase)
+{
+case PhysicsContactPhase::Added: return "added";
+case PhysicsContactPhase::Persisted: return "persisted";
+case PhysicsContactPhase::Removed: return "removed";
+}
+return "unknown";
+}
+
+void FailContactCallback(entt::registry& reg, entt::entity e, ScriptRuntime& rt,
+const char* hook, const std::string& message)
+{
+rt.Failed = true;
+rt.LastError = message;
+if (reg.valid(e) && reg.all_of<ScriptComponent>(e))
+{
+auto& sc = reg.get<ScriptComponent>(e);
+sc.RuntimeFailed = true;
+sc.RuntimeError = message;
+}
+const std::string path = reg.valid(e) && reg.all_of<ScriptComponent>(e)
+? reg.get<ScriptComponent>(e).ScriptPath
+: std::string("?");
+BINAX_LOG_ERROR("ScriptSystem: {} '{}' (entity {}): {}",
+hook, path, static_cast<uint32_t>(e), message);
+}
+
+void DispatchContactSide(entt::registry& reg, entt::entity self, entt::entity other,
+const PhysicsContactEvent& event, sol::state& lua)
+{
+if (!reg.valid(self) || self == other || !Eligible(reg, self))
+return;
+const auto it = g_Runtime.find(self);
+if (it == g_Runtime.end() || !it->second.Started || it->second.Failed)
+return;
+ScriptRuntime& rt = it->second;
+
+sol::protected_function* hook = nullptr;
+const char* hookName = nullptr;
+if (event.IsTrigger)
+{
+switch (event.Phase)
+{
+case PhysicsContactPhase::Added:
+hook = &rt.OnTriggerEnter; hookName = "OnTriggerEnter"; break;
+case PhysicsContactPhase::Persisted:
+hook = &rt.OnTriggerStay; hookName = "OnTriggerStay"; break;
+case PhysicsContactPhase::Removed:
+hook = &rt.OnTriggerExit; hookName = "OnTriggerExit"; break;
+}
+}
+else
+{
+switch (event.Phase)
+{
+case PhysicsContactPhase::Added:
+hook = &rt.OnCollisionEnter; hookName = "OnCollisionEnter"; break;
+case PhysicsContactPhase::Persisted:
+hook = &rt.OnCollisionStay; hookName = "OnCollisionStay"; break;
+case PhysicsContactPhase::Removed:
+hook = &rt.OnCollisionExit; hookName = "OnCollisionExit"; break;
+}
+}
+if (!hook || !hook->valid())
+return;
+
+try
+{
+sol::state_view view(lua);
+sol::table contact = view.create_table();
+contact["phase"] = ContactPhaseName(event.Phase);
+contact["isTrigger"] = event.IsTrigger;
+contact["point"] = event.Point;
+contact["normal"] = event.Normal;
+contact["penetrationDepth"] = event.PenetrationDepth;
+contact["entityA"] = ScriptEntity{event.EntityA, &reg};
+contact["entityB"] = ScriptEntity{event.EntityB, &reg};
+contact["other"] = ScriptEntity{other, &reg};
+
+sol::protected_function_result result = (*hook)(
+rt.Self, ScriptEntity{other, &reg}, contact);
+if (!result.valid())
+{
+sol::error err = result;
+FailContactCallback(reg, self, rt, hookName, err.what());
+}
+}
+catch (const std::exception& ex)
+{
+FailContactCallback(reg, self, rt, hookName, ex.what());
+}
+}
+
+void HandlePhysicsContact(const PhysicsContactEvent& event)
+{
+entt::registry* reg = g_ContactRegistry;
+if (!reg)
+return;
+auto& engine = ScriptEngine::Get();
+if (!engine.IsInitialized())
+return;
+sol::state& lua = engine.GetState();
+DispatchContactSide(*reg, event.EntityA, event.EntityB, event, lua);
+DispatchContactSide(*reg, event.EntityB, event.EntityA, event, lua);
+}
 }
 
 void ScriptSystem::Update(entt::registry& registry, float delta)
@@ -389,6 +511,7 @@ ScriptBindings::SetRegistry(&registry);
 const bool simulating = PhysicsWorld::Get().IsSimulating();
 if (!simulating)
 {
+g_ContactRegistry = nullptr;
 if (g_WasSimulating)
 {
 const size_t count = g_Runtime.size();
@@ -398,6 +521,9 @@ BINAX_LOG_INFO("ScriptSystem: stopped, {} runtime(s) destroyed", count);
 }
 return;
 }
+g_ContactRegistry = &registry;
+if (g_ContactListenerId == 0)
+g_ContactListenerId = PhysicsWorld::Get().AddContactListener(&HandlePhysicsContact);
 const bool justStarted = !g_WasSimulating;
 if (justStarted)
 {
@@ -600,6 +726,12 @@ sc.RuntimeError.clear();
 
 void ScriptSystem::Shutdown()
 {
+if (g_ContactListenerId != 0)
+{
+PhysicsWorld::Get().RemoveContactListener(g_ContactListenerId);
+g_ContactListenerId = 0;
+}
+g_ContactRegistry = nullptr;
 g_Runtime.clear();
 g_Meta.clear();
 g_WasSimulating = false;

@@ -132,6 +132,7 @@ set(SOURCES
     src/Reflect/EngineReflection.cpp
     src/Physics/PhysicsWorld.cpp
     src/Physics/PhysicsShapeFactory.cpp
+    src/Physics/PhysicsSelfTest.cpp
     src/Physics/RagdollSystem.cpp
     src/Audio/MiniAudioImpl.cpp
     src/Audio/AudioEngine.cpp

@@ -63,6 +63,12 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Editor integration — collider wireframe gizmos (triggers drawn dimmed), Play/Stop button, live velocity + awake/sleeping readout in the Inspector, body count and step time in Stats.
 - Built for a pure SSE2 target (no AVX/FMA), so it runs on older CPUs.
 
+### Contact events and queries
+- **Jolt `ContactListener`** — contact callbacks run on worker threads while bodies are locked. `PhysicsWorld` queues Added / Persisted / Removed events and delivers `PhysicsContactEvent` on the main thread after the step and its transform sync. Listeners: `AddContactListener` / `RemoveContactListener`; the single-callback shortcut is `SetContactCallback` / `ClearContactCallback`.
+- **Lua collision and trigger hooks** — define `OnCollisionEnter`, `OnCollisionStay`, `OnCollisionExit`, `OnTriggerEnter`, `OnTriggerStay` or `OnTriggerExit` in a script. Each receives `(self, other, contact)` where `other` is the second `Entity` and `contact` contains `phase` (`"added"` / `"persisted"` / `"removed"`), `isTrigger`, `point`, `normal`, `penetrationDepth`, `entityA`, `entityB` and `other`. Events are sent to scripts on both bodies; a contact with either `IsTrigger` collider uses the Trigger hooks. Removed events reuse the last cached point/normal for that contact.
+- **Sleep-safe exits** — Jolt removes contacts when an island goes to sleep. Those synthetic removals are filtered, so resting bodies do not receive `OnCollisionExit`; after waking, an unchanged contact can be reported as Enter again (there is no persistent contact state).
+- **Lua raycast** — `Physics.Raycast(origin, direction [, maxDistance [, ignoreEntity [, ignoreTriggers]]])`. Direction need not be normalized. Returns a table with `hit`, `point`, `normal`, `distance`, `entity` and `trigger`; `hit=false` and an invalid entity when nothing is hit. The default reach is 1000 units and trigger colliders are included unless `ignoreTriggers=true`. On the C++ side the same filters are available on `PhysicsWorld::Raycast`, and `PhysicsRayHit::IsTrigger` identifies sensor hits.
+
 ### Character Controller
 - `CharacterControllerComponent` — kinematic capsule controller with ground snapping, step-up, slope walking and air control.
 - Sweep-based collision against the Jolt world using raycasts at multiple heights and lateral offsets.
@@ -157,7 +163,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Lifecycle hooks — `OnStart(self)`, `OnUpdate(self, dt)`, `OnDestroy(self)` called during physics simulation only.
 - Hot-reload — file write-time polling every 0.5 s during Play; changed scripts are stopped, re-parsed and restarted while preserving matching Inspector property values.
 - Full Entity API — position/rotation/scale (local & world), parent/children, FindByName, Create, Destroy, Translate, Rotate, LookAt.
-- Physics API — AddImpulse, SetVelocity, AddForce, AddTorque, Raycast, IsAwake.
+- Physics API — AddImpulse, SetVelocity, AddForce, AddTorque, Raycast, IsAwake, plus per-script collision and trigger hooks (`OnCollisionEnter/Stay/Exit`, `OnTriggerEnter/Stay/Exit`).
 - Animation API — PlayAnimation (by index or name), SetAnimationSpeed/Time/Looping, GetClipCount/Name.
 - Audio API — PlayAudio, StopAudio, SetAudioVolume/Pitch/Loop, GetAudioTime.
 - Character API — Move, MoveLocal, StopMoving, Jump, IsGrounded, GetGroundNormal, TeleportCharacter, SetCharacterSpeed/Sprint/Height.
@@ -307,9 +313,9 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 
 Honest list of what is wired up but not finished:
 
-- No contact/trigger events yet. `IsTrigger` sets Jolt's `mIsSensor`, but there is no `ContactListener`, so gameplay cannot react to collisions.
+- Contact events are per sub-shape manifold, not aggregated per entity pair, and do not expose solver impulse / applied force. They are delivered only during Play. A body that wakes while still overlapping receives a fresh Enter event.
 - Friction / Restitution fields exist on colliders and are hashed into the body signature, but are not yet pushed into `BodyCreationSettings`.
-- No raycast / overlap / shape-cast API exposed to gameplay (raycast exists internally for CharacterController but is not in the Lua API).
+- Raycasts return only the closest hit; Lua has no overlap or shape-cast query yet.
 - Only two physics layers (`NON_MOVING` / `MOVING`) — no user layers or collision matrix.
 - Only root entities get bodies — child colliders are ignored, so there are no compound shapes yet.
 - Skinned meshes bypass GPU frustum culling (bind-pose AABBs would be wrong) — fine for a handful of characters, expensive for crowds.
@@ -340,10 +346,10 @@ Honest list of what is wired up but not finished:
 ### Phase 1 — Gameplay Foundation ✅ (partial)
 - [x] Runtime / Editor split planning
 - [x] Gameplay API — native C++ systems + Lua scripting layer
-- [x] Physics gameplay layer — CharacterController, raycast (internal)
+- [x] Physics gameplay layer — CharacterController, C++/Lua raycast and contact events
 - [ ] `EntityRef` + reference serialization — stable IDs and post-load resolve pass
 - [x] Prefabs (`.bxprefab`) with runtime instantiate/destroy — snapshot-based instances, editor authoring, scene persistence and Lua API
-- [ ] Contact/trigger events via Jolt `ContactListener`
+- [x] Contact/trigger events via Jolt `ContactListener` — C++ listeners and Lua collision/trigger hooks
 - [ ] User physics layers + collision matrix
 - [x] Input actions (`.bxinput`) — abstract buttons/axes, keyboard/mouse/gamepad bindings, modifiers, editor and Lua API
 
@@ -357,7 +363,8 @@ Honest list of what is wired up but not finished:
 - [ ] LOD extensions — automatic generation on import, screen-space/cross-fade transitions, skinned and shadow LODs, compressed assets
 - [ ] Input action extensions — per-player maps, runtime rebinding UI/profiles, action sequences/events and input buffering
 - [ ] Ragdoll v3 — powered PD-driven mode, get-up in place, debug capsule gizmos
-- [ ] Lua: expose raycast/overlap/shape-cast to scripts
+- [x] Lua: expose raycast with entity/trigger filters to scripts
+- [ ] Lua: overlap and shape-cast queries
 
 ### Phase 3 — Scale
 - [ ] Asset GUID database (`.bxmeta`) + async loading
@@ -416,6 +423,13 @@ dependencies, cache hit/corruption recovery, settings reimport, hot reload):
 
 ```bash
 ./build/Release/BinaxEngine.exe --selftest-assets
+```
+
+Headless physics smoke test (ContactListener delivery, Lua collision/trigger hooks,
+raycast filters and listener removal):
+
+```bash
+./build/Release/BinaxEngine.exe --selftest-physics
 ```
 
 ## 📂 Project Structure

@@ -1074,17 +1074,26 @@ lua["Physics"] = lua.create_table_with(
     { return PhysicsWorld::Get().IsSimulating(); },
     "GetBodyCount", []()
     { return PhysicsWorld::Get().GetBodyCount(); },
-    "Raycast", [](const glm::vec3 &origin, const glm::vec3 &direction, sol::optional<float> maxDistance, sol::this_state ts) -> sol::table
+    "Raycast", [](const glm::vec3 &origin, const glm::vec3 &direction,
+                  sol::optional<float> maxDistance,
+                  sol::optional<ScriptEntity> ignoreEntity,
+                  sol::optional<bool> ignoreTriggers,
+                  sol::this_state ts) -> sol::table
     {
 sol::state_view view(ts);
 sol::table out = view.create_table();
 const float dist = maxDistance.value_or(1000.0f);
 PhysicsRayHit hit;
-const bool ok = PhysicsWorld::Get().Raycast(origin, direction, dist, hit);
+entt::entity ignore = entt::null;
+if (ignoreEntity && EntityValid(*ignoreEntity))
+ignore = ignoreEntity->Handle;
+const bool ok = PhysicsWorld::Get().Raycast(
+origin, direction, dist, hit, ignore, ignoreTriggers.value_or(false));
 out["hit"]      = ok;
 out["point"]    = hit.Point;
 out["normal"]   = hit.Normal;
 out["distance"] = hit.Distance;
+out["trigger"]  = hit.IsTrigger;
 out["entity"]   = ScriptEntity{hit.Entity, g_Registry};
 return out; });
 
