@@ -26,6 +26,7 @@
 #include "ECS/Components/PlayerCameraComponent.h"
 #include "ECS/Components/ParticleSystemComponent.h"
 #include "ECS/Components/LodComponent.h"
+#include "ECS/Components/DecalComponent.h"
 #include "Renderer/ParticleGPU.h"
 
 using namespace Binax;
@@ -219,14 +220,53 @@ BINAX_REFLECT(Binax::MaterialComponent)
 BINAX_REFLECT(Binax::SkyboxComponent)
 {
     info.Add(&SkyboxComponent::Enabled,    "Enabled",    PropertyKind::Bool);
-    info.Add(&SkyboxComponent::FacePX,     "Face +X",    PropertyKind::Asset).SetAssetType("Texture");
-    info.Add(&SkyboxComponent::FaceNX,     "Face -X",    PropertyKind::Asset).SetAssetType("Texture");
-    info.Add(&SkyboxComponent::FacePY,     "Face +Y",    PropertyKind::Asset).SetAssetType("Texture");
-    info.Add(&SkyboxComponent::FaceNY,     "Face -Y",    PropertyKind::Asset).SetAssetType("Texture");
-    info.Add(&SkyboxComponent::FacePZ,     "Face +Z",    PropertyKind::Asset).SetAssetType("Texture");
-    info.Add(&SkyboxComponent::FaceNZ,     "Face -Z",    PropertyKind::Asset).SetAssetType("Texture");
-    info.Add(&SkyboxComponent::Rotation,   "Rotation",   PropertyKind::Float).SetRange(-180.0f, 180.0f);
+    info.Add(&SkyboxComponent::Mode, "Sky Mode", PropertyKind::Enum).SetEnums({
+        { static_cast<int>(SkyboxMode::Cubemap),    "Cubemap"    },
+        { static_cast<int>(SkyboxMode::Procedural), "Procedural" }
+    });
+    const auto showCubemap = [](const void* obj)
+    {
+        return static_cast<const SkyboxComponent*>(obj)->Mode == SkyboxMode::Cubemap;
+    };
+    const auto showProcedural = [](const void* obj)
+    {
+        return static_cast<const SkyboxComponent*>(obj)->Mode == SkyboxMode::Procedural;
+    };
+    info.Add(&SkyboxComponent::FacePX,     "Face +X",    PropertyKind::Asset).SetAssetType("Texture").SetVisibleWhen(showCubemap);
+    info.Add(&SkyboxComponent::FaceNX,     "Face -X",    PropertyKind::Asset).SetAssetType("Texture").SetVisibleWhen(showCubemap);
+    info.Add(&SkyboxComponent::FacePY,     "Face +Y",    PropertyKind::Asset).SetAssetType("Texture").SetVisibleWhen(showCubemap);
+    info.Add(&SkyboxComponent::FaceNY,     "Face -Y",    PropertyKind::Asset).SetAssetType("Texture").SetVisibleWhen(showCubemap);
+    info.Add(&SkyboxComponent::FacePZ,     "Face +Z",    PropertyKind::Asset).SetAssetType("Texture").SetVisibleWhen(showCubemap);
+    info.Add(&SkyboxComponent::FaceNZ,     "Face -Z",    PropertyKind::Asset).SetAssetType("Texture").SetVisibleWhen(showCubemap);
+    info.Add(&SkyboxComponent::Rotation,   "Rotation",   PropertyKind::Float).SetRange(-180.0f, 180.0f).SetVisibleWhen(showCubemap);
     info.Add(&SkyboxComponent::Brightness, "Brightness", PropertyKind::Float).SetRange(0.0f, 10.0f);
+
+    info.Add(&SkyboxComponent::SunDirection, "Sun Direction", PropertyKind::Vec3)
+        .SetSpeed(0.05f).SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::SunColor, "Sun Color", PropertyKind::Color3)
+        .SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::SunSize, "Sun Size (deg)", PropertyKind::Float)
+        .SetRange(0.05f, 20.0f).SetSpeed(0.05f).SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::SunIntensity, "Sun Intensity", PropertyKind::Float)
+        .SetRange(0.0f, 100.0f).SetSpeed(0.5f).SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::SunGlow, "Sun Glow", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f).SetSpeed(0.05f).SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::ZenithColor, "Zenith Color", PropertyKind::Color3)
+        .SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::HorizonColor, "Horizon Color", PropertyKind::Color3)
+        .SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::GroundColor, "Ground Color", PropertyKind::Color3)
+        .SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::Falloff, "Gradient Falloff", PropertyKind::Float)
+        .SetRange(0.1f, 12.0f).SetSpeed(0.05f).SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::CloudCoverage, "Cloud Coverage", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f).SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::CloudDensity, "Cloud Density", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f).SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::CloudScale, "Cloud Scale", PropertyKind::Float)
+        .SetRange(0.05f, 10.0f).SetSpeed(0.05f).SetVisibleWhen(showProcedural);
+    info.Add(&SkyboxComponent::CloudSpeed, "Cloud Speed", PropertyKind::Float)
+        .SetRange(0.0f, 2.0f).SetSpeed(0.01f).SetVisibleWhen(showProcedural);
 }
 
 BINAX_REFLECT(Binax::EntityFlags)
@@ -327,6 +367,28 @@ BINAX_REFLECT(Binax::PostProcessComponent)
         .SetRange(0.5f, 5.0f).SetSpeed(0.01f);
     info.Add(&PostProcessComponent::SSAOSamples,   "SSAO Samples",   PropertyKind::Int)
         .SetRange(4.0f, 32.0f);
+
+    info.Add(&PostProcessComponent::SSREnabled, "SSR", PropertyKind::Bool);
+    info.Add(&PostProcessComponent::SSRMaxDistance, "SSR Max Distance", PropertyKind::Float)
+        .SetRange(1.0f, 200.0f).SetSpeed(0.5f);
+    info.Add(&PostProcessComponent::SSRThickness, "SSR Thickness", PropertyKind::Float)
+        .SetRange(0.01f, 2.0f).SetSpeed(0.005f);
+    info.Add(&PostProcessComponent::SSRIntensity, "SSR Intensity", PropertyKind::Float)
+        .SetRange(0.0f, 3.0f).SetSpeed(0.01f);
+    info.Add(&PostProcessComponent::SSRSteps, "SSR Steps", PropertyKind::Int)
+        .SetRange(8.0f, 128.0f);
+    info.Add(&PostProcessComponent::SSRMaxRoughness, "SSR Max Roughness", PropertyKind::Float)
+        .SetRange(0.05f, 1.0f).SetSpeed(0.01f);
+
+    info.Add(&PostProcessComponent::ContactShadowsEnabled, "Contact Shadows", PropertyKind::Bool);
+    info.Add(&PostProcessComponent::ContactShadowsDistance, "Contact Shadow Distance", PropertyKind::Float)
+        .SetRange(0.05f, 5.0f).SetSpeed(0.01f);
+    info.Add(&PostProcessComponent::ContactShadowsThickness, "Contact Shadow Thickness", PropertyKind::Float)
+        .SetRange(0.005f, 0.5f).SetSpeed(0.001f);
+    info.Add(&PostProcessComponent::ContactShadowsSteps, "Contact Shadow Steps", PropertyKind::Int)
+        .SetRange(4.0f, 64.0f);
+    info.Add(&PostProcessComponent::ContactShadowsStrength, "Contact Shadow Strength", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f);
 
         
     info.Add(&PostProcessComponent::VolumetricFogEnabled, "Volumetric Fog", PropertyKind::Bool);
@@ -909,6 +971,26 @@ BINAX_REFLECT(Binax::LodComponent)
         .SetRange(-1.0f, 7.0f).SetSpeed(1.0f);
 }
 
+BINAX_REFLECT(Binax::DecalComponent)
+{
+    info.Add(&DecalComponent::Enabled, "Enabled", PropertyKind::Bool);
+    info.Add(&DecalComponent::AlbedoTexture, "Albedo Texture", PropertyKind::Asset)
+        .SetAssetType("Texture");
+    info.Add(&DecalComponent::NormalTexture, "Normal Texture", PropertyKind::Asset)
+        .SetAssetType("Texture");
+    info.Add(&DecalComponent::Color, "Color", PropertyKind::Color3);
+    info.Add(&DecalComponent::Opacity, "Opacity", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+    info.Add(&DecalComponent::Roughness, "Roughness", PropertyKind::Float)
+        .SetRange(0.04f, 1.0f).SetSpeed(0.01f);
+    info.Add(&DecalComponent::Metallic, "Metallic", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+    info.Add(&DecalComponent::NormalStrength, "Normal Strength", PropertyKind::Float)
+        .SetRange(0.0f, 4.0f).SetSpeed(0.01f);
+    info.Add(&DecalComponent::EdgeFade, "Edge Fade", PropertyKind::Float)
+        .SetRange(0.001f, 0.5f).SetSpeed(0.005f);
+}
+
 namespace Binax::Reflect
 {
     void RegisterEngineComponents()
@@ -944,5 +1026,6 @@ namespace Binax::Reflect
         cr.Register<CharacterControllerComponent>("Character Controller");
         cr.Register<ParticleSystemComponent>("Particle System");
         cr.Register<LodComponent>("LOD Component");
+        cr.Register<DecalComponent>("Decal");
     }
 }

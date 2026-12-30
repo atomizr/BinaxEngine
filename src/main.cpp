@@ -269,6 +269,19 @@ namespace
             s.SSAOPower = c.SSAOPower;
             s.SSAOSamples = c.SSAOSamples;
 
+            s.SSREnabled = c.SSREnabled;
+            s.SSRMaxDistance = c.SSRMaxDistance;
+            s.SSRThickness = c.SSRThickness;
+            s.SSRIntensity = c.SSRIntensity;
+            s.SSRSteps = c.SSRSteps;
+            s.SSRMaxRoughness = c.SSRMaxRoughness;
+
+            s.ContactShadowsEnabled = c.ContactShadowsEnabled;
+            s.ContactShadowsDistance = c.ContactShadowsDistance;
+            s.ContactShadowsThickness = c.ContactShadowsThickness;
+            s.ContactShadowsSteps = c.ContactShadowsSteps;
+            s.ContactShadowsStrength = c.ContactShadowsStrength;
+
             s.VolumetricFogEnabled = c.VolumetricFogEnabled;
             s.VolumetricFogColor = c.VolumetricFogColor;
             s.VolumetricFogIntensity = c.VolumetricFogIntensity;
@@ -319,6 +332,28 @@ namespace
             if (!sc.Enabled)
                 return params;
 
+            params.RotationRadians = glm::radians(sc.Rotation);
+            params.Brightness = sc.Brightness;
+
+            if (sc.Mode == Binax::SkyboxMode::Procedural)
+            {
+                params.Procedural = true;
+                params.SunDirection = sc.SunDirection;
+                params.ZenithColor  = sc.ZenithColor;
+                params.HorizonColor = sc.HorizonColor;
+                params.GroundColor  = sc.GroundColor;
+                params.SunColor     = sc.SunColor;
+                params.SunSize      = sc.SunSize;
+                params.SunIntensity = sc.SunIntensity;
+                params.SunGlow      = sc.SunGlow;
+                params.Falloff      = sc.Falloff;
+                params.CloudCoverage = sc.CloudCoverage;
+                params.CloudDensity  = sc.CloudDensity;
+                params.CloudScale    = sc.CloudScale;
+                params.CloudSpeed    = sc.CloudSpeed;
+                return params;
+            }
+
             std::array<std::string, 6> faces = {
                 sc.FacePX, sc.FaceNX,
                 sc.FacePY, sc.FaceNY,
@@ -336,8 +371,6 @@ namespace
                 return params;
 
             params.CubemapPtr = Binax::AssetRegistry::Get().GetCubemap(faces, true);
-            params.RotationRadians = glm::radians(sc.Rotation);
-            params.Brightness = sc.Brightness;
             return params;
         }
         return params;
@@ -1093,6 +1126,10 @@ int main(int argc, char** argv)
             renderer.GeometryPass(frameData,
                                   editorCamera.GetViewMatrix(),
                                   editorCamera.GetProjectionMatrix());
+
+            renderer.DecalPass(frameData,
+                               editorCamera.GetViewMatrix(),
+                               editorCamera.GetProjectionMatrix());
 
             {
                 const auto &selSet = editorUI.GetSelectedEntities();

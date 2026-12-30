@@ -279,6 +279,7 @@ private:
     void OpenAnimatorControllerEditor();
     void DrawAnimatorControllersWindow();
     void CreateReflectionProbeEntity();
+    void CreateDecalEntity();
     void DrawReflectionProbeGizmos();
     void DrawColliderGizmos();
     void DrawAudioGizmos();

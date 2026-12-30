@@ -80,6 +80,19 @@ bool PostProcessSerializer::Save(entt::registry& registry, const std::string& fi
     j["ssaoPower"]     = c->SSAOPower;
     j["ssaoSamples"]   = c->SSAOSamples;
 
+    j["ssrEnabled"]      = c->SSREnabled;
+    j["ssrMaxDistance"]  = c->SSRMaxDistance;
+    j["ssrThickness"]    = c->SSRThickness;
+    j["ssrIntensity"]    = c->SSRIntensity;
+    j["ssrSteps"]        = c->SSRSteps;
+    j["ssrMaxRoughness"] = c->SSRMaxRoughness;
+
+    j["contactShadowsEnabled"]   = c->ContactShadowsEnabled;
+    j["contactShadowsDistance"]  = c->ContactShadowsDistance;
+    j["contactShadowsThickness"] = c->ContactShadowsThickness;
+    j["contactShadowsSteps"]     = c->ContactShadowsSteps;
+    j["contactShadowsStrength"]  = c->ContactShadowsStrength;
+
         
     j["volFogEnabled"]        = c->VolumetricFogEnabled;
     SetVec3(j, "volFogColor", c->VolumetricFogColor);
@@ -196,6 +209,19 @@ bool PostProcessSerializer::Load(entt::registry& registry, const std::string& fi
     c->SSAOBias      = Number(j, "ssaoBias",      0.025f);
     c->SSAOPower     = Number(j, "ssaoPower",     1.5f);
     c->SSAOSamples   = Int   (j, "ssaoSamples",   16);
+
+    c->SSREnabled      = Bool  (j, "ssrEnabled",      true);
+    c->SSRMaxDistance  = Number(j, "ssrMaxDistance",  30.0f);
+    c->SSRThickness    = Number(j, "ssrThickness",    0.35f);
+    c->SSRIntensity    = Number(j, "ssrIntensity",    1.0f);
+    c->SSRSteps        = Int   (j, "ssrSteps",        32);
+    c->SSRMaxRoughness = Number(j, "ssrMaxRoughness", 0.5f);
+
+    c->ContactShadowsEnabled   = Bool  (j, "contactShadowsEnabled",   true);
+    c->ContactShadowsDistance  = Number(j, "contactShadowsDistance",  0.6f);
+    c->ContactShadowsThickness = Number(j, "contactShadowsThickness", 0.06f);
+    c->ContactShadowsSteps     = Int   (j, "contactShadowsSteps",     16);
+    c->ContactShadowsStrength  = Number(j, "contactShadowsStrength",  1.0f);
 
     c->VolumetricFogEnabled        = Bool  (j, "volFogEnabled",        false);
     c->VolumetricFogColor          = Vec3  (j, "volFogColor",          glm::vec3(1.0f, 0.95f, 0.85f));

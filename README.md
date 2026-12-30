@@ -33,6 +33,9 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
   - Point — up to 2 casters in a `GL_TEXTURE_CUBE_MAP_ARRAY`, 4-tap PCF around a tangent frame.
   - Global `lighting.bxdata`: resolution, cascade count, max distance, depth/normal bias, softness, fade-out, plus a 32-bit shadow layer mask (checkboxes in **Settings → Lighting Settings → Shadows**) that filters casters per physics layer in the CSM, spot and point shadow passes.
 - **SSAO** — half-res raymarch (4–32 hemisphere samples), depth-aware bilinear upsample, two-pass separable bilateral blur.
+- **SSR** — screen-space reflections on the opaque HDR buffer: view-space ray march against the depth buffer with binary hit refinement, roughness-dependent taps, fresnel weighting, screen-edge/ray-length fade, per-material opt-in through the sky-reflection flag. Tweak from the Post Processing inspector (`SSR`, max distance, thickness, intensity, steps, max roughness).
+- **Contact shadows** — screen-space depth ray march along directional lights that adds near-field occlusion detail on top of the shadow maps (distance, thickness, steps, strength, dithered sampling).
+- **Deferred decals** — `DecalComponent` box-projected decals blended into the G-buffer (albedo/opacity, tint, roughness/metallic override, optional normal map with strength, soft edge fade). Add from **+ New → Decal**; the Transform scale is the projection box size. Textures are bindless and hot-reload with the asset pipeline.
 - **Volumetric fog / god rays** — half-res raymarch through the CSM with height mask and Henyey-Greenstein phase; animated 3D value-noise FBM for drifting smoke; separable blur + additive composite before TAA.
 - **Reflection probes** — box zones, parallax-corrected box projection, bake into a cubemap array (up to 4 probes, 128–1024 px), optional skybox in the bake, binary persistence to `.bxbake`.
 - **Materials** — shader types `Lit` / `Simple Lit` / `Unlit`; blend modes `Opaque` / `Alpha Test` / `Transparent` (sorted forward pass); per-material render side `Front` / `Back` / `Both` (front faces only by default; `Both` flips normals on back faces); bindless textures (`GL_ARB_bindless_texture`).
@@ -41,7 +44,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Post-processing** — ACES / Reinhard / Filmic / AgX / Linear tonemapping, TAA (Halton jitter + YCoCg neighbourhood clip), FXAA, bloom (13-tap downsample + tent upsample), motion blur with depth rejection, vignette, film grain, chromatic aberration, lens distortion, distance fog, full colour grading (lift/gamma/gain).
 - **Selection outline** — orange screen-space dilate sharing G-Buffer depth for correct occlusion.
 - **Wireframe overlay** — editor-only debug view with adjustable colour and opacity.
-- **Skybox** — cubemap with rotation and brightness.
+- **Skybox** — cubemap with rotation and brightness, or an analytic **procedural sky** (`SkyboxComponent.Mode`): zenith/horizon/ground gradient, HDR sun disc, sun glow/horizon haze, animated fbm clouds and colour controls. Works for background, ambient, reflection lookup and reflection-probe baking without any textures.
 
 ### Skeletal Animation
 - Skinned import via Assimp — up to 4 influences per vertex, weights packed as normalized `u8`, per-mesh bone remap, bind-palette generation.
@@ -188,7 +191,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Protected entities — system entities (EditorCamera, Skybox, PostProcessingCfg) cannot be destroyed or modified from Lua.
 
 ### Architecture
-- **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `LodComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `ParticleSystemComponent`, `PrefabInstanceComponent`.
+- **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `LodComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `DecalComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `ParticleSystemComponent`, `PrefabInstanceComponent`.
 - **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing, AnimatorController evaluation + root motion + palette upload), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`, `ParticleSystem` (emission schedule → GPU descriptor bridge).
 - **Input** — `Input` (GLFW keyboard, mouse and polled gamepad state), `InputActionMap` (`.bxinput` parsing, validation, keyboard/gamepad name tables) and `InputActions` (per-frame edge evaluation of the active map).
 - **LOD** — `LodComponent` (authoring settings), `LodAsset` (`.bxlod` binary v1), `LodGenerator` (meshoptimizer simplification) and `LodLibrary` (loads generated levels into `MeshLibrary`). Per-instance LOD chain indices feed `frustum_cull.comp`.
@@ -249,6 +252,9 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 
 ### GPU Particle System
 - `ParticleSystemComponent` with full emitter, simulation, appearance and rendering settings; compute-based emission/simulation/culling; indirect camera-facing billboards; SSBO particle pool; optional bindless sprites, soft particles and plane collision; Inspector runtime readout and scene/prefab persistence. See **GPU Particles** above for the feature list and current limitations.
+
+### SSR, Contact Shadows, Procedural Sky, Decals
+- Screen-space reflections (`ssr.frag`) with depth-buffer ray marching; screen-space contact shadows in `lighting.frag`; analytic procedural sky shared by lighting, transparency and probe-bake shaders via a GLSL `#include`; box-projected `DecalComponent` injected into the G-buffer before lighting. All settings are exposed in the Post Processing / Skybox inspectors and persisted in `postprocessing.bxdata` / the scene.
 
 ### Mesh LODs (`.bxlod`)
 - `LodComponent` with distance thresholds, quality/ratio controls, bias and forced-level debugging; in-engine meshoptimizer simplification saved as self-contained binary LOD assets; per-instance GPU LOD selection and compacted indirect draws in the frustum-cull compute pass; LOD Asset Browser category. See **Mesh LODs** above for details and restrictions.

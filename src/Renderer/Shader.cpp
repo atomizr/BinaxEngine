@@ -12,8 +12,20 @@ namespace Binax {
 
 namespace {
 
-std::string ReadTextFile(const std::string& path)
+constexpr int kMaxShaderIncludeDepth = 8;
+
+std::string ResolveShaderIncludes(const std::string& source,
+                                  const std::string& sourcePath,
+                                  int depth);
+
+// Reads a shader file and expands `#include "name.glsl"` lines in place.
+// Include paths are resolved relative to the file that contains them, so
+// shared snippets work both in the source tree and in the copied build dir.
+std::string ReadTextFile(const std::string& path, int depth = 0)
 {
+    if (depth > kMaxShaderIncludeDepth)
+        throw std::runtime_error("Shader include depth exceeded near: " + path);
+
     std::ifstream file(Paths::FromUtf8(path), std::ios::binary);
     if (!file.is_open())
         throw std::runtime_error("Failed to open shader file: " + path);
@@ -21,10 +33,60 @@ std::string ReadTextFile(const std::string& path)
     std::stringstream ss;
     ss << file.rdbuf();
 
-    if (ss.str().empty())
+    const std::string raw = ss.str();
+    if (raw.empty())
         throw std::runtime_error("Shader file is empty: " + path);
 
-    return ss.str();
+    return ResolveShaderIncludes(raw, path, depth);
+}
+
+std::string ResolveShaderIncludes(const std::string& source,
+                                  const std::string& sourcePath,
+                                  int depth)
+{
+    std::string out;
+    out.reserve(source.size());
+
+    size_t pos = 0;
+    while (pos < source.size())
+    {
+        size_t eol = source.find('\n', pos);
+        const bool hasNewline = (eol != std::string::npos);
+        if (!hasNewline) eol = source.size();
+
+        const std::string line = source.substr(pos, eol - pos);
+        const size_t first = line.find_first_not_of(" \t\r");
+        if (first != std::string::npos &&
+            line.compare(first, 8, "#include") == 0)
+        {
+            const size_t openQuote  = line.find('"', first + 8);
+            const size_t closeQuote = (openQuote == std::string::npos)
+                                          ? std::string::npos
+                                          : line.find('"', openQuote + 1);
+            if (openQuote != std::string::npos &&
+                closeQuote != std::string::npos)
+            {
+                const std::string includeName =
+                    line.substr(openQuote + 1, closeQuote - openQuote - 1);
+                const std::filesystem::path includePath =
+                    std::filesystem::path(Paths::FromUtf8(sourcePath)).parent_path() /
+                    Paths::FromUtf8(includeName);
+                const std::string included =
+                    ReadTextFile(Paths::ToUtf8(includePath), depth + 1);
+                out += included;
+                if (!included.empty() && included.back() != '\n')
+                    out += '\n';
+                pos = hasNewline ? eol + 1 : source.size();
+                continue;
+            }
+        }
+
+        out += line;
+        if (hasNewline) out += '\n';
+        pos = hasNewline ? eol + 1 : source.size();
+    }
+
+    return out;
 }
 
 } 

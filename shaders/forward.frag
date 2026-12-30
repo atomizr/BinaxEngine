@@ -8,6 +8,8 @@ flat in uint v_InstanceIndex;
 
 out vec4 FragColor;
 
+#include "procedural_sky.glsl"
+
 struct InstanceGPU {
     mat4 Model;
     mat4 PrevModel;
@@ -42,12 +44,6 @@ layout(std430, binding = 2) readonly buffer Materials {
 
 uniform vec3  u_CameraPosition;
 
-uniform samplerCube u_EnvironmentMap;
-uniform int   u_HasEnvironment;
-uniform float u_SkyboxRotation;
-uniform float u_SkyboxBrightness;
-
-
 uniform vec3  u_AmbientColor;
 uniform float u_AmbientIntensity;
 
@@ -73,17 +69,6 @@ const float PI = 3.14159265359;
 const uvec2 kNoHandle = uvec2(0u, 0u);
 
 vec3 sRGBToLinear(vec3 c) { return pow(c, vec3(2.2)); }
-
-vec3 SampleSkybox(vec3 dir)
-{
-    float c = cos(u_SkyboxRotation);
-    float s = sin(u_SkyboxRotation);
-    vec3 rotated = vec3(
-        dir.x * c - dir.z * s,
-        dir.y,
-        dir.x * s + dir.z * c);
-    return texture(u_EnvironmentMap, rotated).rgb * u_SkyboxBrightness;
-}
 
 float D_GGX(float NdotH, float roughness)
 {
@@ -204,13 +189,13 @@ void main()
     vec3 ambient     = ambientTint * albedo;
     if (u_HasEnvironment == 1)
     {
-        vec3 skyN = SampleSkybox(N);
+        vec3 skyN = SampleSky(N);
         ambient += skyN * albedo * 0.15;
 
         if (m.SkyReflParams.x > 0.5)
         {
             vec3 R = reflect(-V, N);
-            vec3 skyR = SampleSkybox(R);
+            vec3 skyR = SampleSky(R);
             vec3 reflTint = mix(vec3(1.0), albedo, metallic);
             ambient += skyR * reflTint * max(m.SkyReflParams.y, 0.0) * 0.5;
         }

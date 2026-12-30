@@ -51,6 +51,23 @@ struct SkyboxParams
     const Cubemap* CubemapPtr = nullptr;
     float RotationRadians     = 0.0f;
     float Brightness          = 1.0f;
+
+    // Procedural analytic sky (ignores the cubemap). When true the sky is
+    // evaluated analytically for background, ambient and reflection lookup.
+    bool      Procedural      = false;
+    glm::vec3 SunDirection{ 0.35f, 0.55f, -0.75f };
+    glm::vec3 ZenithColor{ 0.10f, 0.26f, 0.58f };
+    glm::vec3 HorizonColor{ 0.72f, 0.82f, 0.93f };
+    glm::vec3 GroundColor{ 0.16f, 0.14f, 0.12f };
+    glm::vec3 SunColor{ 1.0f, 0.93f, 0.78f };
+    float SunSize      = 1.5f;
+    float SunIntensity = 20.0f;
+    float SunGlow      = 0.6f;
+    float Falloff      = 3.0f;
+    float CloudCoverage = 0.35f;
+    float CloudDensity  = 1.0f;
+    float CloudScale    = 1.0f;
+    float CloudSpeed    = 0.02f;
 };
 
 struct FXAAParams
@@ -93,6 +110,19 @@ struct PostProcessSettings
     float SSAOBias      = 0.025f;
     float SSAOPower     = 1.5f;
     int   SSAOSamples   = 16;
+
+    bool  SSREnabled      = true;
+    float SSRMaxDistance  = 30.0f;
+    float SSRThickness    = 0.35f;
+    float SSRIntensity    = 1.0f;
+    int   SSRSteps        = 32;
+    float SSRMaxRoughness = 0.5f;
+
+    bool  ContactShadowsEnabled   = true;
+    float ContactShadowsDistance  = 0.6f;
+    float ContactShadowsThickness = 0.06f;
+    int   ContactShadowsSteps     = 16;
+    float ContactShadowsStrength  = 1.0f;
 
         
     bool      VolumetricFogEnabled        = false;
@@ -274,7 +304,13 @@ public:
                                 const glm::mat4& viewMatrix,
                                 const glm::mat4& projectionMatrix,
                                 const std::vector<GPULight>& lights,
-                                const SkyboxParams& skybox = {});
+                                const SkyboxParams& skybox = {},
+                                float timeSeconds = 0.0f);
+    // Box-projected deferred decals. Call after GeometryPass and before
+    // LightingPass: modifies the opaque G-buffer (normal/albedo/material).
+    void DecalPass(const FrameRenderData& frame,
+                   const glm::mat4& viewMatrix,
+                   const glm::mat4& projectionMatrix);
     void BakeReflectionProbe(uint32_t probeIdx,
                              const glm::vec3& probePos,
                              const glm::vec3& probeExtents,
@@ -487,8 +523,23 @@ private:
                            float timeSeconds);
     std::unique_ptr<Shader> m_ProbeSkyboxShader;
     std::unique_ptr<Shader> m_WireframeShader;
+    std::unique_ptr<Shader> m_SSRShader;
+    std::unique_ptr<Shader> m_DecalShader;
+    std::unique_ptr<Framebuffer> m_SSRFBO;
+    std::unique_ptr<Framebuffer> m_DecalCopyFBO;
     glm::vec3 m_LastAmbientColor{0.0f};
     float m_LastAmbientIntensity = 1.0f;
+
+    void ApplySkyUniforms(Shader& shader, const SkyboxParams& skybox,
+                          float timeSeconds);
+    void EnsureSSRTargets(uint32_t width, uint32_t height);
+    void SSRPass(const glm::vec3& cameraPosition,
+                 const glm::mat4& viewMatrix,
+                 const glm::mat4& projectionJittered,
+                 const glm::mat4& viewProj,
+                 uint32_t width, uint32_t height,
+                 const PostProcessSettings& post);
+    void EnsureDecalTargets(uint32_t width, uint32_t height);
 
     // ---- Volumetric light shafts (cone mesh + half-res temporal pipeline) ----
     std::unique_ptr<Shader> m_ShaftShader;

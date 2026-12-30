@@ -31,9 +31,21 @@
 #include "ECS/Components/ReflectionProbeComponent.h"
 #include "ECS/Components/SkinnedBoneOffset.h"
 #include "ECS/Components/LodComponent.h"
+#include "ECS/Components/DecalComponent.h"
 #include "Physics/PhysicsLayers.h"
 
 namespace Binax {
+
+// One box-projected decal resolved from the ECS for the renderer.
+struct DecalInstance
+{
+    glm::mat4   Model{ 1.0f };
+    glm::mat4   InvModel{ 1.0f };
+    glm::vec4   Color{ 1.0f };        // rgb tint, a opacity
+    glm::vec4   Params{ 0.6f, 0.0f, 1.0f, 0.08f }; // roughness, metallic, normal scale, edge fade
+    std::string AlbedoTexture;
+    std::string NormalTexture;
+};
 
 struct FrameRenderData
 {
@@ -51,6 +63,7 @@ struct FrameRenderData
         bool      BoxProjection;
     };
     std::vector<ReflectionProbeEntry> ReflectionProbes;
+    std::vector<DecalInstance>        Decals;
     struct TransparentInstance
     {
         entt::entity Entity = entt::null;
@@ -73,6 +86,7 @@ public:
         out.LodChains.clear();
         out.InstanceLods.clear();
         out.ReflectionProbes.clear();
+        out.Decals.clear();
         out.TransparentInstances.clear();
 
         struct Candidate
@@ -142,6 +156,38 @@ public:
             }
             return best;
         };
+
+        // ---- Deferred decals ----
+        {
+            auto decalView = registry.view<Transform, DecalComponent>();
+            out.Decals.reserve(decalView.size_hint());
+            for (auto de : decalView)
+            {
+                const auto& dc = decalView.get<DecalComponent>(de);
+                if (!dc.Enabled)
+                    continue;
+                if (registry.any_of<EntityFlags>(de) &&
+                    !registry.get<EntityFlags>(de).Enabled)
+                    continue;
+
+                glm::mat4 model = [&]() -> glm::mat4
+                {
+                    if (const auto* wt = registry.try_get<WorldTransform>(de))
+                        return wt->Matrix;
+                    return decalView.get<Transform>(de).GetModelMatrix();
+                }();
+
+                DecalInstance di;
+                di.Model    = model;
+                di.InvModel = glm::inverse(model);
+                di.Color    = glm::vec4(dc.Color, dc.Opacity);
+                di.Params   = glm::vec4(dc.Roughness, dc.Metallic,
+                                        dc.NormalStrength, dc.EdgeFade);
+                di.AlbedoTexture = dc.AlbedoTexture;
+                di.NormalTexture = dc.NormalTexture;
+                out.Decals.push_back(std::move(di));
+            }
+        }
 
         for (auto e : view)
         {

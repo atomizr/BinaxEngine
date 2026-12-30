@@ -357,9 +357,15 @@ void DeferredRenderer::InitShaders()
     m_VolumetricFogShader = Shader::FromFiles(lightingVert, Paths::Resolve(dir + "volumetric_fog.frag"));
     m_VolumetricFogBlurShader = Shader::FromFiles(lightingVert, Paths::Resolve(dir + "volumetric_fog_blur.frag"));
     m_VolumetricFogCompositeShader = Shader::FromFiles(lightingVert, Paths::Resolve(dir + "volumetric_fog_composite.frag"));
-        m_ProbeSkyboxShader = Shader::FromFiles(
+    m_ProbeSkyboxShader = Shader::FromFiles(
         Paths::Resolve(dir + "lighting.vert"),
         Paths::Resolve(dir + "probe_skybox.frag"));
+    m_SSRShader = Shader::FromFiles(
+        Paths::Resolve(dir + "lighting.vert"),
+        Paths::Resolve(dir + "ssr.frag"));
+    m_DecalShader = Shader::FromFiles(
+        Paths::Resolve(dir + "lighting.vert"),
+        Paths::Resolve(dir + "decal.frag"));
         try
         {
             m_WireframeShader = Shader::FromFiles(
@@ -1336,15 +1342,11 @@ void DeferredRenderer::LightingPass(
     m_LightingShader->SetVec3("u_CameraPosition", cameraPosition);
     m_LightingShader->SetMat4("u_InvViewProj", invViewProj);
 
-    if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
-    {
+    const bool hasCubemap = skybox.CubemapPtr && skybox.CubemapPtr->GetID() != 0;
+    if (hasCubemap)
         skybox.CubemapPtr->Bind(4);
-        m_LightingShader->SetInt("u_EnvironmentMap", 4);
-        m_LightingShader->SetInt("u_HasEnvironment", 1);
-        m_LightingShader->SetFloat("u_SkyboxRotation", skybox.RotationRadians);
-        m_LightingShader->SetFloat("u_SkyboxBrightness", skybox.Brightness);
-    }
-    else m_LightingShader->SetInt("u_HasEnvironment", 0);
+    m_LightingShader->SetInt("u_EnvironmentMap", 4);
+    ApplySkyUniforms(*m_LightingShader, skybox, timeSeconds);
 
     const int count = (int)std::min<size_t>(lights.size(), (size_t)kMaxLights);
     m_LightingShader->SetInt("u_LightCount", count);
@@ -1470,19 +1472,36 @@ void DeferredRenderer::LightingPass(
     
     m_LightingShader->SetInt("u_DebugReflections", 0);   
 
-    
+    // Screen-space contact shadows (directional lights only).
+    m_LightingShader->SetInt  ("u_ContactShadowEnabled",
+        (post.Enabled && post.ContactShadowsEnabled) ? 1 : 0);
+    m_LightingShader->SetFloat("u_ContactShadowDistance",
+        post.ContactShadowsDistance);
+    m_LightingShader->SetFloat("u_ContactShadowThickness",
+        post.ContactShadowsThickness);
+    m_LightingShader->SetInt  ("u_ContactShadowSteps",
+        post.ContactShadowsSteps);
+    m_LightingShader->SetFloat("u_ContactShadowStrength",
+        post.ContactShadowsStrength);
+    m_LightingShader->SetMat4 ("u_ViewProj", viewProj);
+
+
     DrawFullscreenQuad();
 
-    if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
+    if (hasCubemap)
         skybox.CubemapPtr->Unbind(4);
 
     m_LightingShader->Unbind();
     m_HDRFBO->Unbind();
 
+    if (post.Enabled && post.SSREnabled && m_SSRShader)
+        SSRPass(cameraPosition, viewMatrix, projJittered, viewProj,
+                targetW, targetH, post);
+
     
     ForwardTransparentPass(frameData, cameraPosition,
                            viewMatrix, projectionMatrix,
-                           lights, skybox);
+                           lights, skybox, timeSeconds);
     RenderParticles(particles, cameraPosition, viewMatrix, projectionMatrix,
                     timeSeconds);
 
@@ -1880,22 +1899,24 @@ void DeferredRenderer::BakeReflectionProbe(
         const glm::mat4 view = glm::lookAt(probePos, probePos + kDirs[f], kUps[f]);
 
         
-        if (reflectSkybox && skybox.CubemapPtr && skybox.CubemapPtr->GetID())
+        const bool hasCubemap = skybox.CubemapPtr &&
+                                skybox.CubemapPtr->GetID() != 0;
+        if (reflectSkybox && (skybox.Procedural || hasCubemap))
         {
             glDisable(GL_DEPTH_TEST);
             glDepthMask(GL_FALSE);
 
-            skybox.CubemapPtr->Bind(0);
+            if (hasCubemap)
+                skybox.CubemapPtr->Bind(0);
             m_ProbeSkyboxShader->Bind();
             m_ProbeSkyboxShader->SetInt  ("u_EnvironmentMap", 0);
-            m_ProbeSkyboxShader->SetInt  ("u_HasEnvironment", 1);
             m_ProbeSkyboxShader->SetMat4 ("u_InvViewProj", glm::inverse(proj * view));
             m_ProbeSkyboxShader->SetVec3 ("u_ProbePos", probePos);
-            m_ProbeSkyboxShader->SetFloat("u_SkyboxRotation", skybox.RotationRadians);
-            m_ProbeSkyboxShader->SetFloat("u_SkyboxBrightness", skybox.Brightness);
+            ApplySkyUniforms(*m_ProbeSkyboxShader, skybox, 0.0f);
             DrawFullscreenQuad();
             m_ProbeSkyboxShader->Unbind();
-            skybox.CubemapPtr->Unbind(0);
+            if (hasCubemap)
+                skybox.CubemapPtr->Unbind(0);
 
             glEnable(GL_DEPTH_TEST);
             glDepthMask(GL_TRUE);
@@ -1907,15 +1928,10 @@ void DeferredRenderer::BakeReflectionProbe(
         m_ForwardShader->SetMat4("u_Projection",    proj);
         m_ForwardShader->SetVec3("u_CameraPosition", probePos);
 
-        if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
-        {
+        if (hasCubemap)
             skybox.CubemapPtr->Bind(4);
-            m_ForwardShader->SetInt  ("u_EnvironmentMap",    4);
-            m_ForwardShader->SetInt  ("u_HasEnvironment",    1);
-            m_ForwardShader->SetFloat("u_SkyboxRotation",    skybox.RotationRadians);
-            m_ForwardShader->SetFloat("u_SkyboxBrightness",  skybox.Brightness);
-        }
-        else m_ForwardShader->SetInt("u_HasEnvironment", 0);
+        m_ForwardShader->SetInt("u_EnvironmentMap", 4);
+        ApplySkyUniforms(*m_ForwardShader, skybox, 0.0f);
         m_ForwardShader->SetVec3("u_AmbientColor", m_LastAmbientColor);
         m_ForwardShader->SetFloat("u_AmbientIntensity", m_LastAmbientIntensity);
 
@@ -1957,7 +1973,7 @@ void DeferredRenderer::BakeReflectionProbe(
         }
         glBindVertexArray(0);
 
-        if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
+        if (hasCubemap)
             skybox.CubemapPtr->Unbind(4);
 
         m_ForwardShader->Unbind();
@@ -2387,7 +2403,8 @@ void DeferredRenderer::ForwardTransparentPass(
     const glm::mat4& viewMatrix,
     const glm::mat4& projectionMatrix,
     const std::vector<GPULight>& lights,
-    const SkyboxParams& skybox)
+    const SkyboxParams& skybox,
+    float timeSeconds)
 {
     if (frame.TransparentInstances.empty())
         return;
@@ -2432,15 +2449,11 @@ void DeferredRenderer::ForwardTransparentPass(
     m_ForwardShader->SetMat4("u_Projection", projectionMatrix);
     m_ForwardShader->SetVec3("u_CameraPosition", cameraPosition);
 
-    if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
-    {
+    const bool hasCubemap = skybox.CubemapPtr && skybox.CubemapPtr->GetID() != 0;
+    if (hasCubemap)
         skybox.CubemapPtr->Bind(4);
-        m_ForwardShader->SetInt("u_EnvironmentMap", 4);
-        m_ForwardShader->SetInt("u_HasEnvironment", 1);
-        m_ForwardShader->SetFloat("u_SkyboxRotation", skybox.RotationRadians);
-        m_ForwardShader->SetFloat("u_SkyboxBrightness", skybox.Brightness);
-    }
-    else m_ForwardShader->SetInt("u_HasEnvironment", 0);
+    m_ForwardShader->SetInt("u_EnvironmentMap", 4);
+    ApplySkyUniforms(*m_ForwardShader, skybox, timeSeconds);
     m_ForwardShader->SetVec3("u_AmbientColor", m_LastAmbientColor);
     m_ForwardShader->SetFloat("u_AmbientIntensity", m_LastAmbientIntensity);
 
@@ -2492,7 +2505,7 @@ void DeferredRenderer::ForwardTransparentPass(
     glBindVertexArray(0);
     m_ForwardShader->Unbind();
 
-    if (skybox.CubemapPtr && skybox.CubemapPtr->GetID())
+    if (hasCubemap)
         skybox.CubemapPtr->Unbind(4);
 
     glDisable(GL_BLEND);
@@ -2858,6 +2871,8 @@ void DeferredRenderer::ReloadShaders()
     reloadSafe(m_ShaftTemporalShader);
     reloadSafe(m_ShaftCompositeShader);
     reloadSafe(m_HzbShader);
+    reloadSafe(m_SSRShader);
+    reloadSafe(m_DecalShader);
 
     BINAX_LOG_INFO("Shaders reloaded from disk");
 }
@@ -3445,6 +3460,265 @@ void DeferredRenderer::CompositeVolumetricLightShafts(const glm::mat4& viewMatri
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glDisable(GL_BLEND);
+}
+
+void DeferredRenderer::ApplySkyUniforms(Shader& shader, const SkyboxParams& skybox,
+                                        float timeSeconds)
+{
+    const bool hasCubemap = skybox.CubemapPtr && skybox.CubemapPtr->GetID() != 0;
+    shader.SetInt("u_HasEnvironment", (skybox.Procedural || hasCubemap) ? 1 : 0);
+    shader.SetInt("u_ProceduralSky", skybox.Procedural ? 1 : 0);
+    shader.SetFloat("u_SkyboxRotation", skybox.RotationRadians);
+    shader.SetFloat("u_SkyboxBrightness", glm::max(skybox.Brightness, 0.0f));
+
+    glm::vec3 sun = skybox.SunDirection;
+    const float sunLen2 = glm::dot(sun, sun);
+    sun = (sunLen2 > 1e-8f) ? sun / std::sqrt(sunLen2) : glm::vec3(0.0f, 1.0f, 0.0f);
+
+    shader.SetVec3 ("u_SkySunDirection", sun);
+    shader.SetVec3 ("u_SkyZenithColor",  skybox.ZenithColor);
+    shader.SetVec3 ("u_SkyHorizonColor", skybox.HorizonColor);
+    shader.SetVec3 ("u_SkyGroundColor",  skybox.GroundColor);
+    shader.SetVec3 ("u_SkySunColor",     skybox.SunColor);
+    shader.SetFloat("u_SkySunSize",      skybox.SunSize);
+    shader.SetFloat("u_SkySunIntensity", skybox.SunIntensity);
+    shader.SetFloat("u_SkySunGlow",      skybox.SunGlow);
+    shader.SetFloat("u_SkyFalloff",      skybox.Falloff);
+    shader.SetFloat("u_SkyCloudCoverage", skybox.CloudCoverage);
+    shader.SetFloat("u_SkyCloudDensity",  skybox.CloudDensity);
+    shader.SetFloat("u_SkyCloudScale",    skybox.CloudScale);
+    shader.SetFloat("u_SkyCloudSpeed",    skybox.CloudSpeed);
+    shader.SetFloat("u_SkyTime",          timeSeconds);
+}
+
+void DeferredRenderer::EnsureSSRTargets(uint32_t width, uint32_t height)
+{
+    if (width == 0 || height == 0)
+        return;
+
+    if (!m_SSRFBO)
+    {
+        m_SSRFBO = std::make_unique<Framebuffer>(width, height);
+        m_SSRFBO->Bind();
+        m_SSRFBO->AttachColorTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, 0);
+        m_SSRFBO->CheckStatus();
+        m_SSRFBO->Unbind();
+    }
+    else if (m_SSRFBO->GetWidth() != width || m_SSRFBO->GetHeight() != height)
+    {
+        m_SSRFBO->Resize(width, height);
+    }
+}
+
+void DeferredRenderer::SSRPass(const glm::vec3& cameraPosition,
+                               const glm::mat4& viewMatrix,
+                               const glm::mat4& projectionJittered,
+                               const glm::mat4& viewProj,
+                               uint32_t width, uint32_t height,
+                               const PostProcessSettings& post)
+{
+    if (width == 0 || height == 0 || !m_SSRShader)
+        return;
+
+    EnsureSSRTargets(width, height);
+    if (!m_SSRFBO)
+        return;
+
+    glBindTexture(GL_TEXTURE_2D, m_SSRFBO->GetColorAttachment(0));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+
+    // Snapshot the lit opaque scene: the SSR pass reads it while writing
+    // the final HDR buffer.
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_HDRFBO->GetFramebufferID());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_SSRFBO->GetFramebufferID());
+    glBlitFramebuffer(0, 0, (GLint)width, (GLint)height,
+                      0, 0, (GLint)width, (GLint)height,
+                      GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+    m_HDRFBO->Bind();
+    glViewport(0, 0, (GLsizei)width, (GLsizei)height);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m_GBuffer->GetTexture(GBuffer::POSITION));
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, m_GBuffer->GetTexture(GBuffer::NORMAL));
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, m_GBuffer->GetTexture(GBuffer::MATERIAL));
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, m_SSRFBO->GetColorAttachment(0));
+
+    m_SSRShader->Bind();
+    m_SSRShader->SetInt  ("u_SceneColor",      3);
+    m_SSRShader->SetInt  ("u_PositionTexture", 0);
+    m_SSRShader->SetInt  ("u_NormalTexture",   1);
+    m_SSRShader->SetInt  ("u_MaterialTexture", 2);
+    m_SSRShader->SetVec3 ("u_CameraPosition",  cameraPosition);
+    m_SSRShader->SetMat4 ("u_ViewMatrix",      viewMatrix);
+    m_SSRShader->SetMat4 ("u_ProjectionMatrix", projectionJittered);
+    m_SSRShader->SetMat4 ("u_ViewProj",        viewProj);
+    m_SSRShader->SetVec2 ("u_Resolution",
+                          glm::vec2((float)width, (float)height));
+    m_SSRShader->SetInt  ("u_SSRSteps",
+                          std::clamp(post.SSRSteps, 8, 128));
+    m_SSRShader->SetFloat("u_SSRMaxDistance",
+                          glm::max(post.SSRMaxDistance, 0.01f));
+    m_SSRShader->SetFloat("u_SSRThickness",
+                          glm::max(post.SSRThickness, 0.001f));
+    m_SSRShader->SetFloat("u_SSRIntensity",
+                          glm::max(post.SSRIntensity, 0.0f));
+    m_SSRShader->SetFloat("u_SSRMaxRoughness",
+                          std::clamp(post.SSRMaxRoughness, 0.05f, 1.0f));
+
+    DrawFullscreenQuad();
+    m_SSRShader->Unbind();
+
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    m_HDRFBO->Unbind();
+}
+
+void DeferredRenderer::EnsureDecalTargets(uint32_t width, uint32_t height)
+{
+    if (width == 0 || height == 0)
+        return;
+
+    if (!m_DecalCopyFBO)
+    {
+        m_DecalCopyFBO = std::make_unique<Framebuffer>(width, height);
+        m_DecalCopyFBO->Bind();
+        m_DecalCopyFBO->AttachColorTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, 0);
+        m_DecalCopyFBO->AttachColorTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, 1);
+        m_DecalCopyFBO->AttachColorTexture(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, 2);
+        m_DecalCopyFBO->AttachColorTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, 3);
+        m_DecalCopyFBO->CheckStatus();
+        m_DecalCopyFBO->Unbind();
+    }
+    else if (m_DecalCopyFBO->GetWidth() != width ||
+             m_DecalCopyFBO->GetHeight() != height)
+    {
+        m_DecalCopyFBO->Resize(width, height);
+    }
+}
+
+void DeferredRenderer::DecalPass(const FrameRenderData& frame,
+                                 const glm::mat4& viewMatrix,
+                                 const glm::mat4& projectionMatrix)
+{
+    (void)viewMatrix;
+    (void)projectionMatrix;
+
+    if (frame.Decals.empty() || !m_DecalShader)
+        return;
+
+    const uint32_t width  = m_GBuffer->GetWidth();
+    const uint32_t height = m_GBuffer->GetHeight();
+    if (width == 0 || height == 0)
+        return;
+
+    EnsureDecalTargets(width, height);
+    if (!m_DecalCopyFBO)
+        return;
+
+    // Copy position / normal / albedo / material to the snapshot FBO.
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_GBuffer->GetFramebufferID());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_DecalCopyFBO->GetFramebufferID());
+    for (int i = 0; i < 4; ++i)
+    {
+        glReadBuffer(GL_COLOR_ATTACHMENT0 + i);
+        glDrawBuffer(GL_COLOR_ATTACHMENT0 + i);
+        glBlitFramebuffer(0, 0, (GLint)width, (GLint)height,
+                          0, 0, (GLint)width, (GLint)height,
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+
+    // Draw into the real G-buffer but only touch normal/albedo/material:
+    // positions and velocity stay valid for SSR / TAA.
+    m_GBuffer->Bind();
+    glViewport(0, 0, (GLsizei)width, (GLsizei)height);
+    const GLenum drawBuffers[5] = {
+        GL_NONE, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2,
+        GL_COLOR_ATTACHMENT3, GL_NONE
+    };
+    glDrawBuffers(5, drawBuffers);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m_DecalCopyFBO->GetColorAttachment(0));
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, m_DecalCopyFBO->GetColorAttachment(1));
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, m_DecalCopyFBO->GetColorAttachment(2));
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, m_DecalCopyFBO->GetColorAttachment(3));
+
+    m_DecalShader->Bind();
+    m_DecalShader->SetInt("u_PositionTexture", 0);
+    m_DecalShader->SetInt("u_NormalTexture",   1);
+    m_DecalShader->SetInt("u_AlbedoTexture",   2);
+    m_DecalShader->SetInt("u_MaterialTexture", 3);
+
+    for (const DecalInstance& d : frame.Decals)
+    {
+        TextureHandle albedoHandle = kInvalidTextureHandle;
+        TextureHandle normalHandle = kInvalidTextureHandle;
+        if (!d.AlbedoTexture.empty())
+            albedoHandle = AssetRegistry::Get().GetTextureHandle(d.AlbedoTexture, true);
+        if (!d.NormalTexture.empty())
+            normalHandle = AssetRegistry::Get().GetTextureHandle(d.NormalTexture, false);
+
+        m_DecalShader->SetMat4("u_Model",    d.Model);
+        m_DecalShader->SetMat4("u_InvModel", d.InvModel);
+        m_DecalShader->SetVec4("u_DecalColor",  d.Color);
+        m_DecalShader->SetVec4("u_DecalParams", d.Params);
+        m_DecalShader->SetUInt("u_DecalAlbedoLo",
+                               (uint32_t)(albedoHandle & 0xffffffffull));
+        m_DecalShader->SetUInt("u_DecalAlbedoHi",
+                               (uint32_t)(albedoHandle >> 32));
+        m_DecalShader->SetUInt("u_DecalNormalLo",
+                               (uint32_t)(normalHandle & 0xffffffffull));
+        m_DecalShader->SetUInt("u_DecalNormalHi",
+                               (uint32_t)(normalHandle >> 32));
+
+        DrawFullscreenQuad();
+    }
+
+    m_DecalShader->Unbind();
+
+    // Restore the G-buffer's draw buffers for the next geometry pass.
+    const GLenum allBuffers[5] = {
+        GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2,
+        GL_COLOR_ATTACHMENT3, GL_COLOR_ATTACHMENT4
+    };
+    glDrawBuffers(5, allBuffers);
+
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    m_GBuffer->Unbind();
 }
 
 }

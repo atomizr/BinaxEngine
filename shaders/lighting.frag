@@ -3,6 +3,8 @@
 in  vec2 v_UV;
 out vec4 FragColor;
 
+#include "procedural_sky.glsl"
+
 uniform sampler2D u_PositionTexture;
 uniform sampler2D u_NormalTexture;
 uniform sampler2D u_AlbedoTexture;
@@ -30,11 +32,6 @@ uniform int u_DebugReflections;
 
 uniform vec3  u_CameraPosition;
 uniform mat4  u_InvViewProj;
-
-uniform samplerCube u_EnvironmentMap;
-uniform int   u_HasEnvironment;
-uniform float u_SkyboxRotation;
-uniform float u_SkyboxBrightness;
 
 uniform int   u_FogEnabled;
 uniform int   u_FogMode;
@@ -175,20 +172,6 @@ vec3 ComputeRayDirection()
     return normalize(world.xyz / world.w - u_CameraPosition);
 }
 
-vec3 SampleSkybox(vec3 dir)
-{
-    float c = cos(u_SkyboxRotation);
-    float s = sin(u_SkyboxRotation);
-    vec3 rotated = vec3(
-        dir.x * c - dir.z * s,
-        dir.y,
-        dir.x * s + dir.z * c);
-    return texture(u_EnvironmentMap, rotated).rgb * u_SkyboxBrightness;
-}
-
-
-
-
 float SampleDirectionalShadow(vec3 worldPos, vec3 N, vec3 L, float viewZ)
 {
     if (u_ShadowMode == 0 || u_CascadeCount == 0) return 1.0;
@@ -249,6 +232,63 @@ float SampleDirectionalShadow(vec3 worldPos, vec3 N, vec3 L, float viewZ)
 
 
 
+
+// Screen-space contact shadows: short ray march along a directional light
+// through the depth buffer. Only affects near-field shading detail; the
+// cascaded shadow map still handles the large-scale shadow.
+uniform int   u_ContactShadowEnabled;
+uniform float u_ContactShadowDistance;
+uniform float u_ContactShadowThickness;
+uniform int   u_ContactShadowSteps;
+uniform float u_ContactShadowStrength;
+uniform mat4  u_ViewProj;
+
+float SampleContactShadow(vec3 worldPos, vec3 N, vec3 L)
+{
+    if (u_ContactShadowEnabled == 0 || u_ContactShadowStrength <= 0.0)
+        return 1.0;
+
+    int steps = clamp(u_ContactShadowSteps, 1, 64);
+    float maxDist = max(u_ContactShadowDistance, 0.01);
+    float thickness = max(u_ContactShadowThickness, 0.001);
+    float stepLen = maxDist / float(steps);
+
+    // Lift the ray origin off the surface to avoid self-intersection.
+    vec3 origin = worldPos + N * max(thickness * 1.5, 0.002);
+
+    float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy,
+                                                  vec2(0.06711056, 0.00583715))));
+
+    for (int i = 0; i < steps; ++i)
+    {
+        float t = (float(i) + dither) * stepLen;
+        vec3 rayPos = origin + L * t;
+
+        vec4 clip = u_ViewProj * vec4(rayPos, 1.0);
+        if (clip.w <= 1e-5) break;
+        vec3 ndc = clip.xyz / clip.w;
+        if (ndc.z >= 1.0) break;
+        vec2 uv = ndc.xy * 0.5 + 0.5;
+        if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) break;
+
+        vec4 sampleNormal = texture(u_NormalTexture, uv);
+        if (dot(sampleNormal.rgb, sampleNormal.rgb) < 1e-4)
+            continue; // sky
+
+        vec3 sampleWorld = texture(u_PositionTexture, uv).rgb;
+        float sampleViewZ = -(u_ViewMatrix * vec4(sampleWorld, 1.0)).z;
+        float rayViewZ = -(u_ViewMatrix * vec4(rayPos, 1.0)).z;
+        float dz = rayViewZ - sampleViewZ;
+
+        if (dz > 0.0 && dz < thickness)
+        {
+            float fade = 1.0 - smoothstep(maxDist * 0.6, maxDist, t);
+            float soft = 1.0 - smoothstep(thickness * 0.4, thickness, dz);
+            return 1.0 - clamp(u_ContactShadowStrength * soft * fade, 0.0, 1.0);
+        }
+    }
+    return 1.0;
+}
 
 float SampleSpotShadow(int lightIdx, vec3 worldPos, vec3 N, vec3 L)
 {
@@ -524,7 +564,7 @@ emissive  = clamp(emissive, 0.0, 100.0);
         if (u_HasEnvironment == 1)
         {
             vec3 dir = ComputeRayDirection();
-            color = SampleSkybox(dir);
+            color = SampleSky(dir);
         }
         color = OutlineComposite(color, v_UV);
         FragColor = vec4(color, 1.0);
@@ -590,6 +630,8 @@ emissive  = clamp(emissive, 0.0, 100.0);
                 lightShadow = SamplePointShadow(i, worldPos, N, L);
             }
         }
+        if (u_Lights[i].LightType == 0 && u_ContactShadowEnabled != 0)
+            lightShadow *= SampleContactShadow(worldPos, N, L);
 
         Lo += EvaluateBRDF(N, V, L, radiance, albedo, metallic, roughness)
               * lightShadow;
@@ -609,7 +651,7 @@ emissive  = clamp(emissive, 0.0, 100.0);
 
     if (u_HasEnvironment == 1)
     {
-        vec3 skyN = SampleSkybox(N);
+        vec3 skyN = SampleSky(N);
         ambient += skyN * albedo * ao * 0.15;
     }
 
@@ -631,7 +673,7 @@ emissive  = clamp(emissive, 0.0, 100.0);
         
         if (!gotReflection && u_HasEnvironment == 1)
         {
-            reflColor = SampleSkybox(R);
+            reflColor = SampleSky(R);
         }
 
         vec3 reflTint = mix(vec3(1.0), albedo, metallic);

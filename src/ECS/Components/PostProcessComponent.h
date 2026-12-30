@@ -56,6 +56,22 @@ struct PostProcessComponent
     float SSAOPower     = 1.5f;
     int   SSAOSamples   = 16;
 
+    // Screen-space reflections (march the reflection ray against the depth
+    // buffer, applied to the opaque HDR buffer before transparency).
+    bool  SSREnabled      = true;
+    float SSRMaxDistance  = 30.0f;
+    float SSRThickness    = 0.35f;
+    float SSRIntensity    = 1.0f;
+    int   SSRSteps        = 32;
+    float SSRMaxRoughness = 0.5f;
+
+    // Screen-space contact shadows for directional lights.
+    bool  ContactShadowsEnabled   = true;
+    float ContactShadowsDistance  = 0.6f;
+    float ContactShadowsThickness = 0.06f;
+    int   ContactShadowsSteps     = 16;
+    float ContactShadowsStrength  = 1.0f;
+
         
     bool      VolumetricFogEnabled          = false;
     glm::vec3 VolumetricFogColor            = glm::vec3(1.0f, 0.95f, 0.85f);

@@ -21,6 +21,7 @@
 #include "ECS/Components/SystemEntityTag.h"
 #include "ECS/Components/SkyboxComponent.h"
 #include "ECS/Components/PostProcessComponent.h"
+#include "ECS/Components/DecalComponent.h"
 #include "ECS/Components/ParentComponent.h"
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Systems/TransformSystem.h"
@@ -2169,6 +2170,8 @@ void EditorUI::DrawHierarchy()
             CreateAudioReverbZoneEntity();
         if (ImGui::MenuItem("Reflection Box"))
             CreateReflectionProbeEntity();
+        if (ImGui::MenuItem("Decal"))
+            CreateDecalEntity();
 
         if (ImGui::MenuItem("Import Mesh..."))
         {
@@ -5429,6 +5432,25 @@ void EditorUI::CreateReflectionProbeEntity()
     BINAX_LOG_INFO("Created reflection probe entity {} (slot {})",
                    (uint32_t)entity, rp.ProbeIndex);
     Notify(ImGuiToastType_Success, 2000, "Reflection Probe created");
+    InvalidateHierarchyCache();
+    RecordUndo();
+}
+
+void EditorUI::CreateDecalEntity()
+{
+    auto entity = m_Registry.create();
+    m_Registry.emplace<Transform>(entity,
+        glm::vec3(0.0f, 1.0f, 0.0f),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+        glm::vec3(1.0f));
+    m_Registry.emplace<EntityFlags>(entity);
+    m_Registry.emplace<NameComponent>(entity, MakeUniqueName("Decal"));
+    m_Registry.emplace<DecalComponent>(entity);
+
+    SelectOnly(entity);
+    BINAX_LOG_INFO("Created decal entity {}", (uint32_t)entity);
+    Notify(ImGuiToastType_Success, 2500,
+           "Decal created - scale the transform box to fit the surface");
     InvalidateHierarchyCache();
     RecordUndo();
 }
