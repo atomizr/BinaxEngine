@@ -2,20 +2,26 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
+#include <entt/entt.hpp>
+
+#include "Physics/PhysicsLayerSettings.h"
+#include "ECS/Components/EntityFlags.h"
+
 namespace Binax::PhysicsLayers
 {
+    // Jolt's object layer is the user layer index from physics_layers.bxdata
+    // (0..31). The broad phase layer stays compact: a single layer for all
+    // objects. Fine-grained filtering is done by ObjectLayerPairFilterImpl
+    // using the symmetric 32x32 collision matrix.
     namespace Layers
     {
-        static constexpr JPH::ObjectLayer NON_MOVING = 0;
-        static constexpr JPH::ObjectLayer MOVING     = 1;
-        static constexpr JPH::ObjectLayer NUM_LAYERS = 2;
+        static constexpr JPH::ObjectLayer NUM_LAYERS = PhysicsLayerSettings::LayerCount;
     }
 
     namespace BroadPhaseLayers
     {
-        static constexpr JPH::BroadPhaseLayer NON_MOVING(0);
-        static constexpr JPH::BroadPhaseLayer MOVING(1);
-        static constexpr JPH::uint NUM_LAYERS = 2;
+        static constexpr JPH::BroadPhaseLayer MAIN(0);
+        static constexpr JPH::uint NUM_LAYERS = 1;
     }
 
     class BPLayerInterfaceImpl final : public JPH::BroadPhaseLayerInterface
@@ -28,20 +34,14 @@ namespace Binax::PhysicsLayers
 
         JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer inLayer) const override
         {
-            switch (inLayer)
-            {
-            case Layers::NON_MOVING: return BroadPhaseLayers::NON_MOVING;
-            case Layers::MOVING:     return BroadPhaseLayers::MOVING;
-            default:                 return BroadPhaseLayers::MOVING;
-            }
+            (void)inLayer;
+            return BroadPhaseLayers::MAIN;
         }
 
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
         const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer inLayer) const override
         {
-            if (inLayer == BroadPhaseLayers::NON_MOVING) return "NON_MOVING";
-            if (inLayer == BroadPhaseLayers::MOVING)     return "MOVING";
-            return "INVALID";
+            return (inLayer == BroadPhaseLayers::MAIN) ? "MAIN" : "INVALID";
         }
 #endif
     };
@@ -51,12 +51,7 @@ namespace Binax::PhysicsLayers
     public:
         bool ShouldCollide(JPH::ObjectLayer inLayer1, JPH::BroadPhaseLayer inLayer2) const override
         {
-            switch (inLayer1)
-            {
-            case Layers::NON_MOVING: return inLayer2 == BroadPhaseLayers::MOVING;
-            case Layers::MOVING:     return true;
-            default:                 return false;
-            }
+            return inLayer1 < Layers::NUM_LAYERS && inLayer2 == BroadPhaseLayers::MAIN;
         }
     };
 
@@ -65,12 +60,18 @@ namespace Binax::PhysicsLayers
     public:
         bool ShouldCollide(JPH::ObjectLayer inLayer1, JPH::ObjectLayer inLayer2) const override
         {
-            switch (inLayer1)
-            {
-            case Layers::NON_MOVING: return inLayer2 == Layers::MOVING;
-            case Layers::MOVING:     return true;
-            default:                 return false;
-            }
+            if (inLayer1 >= Layers::NUM_LAYERS || inLayer2 >= Layers::NUM_LAYERS)
+                return false;
+            return PhysicsLayerSettings::Active().ShouldCollide(
+                static_cast<int>(inLayer1), static_cast<int>(inLayer2));
         }
     };
+
+    inline int GetEntityLayer(const entt::registry &registry, entt::entity entity)
+    {
+        if (entity == entt::null || !registry.valid(entity))
+            return 0;
+        const auto *flags = registry.try_get<EntityFlags>(entity);
+        return PhysicsLayerSettings::ClampLayer(flags ? flags->Layer : 0);
+    }
 }

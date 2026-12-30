@@ -131,6 +131,7 @@ set(SOURCES
     src/Reflect/ComponentRegistry.cpp
     src/Reflect/EngineReflection.cpp
     src/Physics/PhysicsWorld.cpp
+    src/Physics/PhysicsLayerSettings.cpp
     src/Physics/PhysicsShapeFactory.cpp
     src/Physics/PhysicsSelfTest.cpp
     src/Physics/RagdollSystem.cpp

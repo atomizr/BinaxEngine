@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <glm/glm.hpp>
 
@@ -17,6 +18,9 @@ struct LightingSettings
     float NormalBias         = 0.02f;
     float ShadowSoftness     = 1.0f;
     float FadeOutDistance    = 10.0f;
+    // Bit mask of physics layers whose objects cast shadows in the CSM
+    // (directional), spot and point shadow passes. Default: all 32 layers.
+    uint32_t ShadowLayerMask = 0xFFFFFFFFu;
 
     
     
@@ -24,7 +28,7 @@ struct LightingSettings
     glm::vec3 AmbientColor     = glm::vec3(0.0f);
     float     AmbientIntensity = 1.0f;
 
-    static constexpr int kVersion = 2;
+    static constexpr int kVersion = 3;
 };
 
 class LightingSettingsSerializer

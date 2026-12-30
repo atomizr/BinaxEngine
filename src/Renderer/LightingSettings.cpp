@@ -21,6 +21,16 @@ int I(const json& j, const char* k, int d) {
 bool B(const json& j, const char* k, bool d) {
     auto it = j.find(k); return (it != j.end() && it->is_boolean()) ? it->get<bool>() : d;
 }
+uint32_t U32(const json& j, const char* k, uint32_t d) {
+    auto it = j.find(k);
+    if (it == j.end()) return d;
+    if (it->is_number_unsigned()) return it->get<uint32_t>();
+    if (it->is_number_integer()) {
+        const long long v = it->get<long long>();
+        if (v >= 0 && v <= 0xFFFFFFFFll) return static_cast<uint32_t>(v);
+    }
+    return d;
+}
 glm::vec3 V3(const json& j, const char* k, glm::vec3 d) {
     auto it = j.find(k);
     if (it == j.end() || !it->is_array() || it->size() < 3) return d;
@@ -44,6 +54,7 @@ bool LightingSettingsSerializer::Save(const LightingSettings& s, const std::stri
     j["normalBias"]         = s.NormalBias;
     j["shadowSoftness"]     = s.ShadowSoftness;
     j["fadeOutDistance"]    = s.FadeOutDistance;
+    j["shadowLayerMask"]    = s.ShadowLayerMask;
 
     j["ambientColor"]     = { s.AmbientColor.x, s.AmbientColor.y, s.AmbientColor.z };
     j["ambientIntensity"] = s.AmbientIntensity;
@@ -84,7 +95,7 @@ bool LightingSettingsSerializer::Load(LightingSettings& s, const std::string& fi
     }
 
     const int version = I(j, "version", 0);
-    if (version != LightingSettings::kVersion && version != 1) {
+    if (version != LightingSettings::kVersion && version != 2 && version != 1) {
         BINAX_LOG_WARN("LightingSettings: unsupported version {} in '{}'", version, filepath);
         return false;
     }
@@ -98,6 +109,8 @@ bool LightingSettingsSerializer::Load(LightingSettings& s, const std::string& fi
     s.NormalBias         = N(j, "normalBias", 0.02f);
     s.ShadowSoftness     = N(j, "shadowSoftness", 1.0f);
     s.FadeOutDistance    = N(j, "fadeOutDistance", 10.0f);
+    // Older files had no layer mask: keep every layer casting shadows.
+    s.ShadowLayerMask    = U32(j, "shadowLayerMask", 0xFFFFFFFFu);
 
     
     s.AmbientColor     = V3(j, "ambientColor", glm::vec3(0.0f));
@@ -105,6 +118,8 @@ bool LightingSettingsSerializer::Load(LightingSettings& s, const std::string& fi
 
     if (version == 1)
         BINAX_LOG_INFO("LightingSettings: migrated v1 shadow config -> v2 lighting");
+    else if (version == 2)
+        BINAX_LOG_INFO("LightingSettings: migrated v2 lighting -> v3 shadow layer mask");
 
     return true;
 }

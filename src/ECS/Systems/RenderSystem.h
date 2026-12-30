@@ -31,6 +31,7 @@
 #include "ECS/Components/ReflectionProbeComponent.h"
 #include "ECS/Components/SkinnedBoneOffset.h"
 #include "ECS/Components/LodComponent.h"
+#include "Physics/PhysicsLayers.h"
 
 namespace Binax {
 
@@ -202,6 +203,8 @@ public:
                 g.BoneOffset = boneOffset;
                 g.Flags = skinFlag |
                           (static_cast<uint32_t>(renderSide) << 1) |
+                          (static_cast<uint32_t>(
+                               PhysicsLayers::GetEntityLayer(registry, e)) << 3) |
                           (probeId << 16);
 
                 FrameRenderData::TransparentInstance ti;
@@ -341,6 +344,8 @@ public:
                 g.Flags = skinFlag |
                           (static_cast<uint32_t>(
                                MaterialLibrary::Get().GetRenderSide(cands[k].Material)) << 1) |
+                          (static_cast<uint32_t>(
+                               PhysicsLayers::GetEntityLayer(registry, cands[k].Entity)) << 3) |
                           (probeId << 16);
                 out.Instances.push_back(g);
                 out.InstanceEntities.push_back(cands[k].Entity);

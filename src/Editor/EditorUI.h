@@ -257,6 +257,8 @@ private:
     LightingSettings *m_LightingSettings = nullptr;
     bool m_ShowLightingSettings = false;
     void DrawLightingSettingsWindow();
+    bool m_ShowPhysicsLayers = false;
+    void DrawPhysicsLayersWindow();
     InputActionMap m_InputMapEditing;
     std::string m_InputMapPath;
     std::string m_InputMapError;

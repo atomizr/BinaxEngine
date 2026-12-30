@@ -31,6 +31,7 @@
 #include "Assets/AssetSystem.h"
 #include "Editor/AssetPipelinePanel.h"
 #include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsLayerSettings.h"
 #include "Physics/PhysicsSelfTest.h"
 #include "Renderer/DeferredRenderer.h"
 #include "Renderer/LightingSettings.h"
@@ -413,6 +414,10 @@ int main(int argc, char** argv)
             BINAX_LOG_INFO("Context version: {}.{} (bindless handles as uvec2)",
                            major, minor);
         }
+
+        Binax::PhysicsLayerSettingsSerializer::Load(
+            Binax::PhysicsLayerSettings::Active(),
+            Binax::Paths::Resolve(Binax::AssetFiles::kPhysicsLayersFile));
 
         if (!Binax::PhysicsWorld::Get().Init())
             throw std::runtime_error("Failed to initialize Jolt Physics");

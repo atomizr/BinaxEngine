@@ -42,6 +42,7 @@
 #include "Serialization/AudioReverbSerializer.h"
 #include "Audio/AudioReverbZoneSolver.h"
 #include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsLayerSettings.h"
 #include "Renderer/Skeleton.h"
 #include "Renderer/AnimationClip.h"
 #include "Renderer/Mesh.h"
@@ -1184,6 +1185,7 @@ void EditorUI::Draw()
     }
     DrawImportDialog();
     DrawLightingSettingsWindow();
+    DrawPhysicsLayersWindow();
     DrawInputActionsWindow();
     DrawDiscardConfirmDialog();
     DrawPrefabSaveDialog();
@@ -2114,6 +2116,8 @@ void EditorUI::DrawHierarchy()
         {
             if (ImGui::MenuItem("Lighting Settings"))
                 m_ShowLightingSettings = true;
+            if (ImGui::MenuItem("Physics Layers..."))
+                m_ShowPhysicsLayers = true;
             if (ImGui::MenuItem("Input Actions..."))
                 OpenInputMapEditor();
             ImGui::EndMenu();
@@ -2593,6 +2597,34 @@ void EditorUI::DrawInspector()
             flagsChanged = true;
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Static object (future: baked lighting / culling)");
+
+        {
+            const PhysicsLayerSettings &layerSettings = PhysicsLayerSettings::Active();
+            const int layer = PhysicsLayerSettings::ClampLayer(flags.Layer);
+            const std::string preview =
+                std::to_string(layer) + ": " + layerSettings.GetLayerName(layer);
+            ImGui::SetNextItemWidth(260.0f);
+            if (ImGui::BeginCombo("Layer", preview.c_str()))
+            {
+                for (int i = 0; i < PhysicsLayerSettings::LayerCount; ++i)
+                {
+                    const std::string label =
+                        std::to_string(i) + ": " + layerSettings.GetLayerName(i);
+                    const bool selected = (layer == i);
+                    if (ImGui::Selectable(label.c_str(), selected))
+                    {
+                        flags.Layer = i;
+                        flagsChanged = true;
+                    }
+                    if (selected)
+                        ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Physics layer (0..31). Changing it rebuilds the Jolt body.\n"
+                                  "The collision matrix is edited in Settings -> Physics Layers.");
+        }
 
         ImGui::PopID();
 
@@ -3542,6 +3574,48 @@ void EditorUI::DrawLightingSettingsWindow()
             ImGui::Separator();
             ImGui::TextDisabled("Fade Out");
             changed |= ImGui::SliderFloat("Fade Out Distance", &s.FadeOutDistance, 0.0f, 100.0f);
+
+            ImGui::Separator();
+            ImGui::TextDisabled("Shadow Casting Layers (CSM, Spot, Point)");
+            ImGui::TextDisabled("Only objects on checked layers cast shadows.");
+            if (ImGui::SmallButton("All##ShadowLayers"))
+            {
+                s.ShadowLayerMask = 0xFFFFFFFFu;
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("None##ShadowLayers"))
+            {
+                s.ShadowLayerMask = 0u;
+                changed = true;
+            }
+            {
+                const PhysicsLayerSettings &layerSettings = PhysicsLayerSettings::Active();
+                if (ImGui::BeginTable("##ShadowLayerMaskTable", 2,
+                                      ImGuiTableFlags_SizingStretchSame))
+                {
+                    for (int i = 0; i < PhysicsLayerSettings::LayerCount; ++i)
+                    {
+                        if ((i % 2) == 0)
+                            ImGui::TableNextRow();
+                        ImGui::TableSetColumnIndex(i % 2);
+                        ImGui::PushID(i);
+                        bool casting = (s.ShadowLayerMask & (1u << i)) != 0u;
+                        const std::string label =
+                            std::to_string(i) + ": " + layerSettings.GetLayerName(i);
+                        if (ImGui::Checkbox(label.c_str(), &casting))
+                        {
+                            if (casting)
+                                s.ShadowLayerMask |= (1u << i);
+                            else
+                                s.ShadowLayerMask &= ~(1u << i);
+                            changed = true;
+                        }
+                        ImGui::PopID();
+                    }
+                    ImGui::EndTable();
+                }
+            }
         }
 
         ImGui::Separator();
@@ -3565,6 +3639,160 @@ void EditorUI::DrawLightingSettingsWindow()
 
     ImGui::End();
     m_ShowLightingSettings = open;
+}
+
+void EditorUI::DrawPhysicsLayersWindow()
+{
+    if (!m_ShowPhysicsLayers)
+        return;
+
+    ImGui::SetNextWindowSize(ImVec2(960, 720), ImGuiCond_FirstUseEver);
+    bool open = m_ShowPhysicsLayers;
+
+    if (ImGui::Begin("Physics Layers", &open, ImGuiWindowFlags_NoCollapse))
+    {
+        auto &s = PhysicsLayerSettings::Active();
+        bool changed = false;
+
+        ImGui::TextDisabled("Object layer = layer index 0..31 (Jolt ObjectLayer).");
+        ImGui::TextDisabled("The broad phase stays compact; collisions are defined by the matrix below.");
+        ImGui::Separator();
+
+        if (ImGui::CollapsingHeader("Layer Names", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            if (ImGui::BeginTable("##PhysicsLayerNames", 2,
+                                  ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
+                                      ImGuiTableFlags_ScrollY,
+                                  ImVec2(0.0f, 180.0f)))
+            {
+                ImGui::TableSetupColumn("Index", ImGuiTableColumnFlags_WidthFixed, 56.0f);
+                ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupScrollFreeze(0, 1);
+                ImGui::TableHeadersRow();
+
+                for (int i = 0; i < PhysicsLayerSettings::LayerCount; ++i)
+                {
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::Text("%d", i);
+                    ImGui::TableSetColumnIndex(1);
+
+                    ImGui::PushID(i);
+                    if (PhysicsLayerSettings::IsBuiltin(i))
+                    {
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextUnformatted(s.Names[i].c_str());
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("(built-in)");
+                    }
+                    else
+                    {
+                        char buffer[128];
+                        std::snprintf(buffer, sizeof(buffer), "%s", s.Names[i].c_str());
+                        ImGui::SetNextItemWidth(-1.0f);
+                        if (ImGui::InputText("##LayerName", buffer, sizeof(buffer)))
+                        {
+                            s.Names[i] = buffer;
+                            changed = true;
+                        }
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Collision Matrix", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            ImGui::TextDisabled("Symmetric 32x32 matrix: toggling a cell also toggles its mirror cell.");
+            if (ImGui::SmallButton("All On"))
+            {
+                for (int i = 0; i < PhysicsLayerSettings::LayerCount; ++i)
+                    for (int k = 0; k < PhysicsLayerSettings::LayerCount; ++k)
+                        s.SetCollide(i, k, true);
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("All Off"))
+            {
+                for (int i = 0; i < PhysicsLayerSettings::LayerCount; ++i)
+                    for (int k = 0; k < PhysicsLayerSettings::LayerCount; ++k)
+                        s.SetCollide(i, k, false);
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Collide With Self Only"))
+            {
+                for (int i = 0; i < PhysicsLayerSettings::LayerCount; ++i)
+                    for (int k = 0; k < PhysicsLayerSettings::LayerCount; ++k)
+                        s.SetCollide(i, k, i == k);
+                changed = true;
+            }
+
+            if (ImGui::BeginTable("##PhysicsCollisionMatrix", PhysicsLayerSettings::LayerCount + 1,
+                                  ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollX |
+                                      ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit |
+                                      ImGuiTableFlags_RowBg,
+                                  ImVec2(0.0f, 300.0f)))
+            {
+                ImGui::TableSetupColumn("Layer", ImGuiTableColumnFlags_WidthFixed, 150.0f);
+                for (int i = 0; i < PhysicsLayerSettings::LayerCount; ++i)
+                {
+                    const std::string label = std::to_string(i);
+                    ImGui::TableSetupColumn(label.c_str(), ImGuiTableColumnFlags_WidthFixed, 26.0f);
+                }
+                ImGui::TableSetupScrollFreeze(1, 1);
+                ImGui::TableHeadersRow();
+
+                for (int i = 0; i < PhysicsLayerSettings::LayerCount; ++i)
+                {
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::Text("%d: %s", i, s.GetLayerName(i).c_str());
+
+                    for (int k = 0; k < PhysicsLayerSettings::LayerCount; ++k)
+                    {
+                        ImGui::TableSetColumnIndex(k + 1);
+                        ImGui::PushID(i * PhysicsLayerSettings::LayerCount + k);
+                        bool collide = s.ShouldCollide(i, k);
+                        if (ImGui::Checkbox("##collide", &collide))
+                        {
+                            s.SetCollide(i, k, collide);
+                            changed = true;
+                        }
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::EndTable();
+            }
+        }
+
+        ImGui::Separator();
+        const std::string path = Paths::Resolve(AssetFiles::kPhysicsLayersFile);
+        if (ImGui::Button("Save", ImVec2(120, 0)))
+        {
+            PhysicsLayerSettingsSerializer::Save(s, path);
+            Notify(ImGuiToastType_Success, 2000, "Physics layers saved");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Reset Defaults", ImVec2(150, 0)))
+        {
+            s.ResetToDefaults();
+            changed = true;
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", path.c_str());
+
+        // Save immediately: names are typed with InputText, and waiting for
+        // the field to become inactive would lose the last edit.
+        if (changed)
+            PhysicsLayerSettingsSerializer::Save(s, path);
+    }
+
+    ImGui::End();
+    m_ShowPhysicsLayers = open;
 }
 
 void EditorUI::OpenInputMapAsset(const std::string& path)

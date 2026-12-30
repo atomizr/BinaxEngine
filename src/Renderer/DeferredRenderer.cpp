@@ -933,6 +933,7 @@ void DeferredRenderer::RenderSpotShadow(const GPULight& light, int slot,
     glClear(GL_DEPTH_BUFFER_BIT);
 
     m_ShadowDepthShader->Bind();
+    m_ShadowDepthShader->SetUInt("u_ShadowLayerMask", settings.ShadowLayerMask);
     m_ShadowDepthShader->SetMat4("u_LightViewProj", lightSpace);
 
     glBindBuffer(GL_DRAW_INDIRECT_BUFFER, m_ShadowIndirectSSBO);
@@ -969,6 +970,7 @@ void DeferredRenderer::RenderPointShadow(const GPULight& light, int slot,
     };
 
     m_ShadowDepthPointShader->Bind();
+    m_ShadowDepthPointShader->SetUInt("u_ShadowLayerMask", settings.ShadowLayerMask);
     m_ShadowDepthPointShader->SetVec3("u_LightPos", pos);
     m_ShadowDepthPointShader->SetFloat("u_Far", range);
 
@@ -1177,6 +1179,7 @@ void DeferredRenderer::RenderShadowPass(
                             splits, lightSpace);
 
             m_ShadowDepthShader->Bind();
+            m_ShadowDepthShader->SetUInt("u_ShadowLayerMask", settings.ShadowLayerMask);
             glBindBuffer(GL_DRAW_INDIRECT_BUFFER, m_ShadowIndirectSSBO);
 
             for (int c = 0; c < cascadeCount; ++c)

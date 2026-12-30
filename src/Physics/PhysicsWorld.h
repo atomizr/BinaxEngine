@@ -69,15 +69,14 @@ namespace Binax
         bool GetAngularVelocity(entt::entity entity, glm::vec3 &outVelocity) const;
         bool SetAngularVelocity(entt::entity entity, const glm::vec3 &velocity);
 
+        // ignoreEntity = entt::null, ignoreTriggers = false and
+        // layerMask = 0xFFFFFFFF (every layer) are the defaults. layerMask is
+        // a bit mask of physics layer indices that the ray may hit.
         bool Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
-                     float maxDistance, PhysicsRayHit &outHit) const;
-
-        bool Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
-                     float maxDistance, PhysicsRayHit &outHit, entt::entity ignoreEntity) const;
-
-        bool Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
-                     float maxDistance, PhysicsRayHit &outHit, entt::entity ignoreEntity,
-                     bool ignoreTriggers) const;
+                     float maxDistance, PhysicsRayHit &outHit,
+                     entt::entity ignoreEntity = entt::null,
+                     bool ignoreTriggers = false,
+                     uint32_t layerMask = 0xFFFFFFFFu) const;
 
         // Contact listeners are invoked on the main thread once per physics
         // step, after body transforms have been copied back to the registry.

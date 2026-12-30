@@ -31,7 +31,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
   - Directional — Cascaded Shadow Maps (1–4 cascades, practical split scheme, texel snapping, PCF).
   - Spot — up to 4 casters in a `GL_TEXTURE_2D_ARRAY`, PCF soft.
   - Point — up to 2 casters in a `GL_TEXTURE_CUBE_MAP_ARRAY`, 4-tap PCF around a tangent frame.
-  - Global `lighting.bxdata`: resolution, cascade count, max distance, depth/normal bias, softness, fade-out.
+  - Global `lighting.bxdata`: resolution, cascade count, max distance, depth/normal bias, softness, fade-out, plus a 32-bit shadow layer mask (checkboxes in **Settings → Lighting Settings → Shadows**) that filters casters per physics layer in the CSM, spot and point shadow passes.
 - **SSAO** — half-res raymarch (4–32 hemisphere samples), depth-aware bilinear upsample, two-pass separable bilateral blur.
 - **Volumetric fog / god rays** — half-res raymarch through the CSM with height mask and Henyey-Greenstein phase; animated 3D value-noise FBM for drifting smoke; separable blur + additive composite before TAA.
 - **Reflection probes** — box zones, parallax-corrected box projection, bake into a cubemap array (up to 4 probes, 128–1024 px), optional skybox in the bake, binary persistence to `.bxbake`.
@@ -39,7 +39,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **GPU-driven pipeline** — compute-shader frustum culling per instance-group, `glMultiDrawElementsIndirectCount`, SSBOs for instances / materials / meshes / bone palettes / draw templates.
 - **GPU particles** — `ParticleSystemComponent` with compute emission, GPU simulation and culling, atomic visible-particle compaction and one indirect billboard draw. Settings live in shared SSBOs; optional bindless sprites, soft particles and horizontal plane collision. See **GPU Particles** below.
 - **Post-processing** — ACES / Reinhard / Filmic / AgX / Linear tonemapping, TAA (Halton jitter + YCoCg neighbourhood clip), FXAA, bloom (13-tap downsample + tent upsample), motion blur with depth rejection, vignette, film grain, chromatic aberration, lens distortion, distance fog, full colour grading (lift/gamma/gain).
-- **Selection outline** — screen-space dilate sharing G-Buffer depth for correct occlusion.
+- **Selection outline** — orange screen-space dilate sharing G-Buffer depth for correct occlusion.
 - **Wireframe overlay** — editor-only debug view with adjustable colour and opacity.
 - **Skybox** — cubemap with rotation and brightness.
 
@@ -61,13 +61,14 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Kinematic bodies are driven with `MoveKinematic` each substep, so they push dynamic bodies correctly.
 - Play / Stop (F5) — snapshots transforms on Play, restores them on Stop, and invalidates motion-blur history so there is no ghosting.
 - Editor integration — collider wireframe gizmos (triggers drawn dimmed), Play/Stop button, live velocity + awake/sleeping readout in the Inspector, body count and step time in Stats.
+- Physics layers — 32 slots (0..31) stored in `resources/physics_layers.bxdata`: built-in `Default`, `Static`, `Dynamic`, `Player`, `Trigger`, `Ragdoll`, `Projectile`, `IgnoreRaycast` (0..7) and renameable user layers 8..31, plus a symmetric 32×32 collision matrix. Edit them in **Settings → Physics Layers**. An entity's **Layer** combo is in the Inspector header and stored on `EntityFlags.Layer`; changing it recreates the Jolt body. Jolt uses the layer index as `ObjectLayer` while the broad phase stays a single compact layer.
 - Built for a pure SSE2 target (no AVX/FMA), so it runs on older CPUs.
 
 ### Contact events and queries
 - **Jolt `ContactListener`** — contact callbacks run on worker threads while bodies are locked. `PhysicsWorld` queues Added / Persisted / Removed events and delivers `PhysicsContactEvent` on the main thread after the step and its transform sync. Listeners: `AddContactListener` / `RemoveContactListener`; the single-callback shortcut is `SetContactCallback` / `ClearContactCallback`.
 - **Lua collision and trigger hooks** — define `OnCollisionEnter`, `OnCollisionStay`, `OnCollisionExit`, `OnTriggerEnter`, `OnTriggerStay` or `OnTriggerExit` in a script. Each receives `(self, other, contact)` where `other` is the second `Entity` and `contact` contains `phase` (`"added"` / `"persisted"` / `"removed"`), `isTrigger`, `point`, `normal`, `penetrationDepth`, `entityA`, `entityB` and `other`. Events are sent to scripts on both bodies; a contact with either `IsTrigger` collider uses the Trigger hooks. Removed events reuse the last cached point/normal for that contact.
 - **Sleep-safe exits** — Jolt removes contacts when an island goes to sleep. Those synthetic removals are filtered, so resting bodies do not receive `OnCollisionExit`; after waking, an unchanged contact can be reported as Enter again (there is no persistent contact state).
-- **Lua raycast** — `Physics.Raycast(origin, direction [, maxDistance [, ignoreEntity [, ignoreTriggers]]])`. Direction need not be normalized. Returns a table with `hit`, `point`, `normal`, `distance`, `entity` and `trigger`; `hit=false` and an invalid entity when nothing is hit. The default reach is 1000 units and trigger colliders are included unless `ignoreTriggers=true`. On the C++ side the same filters are available on `PhysicsWorld::Raycast`, and `PhysicsRayHit::IsTrigger` identifies sensor hits.
+- **Lua raycast** — `Physics.Raycast(origin, direction [, maxDistance [, ignoreEntity [, ignoreTriggers [, layerMask]]]])`. Direction need not be normalized. Returns a table with `hit`, `point`, `normal`, `distance`, `entity` and `trigger`; `hit=false` and an invalid entity when nothing is hit. The default reach is 1000 units, trigger colliders are included unless `ignoreTriggers=true`, and `layerMask` defaults to `0xFFFFFFFF` (every layer). Build masks with `Physics.GetLayerMask("Player", "Trigger")` (names, indices or a table); `entity:GetLayer()` / `entity:GetLayerName()` expose the entity's layer. On the C++ side the same filters are available on `PhysicsWorld::Raycast`, and `PhysicsRayHit::IsTrigger` identifies sensor hits.
 
 ### Character Controller
 - `CharacterControllerComponent` — kinematic capsule controller with ground snapping, step-up, slope walking and air control.
@@ -316,7 +317,6 @@ Honest list of what is wired up but not finished:
 - Contact events are per sub-shape manifold, not aggregated per entity pair, and do not expose solver impulse / applied force. They are delivered only during Play. A body that wakes while still overlapping receives a fresh Enter event.
 - Friction / Restitution fields exist on colliders and are hashed into the body signature, but are not yet pushed into `BodyCreationSettings`.
 - Raycasts return only the closest hit; Lua has no overlap or shape-cast query yet.
-- Only two physics layers (`NON_MOVING` / `MOVING`) — no user layers or collision matrix.
 - Only root entities get bodies — child colliders are ignored, so there are no compound shapes yet.
 - Skinned meshes bypass GPU frustum culling (bind-pose AABBs would be wrong) — fine for a handful of characters, expensive for crowds.
 - Ragdoll has no powered/active PD-driven mode yet; Get Up returns the character to its original root position.
@@ -350,7 +350,7 @@ Honest list of what is wired up but not finished:
 - [ ] `EntityRef` + reference serialization — stable IDs and post-load resolve pass
 - [x] Prefabs (`.bxprefab`) with runtime instantiate/destroy — snapshot-based instances, editor authoring, scene persistence and Lua API
 - [x] Contact/trigger events via Jolt `ContactListener` — C++ listeners and Lua collision/trigger hooks
-- [ ] User physics layers + collision matrix
+- [x] User physics layers + collision matrix
 - [x] Input actions (`.bxinput`) — abstract buttons/axes, keyboard/mouse/gamepad bindings, modifiers, editor and Lua API
 
 ### Phase 2 — Game Feel
@@ -426,7 +426,8 @@ dependencies, cache hit/corruption recovery, settings reimport, hot reload):
 ```
 
 Headless physics smoke test (ContactListener delivery, Lua collision/trigger hooks,
-raycast filters and listener removal):
+raycast filters/layer masks, layer matrix + body rebuild, layer settings
+round-trip and listener removal):
 
 ```bash
 ./build/Release/BinaxEngine.exe --selftest-physics

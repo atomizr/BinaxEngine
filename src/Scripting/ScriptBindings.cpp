@@ -16,6 +16,7 @@
 #include "ECS/Components/RagdollComponent.h"
 #include "ECS/Components/LightComponent.h"
 #include "Physics/PhysicsWorld.h"
+#include "Physics/PhysicsLayerSettings.h"
 #include "Physics/RagdollSystem.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/PlayerCameraComponent.h"
@@ -39,6 +40,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <tuple>
 
@@ -358,6 +360,19 @@ return !flags || flags->Enabled; }, "SetEnabled", [](ScriptEntity &e, bool enabl
 if (!EntityValid(e))
 return;
 e.Registry->get_or_emplace<EntityFlags>(e.Handle).Enabled = enabled; },
+
+                                   "GetLayer", [](const ScriptEntity &e) -> int
+                                   {
+if (!EntityValid(e))
+return 0;
+const auto *flags = e.Registry->try_get<EntityFlags>(e.Handle);
+return PhysicsLayerSettings::ClampLayer(flags ? flags->Layer : 0); },
+                                   "GetLayerName", [](const ScriptEntity &e) -> std::string
+                                   {
+if (!EntityValid(e))
+return {};
+const auto *flags = e.Registry->try_get<EntityFlags>(e.Handle);
+return PhysicsLayerSettings::Active().GetLayerName(flags ? flags->Layer : 0); },
 
                                    
                                    
@@ -1078,6 +1093,7 @@ lua["Physics"] = lua.create_table_with(
                   sol::optional<float> maxDistance,
                   sol::optional<ScriptEntity> ignoreEntity,
                   sol::optional<bool> ignoreTriggers,
+                  sol::optional<uint32_t> layerMask,
                   sol::this_state ts) -> sol::table
     {
 sol::state_view view(ts);
@@ -1088,14 +1104,60 @@ entt::entity ignore = entt::null;
 if (ignoreEntity && EntityValid(*ignoreEntity))
 ignore = ignoreEntity->Handle;
 const bool ok = PhysicsWorld::Get().Raycast(
-origin, direction, dist, hit, ignore, ignoreTriggers.value_or(false));
+ origin, direction, dist, hit, ignore, ignoreTriggers.value_or(false),
+ layerMask.value_or(0xFFFFFFFFu));
 out["hit"]      = ok;
 out["point"]    = hit.Point;
 out["normal"]   = hit.Normal;
 out["distance"] = hit.Distance;
 out["trigger"]  = hit.IsTrigger;
 out["entity"]   = ScriptEntity{hit.Entity, g_Registry};
-return out; });
+return out; },
+    "GetLayerMask", [](sol::variadic_args args) -> uint32_t
+    {
+const PhysicsLayerSettings &settings = PhysicsLayerSettings::Active();
+uint32_t mask = 0u;
+std::function<void(const sol::object &)> add = [&](const sol::object &obj)
+{
+    if (!obj.valid())
+        return;
+    if (obj.is<std::string>())
+    {
+        const std::string name = obj.as<std::string>();
+        int index = settings.FindLayerByName(name);
+        if (index < 0)
+        {
+            // Also accept a numeric index passed as a string.
+            try { index = std::stoi(name); } catch (...) { index = -1; }
+        }
+        if (PhysicsLayerSettings::IsValidLayer(index))
+            mask |= (1u << index);
+        else
+            BINAX_LOG_WARN("Physics.GetLayerMask: unknown layer '{}'", name);
+    }
+    else if (obj.is<double>())
+    {
+        const double value = obj.as<double>();
+        const int index = static_cast<int>(value);
+        if (value == static_cast<double>(index) &&
+            PhysicsLayerSettings::IsValidLayer(index))
+            mask |= (1u << index);
+    }
+    else if (obj.is<sol::table>())
+    {
+        const sol::table table = obj.as<sol::table>();
+        for (int i = 1;; ++i)
+        {
+            const sol::object value = table[i];
+            if (value.get_type() == sol::type::nil)
+                break;
+            add(value);
+        }
+    }
+};
+for (const sol::object &arg : args)
+    add(arg);
+return mask; });
 
 {
     sol::table input = lua["Input"];

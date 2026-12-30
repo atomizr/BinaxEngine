@@ -24,6 +24,9 @@ layout(std430, binding = 3) readonly buffer Bones {
 };
 
 uniform mat4 u_LightViewProj;
+// Bit mask of physics layers that cast shadows. Instance layer is stored in
+// bits 3..7 of InstanceGPU.Flags (see RenderSystem / InstanceFlags).
+uniform uint u_ShadowLayerMask;
 
 flat out uint v_RenderSide;
 
@@ -32,6 +35,14 @@ void main()
     uint instanceId = uint(gl_BaseInstance) + uint(gl_InstanceID);
     InstanceGPU inst = instances[instanceId];
     v_RenderSide = (inst.Flags >> 1u) & 3u;
+
+    const uint shadowLayer = (inst.Flags >> 3u) & 31u;
+    if (((u_ShadowLayerMask >> shadowLayer) & 1u) == 0u)
+    {
+        // Excluded from the shadow pass: move the vertex outside the clip volume.
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
 
     vec4 localPos = vec4(a_Position, 1.0);
 

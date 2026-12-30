@@ -112,7 +112,7 @@ vec3 OutlineComposite(vec3 baseColor, vec2 uv)
     }
     if (found < 0.5) return baseColor;
 
-    return vec3(0.92, 0.93, 0.95);
+    return vec3(1.0, 0.55, 0.1);
 }
 
 

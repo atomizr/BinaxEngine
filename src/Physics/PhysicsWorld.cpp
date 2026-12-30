@@ -81,8 +81,10 @@ namespace
     class RaycastBodyFilter final : public JPH::BodyFilter
     {
     public:
-        RaycastBodyFilter(const JPH::BodyID &ignoreBody, bool ignoreTriggers)
-            : m_IgnoreBody(ignoreBody), m_IgnoreTriggers(ignoreTriggers)
+        RaycastBodyFilter(const JPH::BodyID &ignoreBody, bool ignoreTriggers,
+                          uint32_t layerMask)
+            : m_IgnoreBody(ignoreBody), m_IgnoreTriggers(ignoreTriggers),
+              m_LayerMask(layerMask)
         {
         }
 
@@ -93,12 +95,18 @@ namespace
 
         bool ShouldCollideLocked(const JPH::Body &inBody) const override
         {
-            return !m_IgnoreTriggers || !inBody.IsSensor();
+            if (m_IgnoreTriggers && inBody.IsSensor())
+                return false;
+            const JPH::ObjectLayer layer = inBody.GetObjectLayer();
+            if (layer >= Binax::PhysicsLayerSettings::LayerCount)
+                return false;
+            return (m_LayerMask & (1u << layer)) != 0u;
         }
 
     private:
         JPH::BodyID m_IgnoreBody;
         bool m_IgnoreTriggers = false;
+        uint32_t m_LayerMask = 0xFFFFFFFFu;
     };
 }
 
@@ -248,6 +256,7 @@ namespace Binax
                 HashU32(h, 0u);
             }
 
+            HashU32(h, static_cast<uint32_t>(PhysicsLayers::GetEntityLayer(reg, e)));
             return h;
         }
 
@@ -564,18 +573,9 @@ namespace Binax
         return true;
     }
     bool PhysicsWorld::Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
-                               float maxDistance, PhysicsRayHit &outHit) const
-    {
-        return Raycast(origin, direction, maxDistance, outHit, entt::null);
-    }
-    bool PhysicsWorld::Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
-                               float maxDistance, PhysicsRayHit &outHit, entt::entity ignoreEntity) const
-    {
-        return Raycast(origin, direction, maxDistance, outHit, ignoreEntity, false);
-    }
-    bool PhysicsWorld::Raycast(const glm::vec3 &origin, const glm::vec3 &direction,
                                float maxDistance, PhysicsRayHit &outHit,
-                               entt::entity ignoreEntity, bool ignoreTriggers) const
+                               entt::entity ignoreEntity, bool ignoreTriggers,
+                               uint32_t layerMask) const
     {
         outHit = PhysicsRayHit{};
         if (!m_Impl || !m_Impl->Simulating)
@@ -599,7 +599,7 @@ namespace Binax
             if (it != m_Impl->Bodies.end())
                 ignoreId = it->second.Id;
         }
-        const RaycastBodyFilter bodyFilter(ignoreId, ignoreTriggers);
+        const RaycastBodyFilter bodyFilter(ignoreId, ignoreTriggers, layerMask);
         if (!m_Impl->Physics.GetNarrowPhaseQuery().CastRay(
                 ray, result, {}, {}, bodyFilter))
             return false;
@@ -837,10 +837,8 @@ namespace Binax
                 break;
             }
 
-            const JPH::ObjectLayer layer =
-                (motion == JPH::EMotionType::Static)
-                    ? PhysicsLayers::Layers::NON_MOVING
-                    : PhysicsLayers::Layers::MOVING;
+            const JPH::ObjectLayer layer = static_cast<JPH::ObjectLayer>(
+                PhysicsLayers::GetEntityLayer(registry, e));
 
             JPH::BodyCreationSettings bcs(
                 shape,

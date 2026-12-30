@@ -970,7 +970,8 @@ namespace Binax
                     PhysicsConvert::ToJolt(pp.Center),
                     PhysicsConvert::ToJolt(pp.Rot),
                     motion,
-                    PhysicsLayers::Layers::MOVING);
+                    static_cast<JPH::ObjectLayer>(
+                        PhysicsLayers::GetEntityLayer(registry, e)));
                 bcs.mUserData = static_cast<uint64_t>(entt::to_integral(e));
                 bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
                 bcs.mMassPropertiesOverride.mMass = std::max(masses[i] * renorm, 0.05f);

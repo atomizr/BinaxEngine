@@ -233,6 +233,11 @@ BINAX_REFLECT(Binax::EntityFlags)
 {
     info.Add(&EntityFlags::Enabled, "Enabled", PropertyKind::Bool);
     info.Add(&EntityFlags::Static,  "Static",  PropertyKind::Bool);
+    // Edited in the Inspector header (Layer combo), not in the component
+    // list. It is still serialized with the rest of EntityFlags.
+    info.Add(&EntityFlags::Layer, "Layer", PropertyKind::Int)
+        .SetRange(0.0f, 31.0f).SetSpeed(1.0f)
+        .SetVisibleWhen([](const void *) { return false; });
 }
 
 BINAX_REFLECT(Binax::NameComponent)
