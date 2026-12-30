@@ -1,4 +1,5 @@
 #include "AssetRegistry.h"
+#include "Assets/AssetSystem.h"
 #include "Utils/Log.h"
 
 #include <glad/glad.h>
@@ -22,6 +23,23 @@ const Texture* AssetRegistry::GetTexture(const std::string& path, bool srgb)
 {
     if (path.empty())
         return nullptr;
+
+    if (AssetSystem::Get().HasProject())
+    {
+        AssetGuid guid;
+        const ProjectAsset* asset = nullptr;
+        if (AssetSystem::Get().FindGuidBySource(path, guid))
+            asset = AssetSystem::Get().GetProject().FindAsset(guid);
+        if (asset && asset->type == AssetType::Texture)
+        {
+            AssetError error;
+            auto texture = AssetSystem::Get().LoadTexture(guid, &error);
+            if (!texture || !texture->gpuTexture)
+                return nullptr;
+            m_ProjectTextures[guid + "|project"] = texture;
+            return texture->gpuTexture.get();
+        }
+    }
 
     const std::string key = MakeTextureKey(path, srgb);
 
@@ -49,6 +67,39 @@ TextureHandle AssetRegistry::GetTextureHandle(const std::string& path, bool srgb
 {
     if (path.empty())
         return kInvalidTextureHandle;
+
+    if (AssetSystem::Get().HasProject())
+    {
+        AssetGuid guid;
+        const ProjectAsset* asset = nullptr;
+        if (AssetSystem::Get().FindGuidBySource(path, guid))
+            asset = AssetSystem::Get().GetProject().FindAsset(guid);
+        if (asset && asset->type == AssetType::Texture)
+        {
+            const std::string projectKey = guid + "|project";
+            auto hit = m_Handles.find(projectKey);
+            if (hit != m_Handles.end())
+                return hit->second;
+            if (!GLAD_GL_ARB_bindless_texture)
+            {
+                m_Handles[projectKey] = kInvalidTextureHandle;
+                return kInvalidTextureHandle;
+            }
+            const Texture* tex = GetTexture(path, srgb);
+            if (!tex || !tex->GetID())
+            {
+                m_Handles[projectKey] = kInvalidTextureHandle;
+                return kInvalidTextureHandle;
+            }
+            GLuint64 h = glGetTextureHandleARB(tex->GetID());
+            if (h != 0 && !glIsTextureHandleResidentARB(h))
+                glMakeTextureHandleResidentARB(h);
+            m_Handles[projectKey] = (TextureHandle)h;
+            BINAX_LOG_INFO("AssetRegistry: bindless handle for GUID {} = {}", guid,
+                           (unsigned long long)h);
+            return m_Handles[projectKey];
+        }
+    }
 
     const std::string key = MakeTextureKey(path, srgb);
 
@@ -86,6 +137,19 @@ void AssetRegistry::ReloadTexture(const std::string& path)
     if (path.empty())
         return;
 
+    if (AssetSystem::Get().HasProject())
+    {
+        AssetGuid guid;
+        if (AssetSystem::Get().FindGuidBySource(path, guid))
+        {
+            AssetSystem::Get().Reimport(guid, true);
+            AssetError error;
+            AssetSystem::Get().Load(guid, &error);
+            InvalidateAsset(guid);
+            return;
+        }
+    }
+
     
     
     for (const bool srgb : { true, false })
@@ -107,6 +171,41 @@ void AssetRegistry::ReloadTexture(const std::string& path)
         m_Failed.erase(key);
         m_Textures.erase(key);
     }
+}
+
+bool AssetRegistry::InvalidateAsset(const std::string& guid)
+{
+    if (guid.empty())
+        return false;
+    bool hadCached = false;
+    const std::string prefix = guid + "|";
+    for (auto it = m_Handles.begin(); it != m_Handles.end();)
+    {
+        if (it->first.rfind(prefix, 0) != 0)
+        {
+            ++it;
+            continue;
+        }
+        hadCached = true;
+        if (it->second != kInvalidTextureHandle && GLAD_GL_ARB_bindless_texture)
+        {
+            GLuint64 h = (GLuint64)it->second;
+            if (glIsTextureHandleResidentARB(h))
+                glMakeTextureHandleNonResidentARB(h);
+        }
+        it = m_Handles.erase(it);
+    }
+    for (auto it = m_ProjectTextures.begin(); it != m_ProjectTextures.end();)
+    {
+        if (it->first.rfind(prefix, 0) == 0)
+        {
+            hadCached = true;
+            it = m_ProjectTextures.erase(it);
+        }
+        else
+            ++it;
+    }
+    return hadCached;
 }
 
 
@@ -173,6 +272,7 @@ void AssetRegistry::Clear()
         }
     }
     m_Handles.clear();
+    m_ProjectTextures.clear();
 
     m_Textures.clear();
     m_Failed.clear();

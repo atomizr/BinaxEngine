@@ -23,6 +23,20 @@ enum class MaterialBlendMode : uint32_t
 const char* MaterialBlendModeName(MaterialBlendMode m);
 MaterialBlendMode MaterialBlendModeFromInt(int v);
 
+// Which faces of a mesh are rendered.  The value is encoded into the
+// per-instance flags (bits 1-2) by RenderSystem and consumed by the geometry,
+// forward and shadow fragment shaders.  Front is the default so ordinary
+// closed meshes keep back-face culling.
+enum class MaterialRenderSide : uint32_t
+{
+    Front = 0,
+    Back  = 1,
+    Both  = 2,
+};
+
+const char* MaterialRenderSideName(MaterialRenderSide s);
+MaterialRenderSide MaterialRenderSideFromInt(int v);
+
 
 
 
@@ -73,6 +87,7 @@ struct MaterialEditData
     std::string AOMapPath;
     std::string EmissiveMapPath;
     MaterialBlendMode BlendMode       = MaterialBlendMode::Opaque;
+    MaterialRenderSide RenderSide     = MaterialRenderSide::Front;
     float             AlphaCutoff     = 0.5f;
     float             AlphaMultiplier = 1.0f;
 };
@@ -125,6 +140,9 @@ public:
     void SetEmissiveMap (MaterialHandle h, const std::string& path);
 
     void Flush();
+    // Re-resolves all texture handles after the project asset system has
+    // invalidated hot-reloaded textures.  Does not touch user edits.
+    void RefreshTextureHandles();
     void Clear();
     void MarkDirty() { m_Dirty = true; }
 
@@ -137,6 +155,16 @@ public:
         if (h >= m_CPU.size()) return;
         m_Edit[h].BlendMode         = m;
         m_CPU[h].StrengthB.w        = static_cast<float>(static_cast<int>(m));
+        m_Dirty = true;
+    }
+
+    MaterialRenderSide GetRenderSide(MaterialHandle h) const
+    { return (h < m_CPU.size()) ? m_Edit[h].RenderSide : MaterialRenderSide::Front; }
+
+    void SetRenderSide(MaterialHandle h, MaterialRenderSide s)
+    {
+        if (h >= m_CPU.size()) return;
+        m_Edit[h].RenderSide = s;
         m_Dirty = true;
     }
 

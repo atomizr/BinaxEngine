@@ -137,6 +137,11 @@ void main()
     InstanceGPU inst = instances[v_InstanceIndex];
     MaterialGPU m    = materials[inst.MaterialId];
 
+    const uint renderSide = (inst.Flags >> 1u) & 3u;
+    if ((renderSide == 0u && !gl_FrontFacing) ||
+        (renderSide == 1u &&  gl_FrontFacing))
+        discard;
+
     vec2 uv = v_UV * m.MetallicAOEms.w;
 
     
@@ -151,6 +156,8 @@ void main()
 
     
     vec3 N = normalize(v_Normal);
+    if (renderSide == 2u && !gl_FrontFacing)
+        N = -N;
     
 
     vec3  V = normalize(u_CameraPosition - v_WorldPos);

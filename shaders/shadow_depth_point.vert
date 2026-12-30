@@ -25,10 +25,13 @@ layout(std430, binding = 3) readonly buffer Bones {
 
 uniform mat4 u_LightViewProj;
 
+flat out uint v_RenderSide;
+
 void main()
 {
     uint instanceId = uint(gl_BaseInstance) + uint(gl_InstanceID);
     InstanceGPU inst = instances[instanceId];
+    v_RenderSide = (inst.Flags >> 1u) & 3u;
 
     vec4 localPos = vec4(a_Position, 1.0);
 

@@ -20,10 +20,14 @@ public:
     ~AssetBrowser();
 
     void Draw(EditorUI& owner);
+    // Draws the browser contents inside the owner's shared bottom panel.
+    void DrawPanel(EditorUI& owner);
     void HandleViewportDrop(EditorUI& owner);
     void Refresh();
     void SetVisible(bool visible);
     bool IsVisible() const;
+    std::string GetSelectedAssetPath() const;
+    void ClearSelection();
 
 private:
     void DrawBrowser(EditorUI& owner);

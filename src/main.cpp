@@ -28,6 +28,8 @@
 #include "Core/JobSystem.h"
 #include "Utils/Log.h"
 #include "Utils/Paths.h"
+#include "Assets/AssetSystem.h"
+#include "Editor/AssetPipelinePanel.h"
 #include "Physics/PhysicsWorld.h"
 #include "Renderer/DeferredRenderer.h"
 #include "Renderer/LightingSettings.h"
@@ -59,6 +61,7 @@
 #include "Utils/AssetPaths.h"
 #include "Reflect/EngineReflection.h"
 #include "Prefab/PrefabSelfTest.h"
+#include "Assets/AssetSystemSelfTest.h"
 #include "Particles/ParticleSystem.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
 #include "ECS/Components/VolumetricLightShaftComponent.h"
@@ -89,6 +92,63 @@
 
 namespace
 {
+
+    std::filesystem::path FindDefaultProjectFile()
+    {
+        std::error_code ec;
+        const std::filesystem::path cwd = std::filesystem::current_path(ec);
+        const std::filesystem::path exeDir = Binax::Paths::GetExecutableDir();
+        const auto project = [](const std::filesystem::path& dir) {
+            return dir / "binax.bxproj";
+        };
+        const auto hasResources = [](const std::filesystem::path& dir) {
+            std::error_code rec;
+            return !dir.empty() &&
+                   std::filesystem::is_directory(dir / "resources", rec) && !rec;
+        };
+
+        // A project opened from the workspace wins.  When the editor is
+        // launched by double-clicking the executable, use the copy beside it.
+        if (std::filesystem::exists(project(cwd), ec) && !ec)
+            return project(cwd);
+        if (std::filesystem::exists(project(exeDir), ec) && !ec)
+            return project(exeDir);
+        if (hasResources(cwd))
+            return project(cwd);
+        if (hasResources(exeDir))
+            return project(exeDir);
+        return project(cwd.empty() ? exeDir : cwd);
+    }
+
+    void OpenStartupAssetProject()
+    {
+        auto& assets = Binax::AssetSystem::Get();
+        const std::filesystem::path projectFile = FindDefaultProjectFile();
+        std::string error;
+        const bool existed = std::filesystem::exists(projectFile);
+        if (!existed)
+        {
+            if (!Binax::AssetSystem::CreateProject(projectFile, "Binax Engine", error))
+            {
+                BINAX_LOG_ERROR("AssetSystem: could not create project '{}': {}",
+                                Binax::Paths::ToUtf8(projectFile), error);
+                return;
+            }
+        }
+        if (!assets.OpenProject(projectFile, error))
+        {
+            BINAX_LOG_ERROR("AssetSystem: could not open project '{}': {}",
+                            Binax::Paths::ToUtf8(projectFile), error);
+            return;
+        }
+        if (!existed)
+        {
+            if (!assets.RefreshProject(error))
+                BINAX_LOG_WARN("AssetSystem: initial project scan: {}", error);
+            if (!assets.SaveProject(error))
+                BINAX_LOG_WARN("AssetSystem: could not save new project: {}", error);
+        }
+    }
 
     entt::entity CreateEditorCameraEntity(entt::registry &registry, float aspect)
     {
@@ -285,8 +345,10 @@ int main(int argc, char** argv)
 {
     const bool prefabSelfTest =
         argc > 1 && std::strcmp(argv[1], "--selftest-prefabs") == 0;
+    const bool assetSelfTest =
+        argc > 1 && std::strcmp(argv[1], "--selftest-assets") == 0;
 #ifdef _WIN32
-    if (!prefabSelfTest)
+    if (!prefabSelfTest && !assetSelfTest)
     {
         if (HWND hwnd = GetConsoleWindow())
             ShowWindow(hwnd, SW_HIDE);
@@ -297,9 +359,12 @@ int main(int argc, char** argv)
     Binax::Reflect::RegisterEngineComponents();
     if (prefabSelfTest)
         return Binax::RunPrefabSelfTest() ? 0 : 1;
+    if (assetSelfTest)
+        return Binax::RunAssetSystemSelfTest() ? 0 : 1;
     Binax::InputActions::Get().LoadDefault();
     BINAX_LOG_INFO("Binax Engine Starting...");
     Binax::JobSystem::Get().Init();
+    OpenStartupAssetProject();
 
     int exitCode = 0;
     try
@@ -392,6 +457,18 @@ int main(int argc, char** argv)
         Binax::MaterialSerializer::LoadAll(
             Binax::MaterialLibrary::Get(),
             Binax::Paths::Resolve(Binax::AssetFiles::kMaterialsDir));
+
+        // Project texture loads are keyed by GUID.  When AssetSystem publishes a
+        // newer revision, release the old bindless handle and refresh material
+        // bindings so the next frame uses the reimported texture.
+        Binax::AssetSystem::Get().SetResourceChangedCallback(
+            [](const Binax::AssetGuid& guid, Binax::AssetType type)
+            {
+                const bool hadCachedTexture =
+                    Binax::AssetRegistry::Get().InvalidateAsset(guid);
+                if (type == Binax::AssetType::Texture && hadCachedTexture)
+                    Binax::MaterialLibrary::Get().RefreshTextureHandles();
+            });
 
         Binax::SkeletonLibrary::Get().LoadAll(
             Binax::Paths::Resolve(Binax::AssetFiles::kSkeletonsDir));
@@ -707,6 +784,7 @@ int main(int argc, char** argv)
         {
             timer.Update();
             float delta = timer.GetDelta();
+            Binax::AssetSystem::Get().Tick(delta);
 
             iam_update_begin_frame();
             iam_clip_update(delta);
@@ -714,6 +792,9 @@ int main(int argc, char** argv)
             Binax::Input::Update();
             window.Update();
             Binax::InputActions::Get().Update();
+
+            if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F11))
+                window.ToggleFullscreen();
 
             editorUI.SyncViewportSize();
             const float vpAspect = viewport.GetAspect();
@@ -1071,6 +1152,7 @@ int main(int argc, char** argv)
         Binax::BonePaletteBuffer::Get().Clear();
         Binax::SkeletonLibrary::Get().Clear();
         Binax::AnimationLibrary::Get().Clear();
+        Binax::AssetSystem::Get().Shutdown();
         Binax::AssetRegistry::Get().Clear();
         Binax::MaterialLibrary::Get().Clear();
 
@@ -1099,3 +1181,13 @@ int main(int argc, char** argv)
     glfwTerminate();
     return exitCode;
 }
+
+#ifdef _WIN32
+// The editor is linked as a GUI-subsystem application so launching it does not
+// create a cmd window.  Keep the normal main() entry point for tests/tools and
+// forward the process arguments from the Windows entry point.
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
+{
+    return main(__argc, __argv);
+}
+#endif

@@ -35,7 +35,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **SSAO** — half-res raymarch (4–32 hemisphere samples), depth-aware bilinear upsample, two-pass separable bilateral blur.
 - **Volumetric fog / god rays** — half-res raymarch through the CSM with height mask and Henyey-Greenstein phase; animated 3D value-noise FBM for drifting smoke; separable blur + additive composite before TAA.
 - **Reflection probes** — box zones, parallax-corrected box projection, bake into a cubemap array (up to 4 probes, 128–1024 px), optional skybox in the bake, binary persistence to `.bxbake`.
-- **Materials** — shader types `Lit` / `Simple Lit` / `Unlit`; blend modes `Opaque` / `Alpha Test` / `Transparent` (sorted forward pass); bindless textures (`GL_ARB_bindless_texture`).
+- **Materials** — shader types `Lit` / `Simple Lit` / `Unlit`; blend modes `Opaque` / `Alpha Test` / `Transparent` (sorted forward pass); per-material render side `Front` / `Back` / `Both` (front faces only by default; `Both` flips normals on back faces); bindless textures (`GL_ARB_bindless_texture`).
 - **GPU-driven pipeline** — compute-shader frustum culling per instance-group, `glMultiDrawElementsIndirectCount`, SSBOs for instances / materials / meshes / bone palettes / draw templates.
 - **GPU particles** — `ParticleSystemComponent` with compute emission, GPU simulation and culling, atomic visible-particle compaction and one indirect billboard draw. Settings live in shared SSBOs; optional bindless sprites, soft particles and horizontal plane collision. See **GPU Particles** below.
 - **Post-processing** — ACES / Reinhard / Filmic / AgX / Linear tonemapping, TAA (Halton jitter + YCoCg neighbourhood clip), FXAA, bloom (13-tap downsample + tent upsample), motion blur with depth rejection, vignette, film grain, chromatic aberration, lens distortion, distance fog, full colour grading (lift/gamma/gain).
@@ -138,6 +138,19 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Editor** — **Settings → Input Actions...** opens an editor for map name, asset path, actions, types, dead zones, bindings, device/code combos, scale, gamepad target and modifiers, with a live value readout and **Open / Load / Reload / New / Save / Apply to Runtime** actions. `.bxinput` files have an **Input Maps** Asset Browser category and icon; double-clicking one opens the editor and activates it for the current session.
 - **Starter map** — `resources/input.bxinput` includes `MoveX` / `MoveY` / `LookX` / `LookY` axes and `Jump` / `Interact` / `Sprint` / `Fire` / `Pause` buttons with keyboard, mouse and gamepad bindings.
 
+### Asset Pipeline — `.bxproj`, `.bxmeta`, GUID
+- **Project manifest** — `binax.bxproj` (format `bxproj`, version 1) is the ownership root. Its `assets` table is keyed by a 32-hex GUID and stores only the asset type and source location. Root, project name, import-cache path, hot-reload switch and polling interval are project-level settings. `AssetSystem::OpenProject` / `CreateProject` / `RefreshProject` / `SaveProject` manage it; startup automatically opens the workspace/exe project or creates one beside the executable.
+- **Sidecar metadata** — every source `foo.ext` has `foo.ext.bxmeta` (format `bxmeta`, version 1). It contains the same GUID, type, importer id/version, typed `importSettings` and a `dependencies` array of asset GUIDs. Deleting a sidecar is recoverable: the project GUID is used to recreate it. GUID/type/version mismatches and malformed JSON are reported as `AIE_META_INVALID` without guessing.
+- **Import settings** — textures: sRGB, flip Y, mipmaps, max size (box-filter downsample), wrap U/V, linear/nearest filtering. Models: uniform scale, triangulate, smooth normals, tangents, join-identical-vertices, four-bone-weight limit, optional animations and skeleton/skin. Audio: gain, pitch, loop and stream. Settings are editable in **Window → Asset Pipeline** or through `SetTextureSettings` / `SetModelSettings` / `SetAudioSettings`; saving settings queues a reimport (new cache key).
+- **Dependencies and reimport** — `.bxmeta` dependencies are GUID-only. `SetDependencies` validates existence and rejects self/cycles before writing. A dependency is always Ready before its dependent is imported; `Reimport(guid)` bypasses the cache, reimports dependencies and cascades through dependents. A changed dependency hot-reload adds a new revision to every loaded dependent. `GetDependents(guid)` exposes reverse edges.
+- **Async loading and reuse** — `RequestLoad(guid, callback)` returns immediately; two worker threads perform file I/O and CPU import. `Tick(delta)` (called once per frame / from the headless test loop) finalizes OpenGL textures and registers meshes on the main thread, resolves waiting dependencies, invokes callbacks and publishes resources. Duplicate requests coalesce, and every consumer receives the same `shared_ptr<const IAssetResource>` while the revision is unchanged. Model meshes keep a stable `MeshLibrary` handle across hot reload (`MeshLibrary::AddOrReplace`).
+- **Hot reload** — every second (configurable in the project) source size/mtime and `.bxmeta` mtime are polled. Stable source/meta edits schedule an async reimport; a failed reload keeps the last good resource available through `Acquire`. Fixing a broken source or sidecar hot-reloads it back to Ready and clears the active error. Material texture bindings are refreshed automatically after texture hot reload.
+- **Import cache** — artifacts live under `<project>/.binax/cache/import/<guid>/<sourceHash>-<settingsHash>.bximport`. Texture pixel buffers, imported model geometry/materials/skeleton/animations and audio import descriptors are stored. Every entry is validated by magic/version/type/GUID/key, payload length and checksum; corrupt entries are logged, ignored and replaced by a fresh import. Changing source or any import setting changes the key, so stale artifacts cannot be reused accidentally.
+- **Clear diagnostics** — failures carry `{guid, source, code, stage, message, hint, revision}`. Codes include `AIE_SOURCE_MISSING`, `AIE_SOURCE_READ`, `AIE_SOURCE_CHANGED`, `AIE_TEXTURE_DECODE`, `AIE_MODEL_IMPORT`, `AIE_AUDIO_IMPORT`, `AIE_DEPENDENCY_MISSING`, `AIE_DEPENDENCY_CYCLE`, `AIE_DEPENDENCY_FAILED`, `AIE_META_INVALID`, `AIE_GPU_UPLOAD` and type/request errors. Errors are logged, kept as the asset's last error and in a 64-entry history, shown in the Asset Pipeline panel and returned by blocking `Load`.
+- **C++ API** — `AssetSystem::Get()` with `Load`, `LoadTexture` / `LoadMesh` / `LoadAudio`, `Acquire`, `RequestLoad`, `Load`, `Reimport`, `ReimportAll`, `Tick`, `GetAssetInfos` and `GetStats`. Resource types are `TextureAsset` (decoded pixels + owned GPU texture), `MeshAsset` (ImportedModel + mesh handles), `AudioAsset` (format, rate, channels, frames, settings) and `RawAsset`.
+- **Editor** — **Window → Asset Pipeline** lists project assets with type/state and GUID/source details, exposes import settings and the GUID dependency editor, and provides Rescan, Save, Load async, Reimport, Reimport all and recent error diagnostics.
+- **Scope note** — scenes, materials and components still serialize their legacy path strings; `AssetRegistry` resolves those paths through the project GUID table for project textures, and `AudioSystem` layers `.bxmeta` audio gain/pitch/loop/stream on top of component values. New code should pass `AssetGuid` values, not paths. The asset pipeline is an additive layer over those existing serialization formats, not a scene-format migration.
+
 ### Scripting — Lua 5.4 + sol2
 - `ScriptEngine` — sandboxed Lua state with base/math/string/table/utf8 libraries; `dofile`/`loadfile` disabled for security.
 - `ScriptComponent` — attach a `.lua` file to any entity; public `Properties` table is auto-extracted and exposed in the Inspector with type inference (bool, int, float, Vec3, Color3, String).
@@ -162,19 +175,27 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **LOD** — `LodComponent` (authoring settings), `LodAsset` (`.bxlod` binary v1), `LodGenerator` (meshoptimizer simplification) and `LodLibrary` (loads generated levels into `MeshLibrary`). Per-instance LOD chain indices feed `frustum_cull.comp`.
 - **Custom reflection** (`BINAX_REFLECT`) with per-field ranges, speeds, enum tables, asset types, read-only/transient flags and `VisibleWhen` predicates — drives both the Inspector and serialization automatically.
 - **JobSystem** — worker pool with `ParallelFor(count, grainSize, fn)`, live worker-count control.
+- **Asset pipeline** — `AssetProject` (`.bxproj`), `AssetMeta` (`.bxmeta`), `ImportCache` (`.bximport`), `AssetSystem` (async worker/finalize, dependency graph, polling hot reload, diagnostics), `AssetRegistry` GUID resolution and the **Asset Pipeline** editor window.
 - **Serialization** — scene `.bxlvl` (v4), prefabs `.bxprefab` (v1), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, audio reverb presets `audioreverbzone_*.bxdata`, generated LOD chains `.bxlod` (binary v1); binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
 - **Undo/Redo** — full-scene JSON snapshots, 30-state history with branch pruning.
 
 ### Editor
 - Modern dark theme with a white accent, OKLAB colour interpolation, animated UI via [ImAnim](https://github.com/SoufianeKHIAT/im_anim).
 - Hierarchy with drag-and-drop reparenting, search, multi-select, per-object enable/disable, context menus (save as prefab / duplicate / delete / unparent / import animation).
-- Reflection-driven Inspector with custom sections for Material, Reflection Probe, Animator, Rigidbody, Colliders, Ragdoll, Audio Source, Audio Reverb Zone, Script, Character Controller, Player Camera, LOD generation/reload and GPU particle runtime readout (**Restart Emission**).
-- Viewport gizmos ([ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo)) — translate / rotate / scale, world/local toggle, grid snapping.
+- Reflection-driven Inspector with custom sections for Material, Reflection Probe, Animator, Rigidbody, Colliders, Ragdoll, Audio Source, Audio Reverb Zone, Script, Character Controller, Player Camera, LOD generation/reload and GPU particle runtime readout (**Restart Emission**). Selecting a Texture, Model or Audio asset in the Asset Browser switches the Inspector to that asset's **Import Settings** editor.
+- Mesh transform tools in the Inspector — **Apply Rotation & Scale** and **Apply All Transforms** bake the transform into a new `.bxmesh` copy and reset the object (like Blender's Apply), **Reset Transform** restores default position / rotation / scale. Direct children keep their world transforms.
+- Viewport gizmos ([ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo)) — translate / rotate / scale, world/local toggle, grid snapping. Affine TRS decomposition tolerates zero / negative scale, so a collapsed scale axis no longer leaves the gizmo stuck or logs `matrix decompose failed`.
+- Component billboard icons in the 3D viewport — audio source / reverb, camera, directional light, spot light, point light, reflection probe and script. Icons use their PNG alpha, have a soft silhouette shadow and grow slightly when selected.
 - Debug gizmos — lights (point range circles, spot cones, directional arrows), reflection probe boxes, collider wireframes, audio range spheres, reverb zone boxes (inner + fade shell), camera frustums, ragdoll capsules.
 - Object picking by reading the G-Buffer position (no CPU raycasts).
-- Asset Browser with thumbnail previews, asset categories (including **Prefabs**, **LODs** and **Input Maps**) and viewport drag-and-drop; material editor; in-editor shader editor (F4) with syntax highlighting and hot reload; embedded console (`~`) backed by an 8192-entry ring-buffer spdlog sink.
+- Asset Browser with thumbnail previews, asset categories (including **Prefabs**, **LODs** and **Input Maps**) and viewport drag-and-drop. It shares one bottom tab panel with the Console (Asset Browser is the default tab; `` ` `` switches to Console).
+- Material editor with live **Diffuse** and **Normal** sphere previews sampled from the material's actual albedo / normal-map files; previews refresh when the maps or settings change. Asset Browser material thumbnails use the same textured spheres. The editor also exposes Shader, Blend Mode, Alpha and **Render Side** (`Front` / `Back` / `Both`).
+- In-editor shader editor (F4) with syntax highlighting and hot reload; embedded console (`~`) backed by an 8192-entry ring-buffer spdlog sink.
 - Import dialog — bounds preview, auto-fit / original / custom scale, floor recentering, UV and normal flip fix-ups, skinned-model detection.
 - Stats overlay — FPS graph, frame budget bar, draw calls, vertices, triangles, visible/culled instances, particle emitters/slots/spawn count, TAA/PostFX state, physics bodies and step time, animation worker slider, Lua script count and timing, audio sound count.
+- Viewport toolbar **Stats** button uses `resources/icons/stats.png`; toggles the overlay.
+- **F11** toggles exclusive fullscreen and restores the previous window position / size; the editor launches as a Windows GUI application without a cmd console.
+- Window layout is saved to `binax_layout.ini` (replacing ImGui's default `imgui.ini`).
 - Toast notifications ([imgui-notify](https://github.com/patrickcjk/imgui-notify) + Font Awesome 5).
 - Discard-changes confirmation dialog on scene load.
 - Wireframe overlay mode (Z key) with adjustable colour and opacity.
@@ -215,6 +236,9 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 
 ### Input Actions (`.bxinput`)
 - Device-independent Button/Axis actions with multi-binding support, keyboard/mouse/gamepad sources, per-binding scale and Shift/Ctrl/Alt modifiers; runtime `InputActions` queries, Lua API, an in-editor map editor, a dedicated Asset Browser category and a starter map. See **Input Actions** above for format and API details.
+
+### Project asset pipeline (`.bxproj` / `.bxmeta` / GUID)
+- Project manifest keyed by GUID, metadata sidecars with typed texture/model/audio import settings, GUID-only dependencies, async worker import with main-thread finalization, hot reload with dependent cascade, checksummed import cache with corrupt-entry recovery, shared resources and structured `AIE_*` diagnostics; a dedicated Asset Pipeline editor window and `--selftest-assets` smoke test. See **Asset Pipeline** above.
 
 ### Prefabs (`.bxprefab`)
 - Versioned JSON prefab assets, hierarchy authoring from the editor, Asset Browser placement, runtime instantiate/destroy, scene and undo/redo persistence, inspector tools, a Lua API and a headless self-test. See the Prefabs section above for format and API details.
@@ -271,7 +295,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Latent double-free in font loading (`AddFontFromMemoryTTF` always owns the buffer).
 - `PropertyWidgets::Draw` ignored `VisibleWhen`, duplicating the probe resolution widget.
 - `LightingPass` set reflection-probe uniforms after `Unbind` (silent no-ops).
-- Gizmo / reparent matrix decomposition failures now roll back instead of writing NaN transforms.
+- Gizmo uses a robust affine TRS decomposition (zero / negative scale and reflections are preserved); reparent failures still roll back instead of writing NaN transforms.
 - `DuplicateSingle` lost `MeshComponent::SourcePath`, breaking cache reload for duplicated imports.
 
 ### Serialization
@@ -309,7 +333,7 @@ Honest list of what is wired up but not finished:
 - Input Actions are polling-only: no runtime rebinding/remap screen, per-player maps, hold/tap/combo/sequence actions, action events or input buffering. Use two Axis actions (for example MoveX/MoveY) for 2D input.
 - Gamepad support follows GLFW's gamepad mapping database; hot-plugging works, but device-specific remapping and rumble are not implemented. Mouse axis bindings read frame deltas and are not smoothed.
 - Lua scripts run only during physics simulation (Play mode); no edit-mode scripting.
-- No asset GUID database — assets are referenced by path/name strings.
+- Asset references in scenes still fall back to name/source-path strings even though `.bxmeta` GUIDs exist; pathless GUID references are not used everywhere yet.
 
 ## 🚧 Roadmap
 
@@ -387,12 +411,21 @@ Headless prefab smoke test:
 ./build/Release/BinaxEngine.exe --selftest-prefabs
 ```
 
+Headless asset pipeline smoke test (project/meta GUID round-trip, async loading,
+dependencies, cache hit/corruption recovery, settings reimport, hot reload):
+
+```bash
+./build/Release/BinaxEngine.exe --selftest-assets
+```
+
 ## 📂 Project Structure
 
 ```
 BinaxEngine/
  ├── src/
  │   ├── Core/            # Window, Input, Timer, JobSystem, GameMode
+ │   ├── Assets/          # AssetMeta (.bxmeta), AssetProject (.bxproj), ImportCache,
+ │   │                    # AssetSystem (async/hot-reload/dependencies), self-test
  │   ├── Input/           # InputActionMap (.bxinput), InputActions runtime evaluation
  │   ├── LOD/             # LodAsset (.bxlod), LodGenerator (meshoptimizer), LodLibrary, LodSettings
  │   ├── ECS/
@@ -410,6 +443,7 @@ BinaxEngine/
  │   │                    # AudioReverbZoneSolver, AudioSystem
  │   ├── Scripting/       # ScriptEngine (Lua+sol2), ScriptBindings, ScriptSystem
  │   ├── Editor/          # EditorUI, Viewport, EditorCamera, PropertyWidgets,
+ │   │                    # AssetBrowser, AssetPipelinePanel, MaterialPreview,
  │   │                    # TextEditor, ShaderEditor, Console
  │   ├── Reflect/         # Reflection, ComponentRegistry, EngineReflection
  │   ├── Renderer/        # DeferredRenderer, GBuffer, Framebuffer, Shader,
@@ -468,6 +502,7 @@ BinaxEngine/
 | Toggle wireframe view | Z |
 | Open Shader Editor | F4 |
 | Open Console | ` (grave) |
+| Toggle fullscreen | F11 |
 | Exit | Esc |
 
 Ragdoll controls live in the Inspector: Activate Ragdoll / Get Up, Rebuild, Test Hit, Explosion, plus live body count, physics weight and phase.

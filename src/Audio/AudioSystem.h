@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include "Audio/AudioEngine.h"
+#include "Assets/AssetSystem.h"
 #include "ECS/Components/AudioSourceComponent.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WorldTransform.h"
@@ -73,6 +74,26 @@ namespace Binax
                 const glm::vec3 pos = WorldPosition(registry, e);
                 const uint64_t sig = ComputeSignature(ac);
 
+                // Project audio assets keep their import defaults in .bxmeta.
+                // The component values remain the per-instance overrides; the
+                // importer gain/pitch/loop/stream settings are layered on top.
+                AudioImportSettings importedAudio;
+                bool hasImportedAudio = false;
+                if (AssetSystem::Get().HasProject())
+                {
+                    AssetGuid audioGuid;
+                    AssetMeta audioMeta;
+                    if (AssetSystem::Get().FindGuidBySource(ac.ClipPath, audioGuid) &&
+                        AssetSystem::Get().GetMeta(audioGuid, audioMeta) &&
+                        audioMeta.type == AssetType::Audio)
+                    {
+                        importedAudio = audioMeta.audio;
+                        hasImportedAudio = true;
+                    }
+                }
+                const float importedGain = hasImportedAudio ? importedAudio.gain : 1.0f;
+                const float importedPitch = hasImportedAudio ? importedAudio.pitch : 1.0f;
+
                 auto it = s_Runtime.find(e);
                 if (it == s_Runtime.end() || it->second.Signature != sig)
                 {
@@ -97,10 +118,10 @@ namespace Binax
                     {
                         AudioSoundDesc desc;
                         desc.Path = ac.ClipPath;
-                        desc.Stream = ac.Stream;
-                        desc.Loop = ac.Loop;
-                        desc.Volume = ac.Volume;
-                        desc.Pitch = ac.Pitch;
+                        desc.Stream = ac.Stream || (hasImportedAudio && importedAudio.stream);
+                        desc.Loop = ac.Loop || (hasImportedAudio && importedAudio.loop);
+                        desc.Volume = ac.Volume * importedGain;
+                        desc.Pitch = ac.Pitch * importedPitch;
                         desc.Bus = ac.Bus;
                         desc.Spatial3D = (ac.Spatial == AudioSpatialMode::Mode3D);
                         desc.MinDistance = ac.MinDistance;
@@ -163,9 +184,9 @@ namespace Binax
                 rt.LastPos = pos;
                 rt.HasLastPos = true;
 
-                audio.SetVolume(e, ac.Volume);
-                audio.SetPitch(e, ac.Pitch);
-                audio.SetLoop(e, ac.Loop);
+                audio.SetVolume(e, ac.Volume * importedGain);
+                audio.SetPitch(e, ac.Pitch * importedPitch);
+                audio.SetLoop(e, ac.Loop || (hasImportedAudio && importedAudio.loop));
                 audio.SetSpatialParams(e,
                                        ac.Spatial == AudioSpatialMode::Mode3D,
                                        ac.MinDistance, ac.MaxDistance, ac.Rolloff, ac.DopplerFactor);

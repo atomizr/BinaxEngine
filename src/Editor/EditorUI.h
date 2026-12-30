@@ -143,7 +143,11 @@ private:
     bool           m_ShowMaterialEditor = false;
     ShaderEditor m_ShaderEditor;
     Console      m_Console;
+    int          m_BottomPanelTab = 0;   // 0 = Asset Browser, 1 = Console
+    int          m_BottomPanelShownTab = 0;
+    bool         m_ShowBottomPanel = true;
     bool         m_ShowViewportStats = false;
+    bool         m_ShowAssetPipeline = false;
     ViewMode m_ViewMode = ViewMode::Base;
     glm::vec3 m_WireframeColor{0.92f, 0.93f, 0.95f};
     float m_WireframeOpacity = 0.55f;
@@ -166,8 +170,10 @@ private:
     void DrawHierarchy();
     void DrawInspector();
     void DrawViewport();
+    void DrawBottomPanel();
     void DrawGizmo();
     void DrawLightGizmos();
+    void DrawComponentIcons();
     void DrawAddComponentMenu();
     void DrawCreateObjectDropdown();
     void DrawMaterialEditor();
@@ -182,6 +188,8 @@ private:
     std::vector<entt::entity> CollectSubtree(entt::entity root) const;
     float& SnapStep();
     void FocusOnSelection();
+    void ApplyMeshTransformInPlace(bool includePosition);
+    void ResetSelectedTransform();
     std::string MakeUniqueName(const std::string& sourceName) const;
     bool IsNameTaken(const std::string& name) const;
     void ImportMeshFromFile(const std::string& path);
@@ -206,7 +214,8 @@ private:
     void ApplyModernDarkStyle();
     void LoadEditorFont();
     bool AnimatedButton(const char* label, const ImVec2& size, bool primary = false);
-    bool AnimatedIconButton(const char* icon, const char* tooltip, bool active);
+    bool AnimatedIconButton(const char* icon, const char* tooltip, bool active,
+                            uint32_t iconTexture = 0);
     void ViewportFocusGlow();
     void DrawAnimatedHeader(const char* label, bool* open = nullptr);
     void ResetUndo();

@@ -118,6 +118,39 @@ void Window::SetVSync(bool enabled)
     glfwSwapInterval(enabled ? 1 : 0);
 }
 
+void Window::ToggleFullscreen()
+{
+    if (!m_Window)
+        return;
+
+    if (!m_Fullscreen)
+    {
+        int savedWidth = 0, savedHeight = 0;
+        glfwGetWindowPos(m_Window, &m_WindowedX, &m_WindowedY);
+        glfwGetWindowSize(m_Window, &savedWidth, &savedHeight);
+        if (savedWidth > 0)  m_WindowedWidth  = static_cast<uint32_t>(savedWidth);
+        if (savedHeight > 0) m_WindowedHeight = static_cast<uint32_t>(savedHeight);
+        if (m_WindowedWidth == 0)  m_WindowedWidth  = m_Width;
+        if (m_WindowedHeight == 0) m_WindowedHeight = m_Height;
+
+        GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+        const GLFWvidmode* mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+        if (!monitor || !mode)
+            return;
+
+        glfwSetWindowMonitor(m_Window, monitor, 0, 0,
+                             mode->width, mode->height, mode->refreshRate);
+        m_Fullscreen = true;
+    }
+    else
+    {
+        glfwSetWindowMonitor(m_Window, nullptr,
+                             m_WindowedX, m_WindowedY,
+                             (int)m_WindowedWidth, (int)m_WindowedHeight, 0);
+        m_Fullscreen = false;
+    }
+}
+
 bool Window::ShouldClose() const
 {
     return glfwWindowShouldClose(m_Window);

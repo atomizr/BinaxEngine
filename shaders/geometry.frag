@@ -75,6 +75,13 @@ void main()
     InstanceGPU inst = instances[v_InstanceIndex];
     MaterialGPU m    = materials[inst.MaterialId];
 
+    // Bits 1-2 of inst.Flags carry the material's render side:
+    // 0 = Front (cull back), 1 = Back (cull front), 2 = Both (double-sided).
+    const uint renderSide = (inst.Flags >> 1u) & 3u;
+    if ((renderSide == 0u && !gl_FrontFacing) ||
+        (renderSide == 1u &&  gl_FrontFacing))
+        discard;
+
     int shaderType = int(m.SkyReflParams.z + 0.5);
 
     vec2 uv = v_UV * m.MetallicAOEms.w;
@@ -102,6 +109,9 @@ void main()
         discard;
 
     vec3 N = normalize(v_Normal);
+    // Double-sided materials shade back faces with the opposite normal.
+    if (renderSide == 2u && !gl_FrontFacing)
+        N = -N;
 
     
     if (shaderType == 2)

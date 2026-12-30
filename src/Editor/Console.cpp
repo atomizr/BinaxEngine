@@ -54,13 +54,13 @@ void Console::Draw()
     if (!m_Visible)
         return;
 
-    if (!ImGui::Begin("Console", &m_Visible, ImGuiWindowFlags_NoCollapse))
-    {
-        ImGui::End();
-        return;
-    }
+    if (ImGui::Begin("Console", &m_Visible, ImGuiWindowFlags_NoCollapse))
+        DrawPanel();
+    ImGui::End();
+}
 
-
+void Console::DrawPanel()
+{
     if (ImGui::Button("Clear"))
         LogSink::Instance()->Clear();
 
@@ -107,8 +107,6 @@ void Console::Draw()
             ImGui::SetScrollHereY(1.0f);
     }
     ImGui::EndChild();
-
-    ImGui::End();
 }
 
 } 

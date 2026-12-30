@@ -29,6 +29,8 @@ public:
     void Update();
     void SwapBuffers();
     void SetVSync(bool enabled);
+    void ToggleFullscreen();
+    bool IsFullscreen() const { return m_Fullscreen; }
     bool ShouldClose() const;
     void SetShouldClose(bool flag);
 
@@ -53,6 +55,11 @@ private:
     uint32_t m_Width, m_Height;
     std::string m_Title;
     bool m_VSync;
+    bool m_Fullscreen = false;
+    int  m_WindowedX = 0;
+    int  m_WindowedY = 0;
+    uint32_t m_WindowedWidth = 0;
+    uint32_t m_WindowedHeight = 0;
 };
 
 } 

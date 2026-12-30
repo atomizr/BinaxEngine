@@ -1,6 +1,7 @@
 #include <glad/glad.h>
 #include "Editor/AssetBrowser.h"
 #include "Editor/EditorUI.h"
+#include "Editor/MaterialPreview.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/MeshComponent.h"
 #include "ECS/Components/MaterialComponent.h"
@@ -554,61 +555,31 @@ bool BuildMaterialPreview(const std::string& fullPath,
     if (!j.is_object())
         return false;
 
-    glm::vec3 albedo(0.8f, 0.8f, 0.8f);
+    MaterialPreviewSettings settings;
     if (j.contains("albedo") && j["albedo"].is_array() && j["albedo"].size() >= 3)
     {
-        albedo.x = j["albedo"][0].get<float>();
-        albedo.y = j["albedo"][1].get<float>();
-        albedo.z = j["albedo"][2].get<float>();
+        settings.Albedo.x = j["albedo"][0].get<float>();
+        settings.Albedo.y = j["albedo"][1].get<float>();
+        settings.Albedo.z = j["albedo"][2].get<float>();
     }
-    albedo = glm::clamp(albedo, glm::vec3(0.0f), glm::vec3(1.0f));
+    settings.Albedo = glm::clamp(settings.Albedo, glm::vec3(0.0f), glm::vec3(1.0f));
     const float roughness = glm::clamp(JsonNumber(j, "roughness", 0.5f), 0.04f, 1.0f);
     const float metallic  = glm::clamp(JsonNumber(j, "metallic", 0.0f), 0.0f, 1.0f);
     const float emissive  = glm::clamp(JsonNumber(j, "emissive", 0.0f), 0.0f, 10.0f);
+    settings.Roughness = roughness;
+    settings.Metallic = metallic;
+    settings.Emissive = emissive;
+    settings.Tiling = JsonNumber(j, "tiling", 1.0f);
+    settings.AlbedoStrength = JsonNumber(j, "albedoStrength", 1.0f);
+    settings.NormalStrength = JsonNumber(j, "normalStrength", 1.0f);
+    settings.ShaderType = (int)JsonNumber(j, "shaderType", 0.0f);
+    if (j.contains("albedoMap") && j["albedoMap"].is_string())
+        settings.AlbedoMap = j["albedoMap"].get<std::string>();
+    if (j.contains("normalMap") && j["normalMap"].is_string())
+        settings.NormalMap = j["normalMap"].get<std::string>();
 
     constexpr int kSize = 128;
-    rgba.assign((size_t)kSize * kSize * 4u, 0);
-    const glm::vec3 light = glm::normalize(glm::vec3(-0.42f, 0.58f, 0.70f));
-    const glm::vec3 view(0.0f, 0.0f, 1.0f);
-    const glm::vec3 half = glm::normalize(light + view);
-    const float specExp = 4.0f + 180.0f * std::pow(1.0f - roughness, 3.0f);
-
-    for (int y = 0; y < kSize; ++y)
-    {
-        for (int x = 0; x < kSize; ++x)
-        {
-            const float nx = 2.0f * ((x + 0.5f) / kSize) - 1.0f;
-            const float ny = 1.0f - 2.0f * ((y + 0.5f) / kSize);
-            const float r2 = nx * nx + ny * ny;
-            if (r2 >= 1.0f)
-                continue;
-
-            const float nz = std::sqrt(std::max(0.0f, 1.0f - r2));
-            const glm::vec3 n(nx, ny, nz);
-            const float ndl = std::max(glm::dot(n, light), 0.0f);
-            const float fresnel = std::pow(1.0f - nz, 3.0f);
-
-            glm::vec3 col = albedo * (0.20f + 0.80f * ndl);
-            col *= (1.0f - metallic * 0.55f);
-            col += glm::mix(glm::vec3(0.12f, 0.16f, 0.24f), albedo, metallic) *
-                   (0.25f + 0.5f * metallic) * (1.0f - roughness * 0.75f) *
-                   fresnel;
-            const float spec = std::pow(std::max(glm::dot(n, half), 0.0f), specExp) *
-                               (0.10f + 0.95f * (1.0f - roughness));
-            col += glm::mix(glm::vec3(1.0f), albedo, metallic) * spec;
-            col += albedo * emissive * 0.35f;
-            col = glm::clamp(col, glm::vec3(0.0f), glm::vec3(1.0f));
-            col = glm::pow(col, glm::vec3(1.0f / 2.2f));
-
-            const float aa = glm::clamp((1.0f - std::sqrt(r2)) * (kSize * 0.5f),
-                                        0.0f, 1.0f);
-            unsigned char* px = &rgba[((size_t)y * kSize + x) * 4u];
-            px[0] = (unsigned char)(col.x * 255.0f);
-            px[1] = (unsigned char)(col.y * 255.0f);
-            px[2] = (unsigned char)(col.z * 255.0f);
-            px[3] = (unsigned char)(aa * 255.0f);
-        }
-    }
+    RenderMaterialPreview(settings, kSize, MaterialPreviewMode::Composite, rgba);
 
     char metaBuf[160] = {};
     std::snprintf(metaBuf, sizeof(metaBuf), "roughness %.2f  metallic %.2f",
@@ -1374,30 +1345,26 @@ void AssetBrowser::ActivateAsset(EditorUI& owner, int kindInt,
 
 void AssetBrowser::Draw(EditorUI& owner)
 {
+    DrawPanel(owner);
+}
+
+void AssetBrowser::DrawPanel(EditorUI& owner)
+{
     if (!m_State || !m_State->Visible)
         return;
 
-    if (owner.m_ViewportScreenW > 100.0f && owner.m_ViewportScreenH > 100.0f)
-    {
-        const float winW = std::clamp(owner.m_ViewportScreenW, 640.0f, 1100.0f);
-        const float winH = 360.0f;
-        ImGui::SetNextWindowPos(
-            ImVec2(owner.m_ViewportScreenX + 8.0f,
-                   owner.m_ViewportScreenY + owner.m_ViewportScreenH - winH - 8.0f),
-            ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(winW, winH), ImGuiCond_FirstUseEver);
-    }
-    else
-    {
-        ImGui::SetNextWindowSize(ImVec2(820.0f, 360.0f), ImGuiCond_FirstUseEver);
-    }
+    DrawBrowser(owner);
+}
 
-    if (ImGui::Begin("Asset Browser", &m_State->Visible,
-                     ImGuiWindowFlags_NoCollapse))
-    {
-        DrawBrowser(owner);
-    }
-    ImGui::End();
+std::string AssetBrowser::GetSelectedAssetPath() const
+{
+    return m_State ? m_State->SelectedPath : std::string{};
+}
+
+void AssetBrowser::ClearSelection()
+{
+    if (m_State)
+        m_State->SelectedPath.clear();
 }
 
 void AssetBrowser::DrawBrowser(EditorUI& owner)

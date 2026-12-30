@@ -6,6 +6,13 @@
 
 namespace Binax {
 
+enum class TextureAddressMode
+{
+    Repeat = 0,
+    Clamp,
+    Mirror
+};
+
 class Texture
 {
 public:
@@ -20,6 +27,16 @@ public:
     
     
     static std::unique_ptr<Texture> LoadFromFile(const std::string& path, bool srgb);
+
+    // Builds a texture from already-decoded pixels.  Import settings are
+    // applied here so every consumer of an imported asset gets one consistent
+    // GPU object (colour space, mipmaps, filtering and addressing).
+    static std::unique_ptr<Texture> CreateFromPixels(
+        int width, int height, int channels, const unsigned char* pixels,
+        bool srgb, bool generateMipmaps,
+        TextureAddressMode wrapU = TextureAddressMode::Repeat,
+        TextureAddressMode wrapV = TextureAddressMode::Repeat,
+        bool nearestFilter = false);
 
     
     static std::unique_ptr<Texture> CreateSolid(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255);

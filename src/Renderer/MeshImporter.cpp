@@ -251,14 +251,19 @@ namespace Binax
 
     bool MeshImporter::LoadFromFile(const std::string &path, ImportedModel &out)
     {
+        return LoadFromFile(path, out, ModelImportOptions{});
+    }
+
+    bool MeshImporter::LoadFromFile(const std::string &path, ImportedModel &out,
+                                    const ModelImportOptions &options)
+    {
         Assimp::Importer importer;
-        const unsigned int flags =
-            aiProcess_Triangulate |
-            aiProcess_GenSmoothNormals |
-            aiProcess_CalcTangentSpace |
-            aiProcess_JoinIdenticalVertices |
-            aiProcess_LimitBoneWeights |
-            aiProcess_SortByPType;
+        unsigned int flags = aiProcess_SortByPType;
+        if (options.Triangulate)          flags |= aiProcess_Triangulate;
+        if (options.GenerateNormals)      flags |= aiProcess_GenSmoothNormals;
+        if (options.GenerateTangents)     flags |= aiProcess_CalcTangentSpace;
+        if (options.JoinIdenticalVertices) flags |= aiProcess_JoinIdenticalVertices;
+        if (options.LimitBoneWeights)     flags |= aiProcess_LimitBoneWeights;
 
         const aiScene *scene = importer.ReadFile(path, flags);
         if (!scene || !scene->mRootNode)
@@ -396,6 +401,46 @@ namespace Binax
         }
 
         ExtractAnimations(scene, out);
+        if (!options.ImportAnimations)
+            out.Animations.clear();
+        if (!options.ImportSkeleton)
+        {
+            out.HasSkeleton = false;
+            out.Skeleton = {};
+            for (auto &mesh : out.Meshes)
+            {
+                mesh.HasSkin = false;
+                mesh.BoneRemap.clear();
+            }
+        }
+        const float scale = options.Scale;
+        if (std::isfinite(scale) && scale > 0.0f && std::abs(scale - 1.0f) > 1e-6f)
+        {
+            for (auto &mesh : out.Meshes)
+                for (auto &vertex : mesh.Data.Vertices)
+                    vertex.Position *= scale;
+            out.BoundsMin *= scale;
+            out.BoundsMax *= scale;
+            out.BoundsCenter *= scale;
+            out.BoundsSize *= scale;
+            out.MaxDimension *= scale;
+            if (out.HasSkeleton)
+            {
+                for (auto &node : out.Skeleton.Nodes)
+                {
+                    node.Local[3] *= scale;
+                    node.DefaultPosition *= scale;
+                }
+                for (auto &bone : out.Skeleton.Bones)
+                    bone.Offset[3] *= scale;
+                out.Skeleton.GlobalInverse[3] /= scale;
+                out.Skeleton.Rebuild();
+            }
+            for (auto &clip : out.Animations)
+                for (auto &channel : clip.Channels)
+                    for (auto &key : channel.Positions)
+                        key.Value *= scale;
+        }
 
         BINAX_LOG_INFO("MeshImporter: '{}' loaded — {} meshes, {} materials, {} tris, "
                        "{} bones, {} clips",

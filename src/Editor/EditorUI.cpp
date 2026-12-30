@@ -1,5 +1,8 @@
 #include <glad/glad.h>
 #include "EditorUI.h"
+#include "Editor/AssetPipelinePanel.h"
+#include "Editor/MaterialPreview.h"
+#include "Assets/AssetSystem.h"
 #include "Viewport.h"
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -79,6 +82,8 @@
 #include "Utils/FileIO.h"
 #include "Utils/Paths.h"
 #include "imgui_notify.h"
+#include <stb/stb_image.h>
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -112,6 +117,202 @@ std::string ToLowerAscii(const std::string& s)
     return out;
 }
 
+// Extracts an editable TRS from an affine matrix without ever failing on a
+// collapsed/reflected scale.  glm::decompose returns false for singular
+// matrices, which used to leave the gizmo stuck on a mesh.  Here the rotation
+// falls back to the previous orientation only for a degenerate axis, and the
+// scale is recovered as signed lengths along that basis (so reflections and
+// negative scale stay intact).
+void DecomposeGizmoMatrix(const glm::mat4& m, const Binax::Transform& fallback,
+                          glm::vec3& translation, glm::quat& rotation,
+                          glm::vec3& scale)
+{
+    translation = glm::vec3(m[3]);
+    const glm::vec3 c0(m[0]);
+    const glm::vec3 c1(m[1]);
+    const glm::vec3 c2(m[2]);
+    const glm::mat3 fb = glm::mat3_cast(fallback.Rotation);
+
+    const float eps = 1e-8f;
+    glm::vec3 ux, uy, uz;
+    if (glm::dot(c0, c0) > eps)
+        ux = glm::normalize(c0);
+    else
+        ux = fb[0];
+
+    if (glm::dot(c1, c1) > eps)
+    {
+        uy = c1 - ux * glm::dot(ux, c1);
+        if (glm::dot(uy, uy) > eps)
+            uy = glm::normalize(uy);
+        else
+            uy = fb[1] - ux * glm::dot(ux, fb[1]);
+    }
+    else
+    {
+        uy = fb[1] - ux * glm::dot(ux, fb[1]);
+    }
+    if (glm::dot(uy, uy) <= eps)
+    {
+        // Column 0 and column 1 are parallel (or both collapsed): pick any
+        // axis perpendicular to ux instead of producing a NaN quaternion.
+        uy = std::abs(ux.y) < 0.9f
+                 ? glm::cross(ux, glm::vec3(0.0f, 1.0f, 0.0f))
+                 : glm::cross(ux, glm::vec3(1.0f, 0.0f, 0.0f));
+    }
+    uy = glm::normalize(uy);
+    uz = glm::cross(ux, uy);
+    if (glm::dot(uz, uz) <= eps)
+    {
+        uz = fb[2];
+        uy = glm::cross(uz, ux);
+    }
+    uz = glm::normalize(uz);
+
+    const glm::mat3 basis(ux, uy, uz);
+    rotation = glm::normalize(glm::quat_cast(basis));
+    scale.x = glm::dot(ux, c0);
+    scale.y = glm::dot(uy, c1);
+    scale.z = glm::dot(uz, c2);
+}
+
+GLuint UploadMaterialPreviewTexture(const std::vector<unsigned char>& rgba, int size)
+{
+    if (rgba.empty() || size <= 0)
+        return 0;
+
+    GLint previousTexture = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)previousTexture);
+    return texture;
+}
+
+struct MaterialEditorPreviewCache
+{
+    std::string Signature;
+    GLuint Diffuse = 0;
+    GLuint Normal = 0;
+    int Size = 0;
+};
+
+MaterialEditorPreviewCache g_MaterialEditorPreview;
+
+GLuint LoadEditorIcon(const std::string& path)
+{
+    using namespace Binax;
+    static std::unordered_map<std::string, GLuint> s_Cache;
+    auto it = s_Cache.find(path);
+    if (it != s_Cache.end())
+        return it->second;
+
+    GLuint texture = 0;
+    std::FILE* file = OpenFileUtf8(Paths::Resolve(path));
+    if (file)
+    {
+        stbi_set_flip_vertically_on_load(0);
+        int width = 0, height = 0, channels = 0;
+        unsigned char* pixels =
+            stbi_load_from_file(file, &width, &height, &channels, 4);
+        std::fclose(file);
+        if (pixels && width > 0 && height > 0)
+        {
+            GLint previousTexture = 0;
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
+                         GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_2D, (GLuint)previousTexture);
+        }
+        if (pixels)
+            stbi_image_free(pixels);
+    }
+    if (texture == 0)
+        BINAX_LOG_WARN("Editor icon not found or failed to decode: '{}'", path);
+    s_Cache[path] = texture;
+    return texture;
+}
+
+// When an importable asset is selected in the Asset Browser, the Inspector
+// temporarily becomes that asset's Import Settings page.
+bool DrawInspectorAssetImportSettings(const std::string& assetPath)
+{
+    using namespace Binax;
+    if (assetPath.empty())
+        return false;
+
+    AssetSystem& system = AssetSystem::Get();
+    AssetGuid guid;
+    if (!system.FindGuidBySource(assetPath, guid))
+        return false;
+
+    const std::vector<AssetInfo> infos = system.GetAssetInfos();
+    auto it = std::find_if(infos.begin(), infos.end(),
+                           [&](const AssetInfo& info)
+                           {
+                               return info.asset.guid == guid;
+                           });
+    if (it == infos.end() ||
+        (it->asset.type != AssetType::Texture &&
+         it->asset.type != AssetType::Model &&
+         it->asset.type != AssetType::Audio))
+        return false;
+
+    const AssetInfo& info = *it;
+    ImGui::TextColored(ImVec4(0.45f, 0.72f, 1.0f, 1.0f), "IMPORT SETTINGS");
+    ImGui::Separator();
+    ImGui::TextWrapped("%s", info.asset.source.c_str());
+    ImGui::TextDisabled("%s  |  %s", AssetTypeName(info.asset.type),
+                        info.asset.guid.c_str());
+
+    AssetMeta meta;
+    if (!info.metaValid || !system.GetMeta(info.asset.guid, meta))
+    {
+        ImGui::TextWrapped("Metadata is unavailable. Fix the .bxmeta sidecar first.");
+        return true;
+    }
+
+    static AssetGuid feedbackGuid;
+    static std::string feedbackMessage;
+    static bool feedbackFailed = false;
+    if (feedbackGuid != info.asset.guid)
+    {
+        feedbackGuid = info.asset.guid;
+        feedbackMessage.clear();
+        feedbackFailed = false;
+    }
+
+    ImGui::Separator();
+    DrawAssetImportSettingsControls(info, meta, feedbackMessage, feedbackFailed);
+    if (!feedbackMessage.empty())
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, feedbackFailed
+            ? ImVec4(1.0f, 0.46f, 0.42f, 1.0f)
+            : ImVec4(0.55f, 0.84f, 0.64f, 1.0f));
+        ImGui::TextWrapped("%s", feedbackMessage.c_str());
+        ImGui::PopStyleColor();
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("Select an entity to return to the entity Inspector.");
+    return true;
+}
+
 } 
 
 namespace Binax {
@@ -122,6 +323,7 @@ EditorUI::EditorUI(GLFWwindow* window, entt::registry& registry)
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = "binax_layout.ini";
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigWindowsMoveFromTitleBarOnly = true;
 
@@ -745,7 +947,15 @@ void EditorUI::HandleShortcuts()
         m_ShaderEditor.ToggleVisible();
 
     if (Input::IsKeyJustPressed(GLFW_KEY_GRAVE_ACCENT))
-        m_Console.ToggleVisible();
+    {
+        if (m_ShowBottomPanel && m_BottomPanelTab == 1)
+            m_ShowBottomPanel = false;
+        else
+        {
+            m_ShowBottomPanel = true;
+            m_BottomPanelTab = 1;
+        }
+    }
     const bool shift = Input::IsKeyPressed(GLFW_KEY_LEFT_SHIFT) ||
                        Input::IsKeyPressed(GLFW_KEY_RIGHT_SHIFT);
     if (ctrl && Input::IsKeyJustPressed(GLFW_KEY_S))
@@ -959,7 +1169,9 @@ void EditorUI::Draw()
     DrawViewport();
     DrawHierarchy();
     DrawInspector();
-    m_AssetBrowser.Draw(*this);
+    DrawBottomPanel();
+    if (m_ShowAssetPipeline)
+        DrawAssetPipelinePanel(&m_ShowAssetPipeline);
 
     if (m_ShowMaterialEditor && m_EditingMaterial != kInvalidMaterial)
         DrawMaterialEditor();
@@ -980,7 +1192,6 @@ void EditorUI::Draw()
         if (cb) cb();
 
     m_ShaderEditor.Draw();
-    m_Console.Draw(); 
 
 
     ImGui::RenderNotifications();
@@ -1026,6 +1237,66 @@ void EditorUI::SyncViewportSize()
     {
         m_Viewport->Resize(w, h);
     }
+}
+
+void EditorUI::DrawBottomPanel()
+{
+    if (!m_ShowBottomPanel)
+        return;
+
+    if (m_ViewportScreenW > 100.0f && m_ViewportScreenH > 100.0f)
+    {
+        const float winW = std::clamp(m_ViewportScreenW, 640.0f, 1100.0f);
+        const float winH = 360.0f;
+        ImGui::SetNextWindowPos(
+            ImVec2(m_ViewportScreenX + 8.0f,
+                   m_ViewportScreenY + m_ViewportScreenH - winH - 8.0f),
+            ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(winW, winH), ImGuiCond_FirstUseEver);
+    }
+    else
+    {
+        ImGui::SetNextWindowSize(ImVec2(820.0f, 360.0f), ImGuiCond_FirstUseEver);
+    }
+
+    if (!ImGui::Begin("Asset Browser / Console", &m_ShowBottomPanel,
+                      ImGuiWindowFlags_NoCollapse))
+    {
+        ImGui::End();
+        return;
+    }
+
+    if (ImGui::BeginTabBar("##BottomPanelTabs"))
+    {
+        // Only request a tab once when the selection was changed by code
+        // (shortcut/menu).  Passing SetSelected every frame would override the
+        // user's click and make the Console tab snap back to Asset Browser.
+        const bool selectionRequested =
+            (m_BottomPanelTab != m_BottomPanelShownTab);
+        const ImGuiTabItemFlags assetsFlags =
+            (selectionRequested && m_BottomPanelTab == 0)
+                ? ImGuiTabItemFlags_SetSelected : 0;
+        if (ImGui::BeginTabItem("Asset Browser", nullptr, assetsFlags))
+        {
+            m_BottomPanelTab = 0;
+            m_AssetBrowser.DrawPanel(*this);
+            ImGui::EndTabItem();
+        }
+
+        const ImGuiTabItemFlags consoleFlags =
+            (selectionRequested && m_BottomPanelTab == 1)
+                ? ImGuiTabItemFlags_SetSelected : 0;
+        if (ImGui::BeginTabItem("Console", nullptr, consoleFlags))
+        {
+            m_BottomPanelTab = 1;
+            m_Console.DrawPanel();
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+        m_BottomPanelShownTab = m_BottomPanelTab;
+    }
+
+    ImGui::End();
 }
 
 void EditorUI::DrawViewport()
@@ -1138,10 +1409,11 @@ void EditorUI::DrawViewport()
             ImGui::TextDisabled(rotation ? "deg" : (m_GizmoOperation == 2 ? "x" : "units"));
         }
 
-        const float statsBtnW = 64.0f;
+        const float statsBtnW = 32.0f;
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - statsBtnW);
         if (AnimatedIconButton("Stats##vp", "Toggle Stats Overlay",
-                               m_ShowViewportStats))
+                               m_ShowViewportStats,
+                               LoadEditorIcon("resources/icons/stats.png")))
         {
             m_ShowViewportStats = !m_ShowViewportStats;
         }
@@ -1182,6 +1454,7 @@ void EditorUI::DrawViewport()
         ViewportFocusGlow();
         if (!GameMode::IsActive())
         {
+            DrawComponentIcons();
             DrawLightGizmos();
             DrawReflectionProbeGizmos();
             DrawColliderGizmos();
@@ -1244,6 +1517,123 @@ float& EditorUI::SnapStep()
     case 1:  return m_SnapRotate;    
     case 2:  return m_SnapScale;     
     default: return m_SnapTranslate; 
+    }
+}
+
+void EditorUI::DrawComponentIcons()
+{
+    if (!m_Viewport)
+        return;
+
+    const ImVec2 vpPos(m_ViewportScreenX, m_ViewportScreenY);
+    const ImVec2 vpSize(m_ViewportScreenW, m_ViewportScreenH);
+    if (vpSize.x <= 0.0f || vpSize.y <= 0.0f)
+        return;
+
+    const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    const glm::vec3 camPos =
+        glm::vec3(glm::inverse(m_ViewMatrix) * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    struct IconDraw
+    {
+        entt::entity Entity;
+        GLuint Texture;
+        ImVec2 Center;
+        float Depth;
+        bool Selected;
+    };
+    std::vector<IconDraw> draws;
+
+    auto view = m_Registry.view<Transform>();
+    for (auto entity : view)
+    {
+        if (m_Registry.any_of<EntityFlags>(entity) &&
+            !m_Registry.get<EntityFlags>(entity).Enabled)
+            continue;
+        if (IsEditorCamera(entity))
+            continue;
+
+        std::string iconPath;
+        if (const auto* light = m_Registry.try_get<LightComponent>(entity))
+        {
+            switch (light->Type)
+            {
+                case LightType::Directional:
+                    iconPath = "resources/icons/directional_light.png";
+                    break;
+                case LightType::Spot:
+                    iconPath = "resources/icons/spot_light.png";
+                    break;
+                case LightType::Point:
+                default:
+                    iconPath = "resources/icons/point_light.png";
+                    break;
+            }
+        }
+        else if (m_Registry.any_of<CameraComponent>(entity))
+            iconPath = "resources/icons/camera.png";
+        else if (m_Registry.any_of<AudioSourceComponent>(entity) ||
+                 m_Registry.any_of<AudioReverbZoneComponent>(entity))
+            iconPath = "resources/icons/audio.png";
+        else if (m_Registry.any_of<ReflectionProbeComponent>(entity))
+            iconPath = "resources/icons/reflection_probe.png";
+        else if (m_Registry.any_of<ScriptComponent>(entity))
+            iconPath = "resources/icons/script.png";
+        if (iconPath.empty())
+            continue;
+
+        const GLuint texture = LoadEditorIcon(iconPath);
+        if (texture == 0)
+            continue;
+
+        const glm::mat4 world = TransformSystem::GetWorldMatrix(m_Registry, entity);
+        const glm::vec3 worldPos(world[3]);
+        const glm::vec4 clip = viewProj * glm::vec4(worldPos, 1.0f);
+        if (clip.w <= 1e-4f)
+            continue;
+        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+        if (ndc.x < -1.08f || ndc.x > 1.08f ||
+            ndc.y < -1.08f || ndc.y > 1.08f)
+            continue;
+
+        IconDraw draw;
+        draw.Entity = entity;
+        draw.Texture = texture;
+        draw.Center = ImVec2(vpPos.x + (ndc.x * 0.5f + 0.5f) * vpSize.x,
+                             vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y);
+        draw.Depth = glm::dot(worldPos - camPos, worldPos - camPos);
+        draw.Selected = (m_SelectedEntity == entity) ||
+                        (m_SelectedEntities.count(entity) != 0);
+        draws.push_back(draw);
+    }
+
+    // Draw far icons first; selected icons last so they stay readable.
+    std::sort(draws.begin(), draws.end(),
+              [](const IconDraw& a, const IconDraw& b)
+              {
+                  if (a.Selected != b.Selected)
+                      return b.Selected;
+                  return a.Depth > b.Depth;
+              });
+
+    for (const IconDraw& draw : draws)
+    {
+        const float half = draw.Selected ? 21.0f : 16.0f;
+        const ImVec2 p0(draw.Center.x - half, draw.Center.y - half);
+        const ImVec2 p1(draw.Center.x + half, draw.Center.y + half);
+        // No rectangular backdrop: keep the PNG alpha so billboards read as
+        // transparent icons in the 3D viewport.  A tinted copy of the same
+        // silhouette acts as a soft drop shadow for contrast.
+        dl->AddImage(reinterpret_cast<ImTextureID>((intptr_t)draw.Texture),
+                     ImVec2(p0.x + 2.0f, p0.y + 3.0f),
+                     ImVec2(p1.x + 2.0f, p1.y + 3.0f),
+                     ImVec2(0, 0), ImVec2(1, 1),
+                     IM_COL32(0, 0, 0, draw.Selected ? 160 : 110));
+        dl->AddImage(reinterpret_cast<ImTextureID>((intptr_t)draw.Texture),
+                     p0, p1, ImVec2(0, 0), ImVec2(1, 1),
+                     draw.Selected ? IM_COL32_WHITE
+                                   : IM_COL32(235, 240, 250, 220));
     }
 }
 
@@ -1612,82 +2002,69 @@ void EditorUI::DrawGizmo()
     {
         glm::mat4 local = glm::inverse(parentWorld) * model;
 
-        glm::vec3 translation, scale, skew;
-        glm::vec4 perspective;
+        glm::vec3 translation, scale;
         glm::quat rotation;
+        DecomposeGizmoMatrix(local, transform, translation, rotation, scale);
 
-        
-        
-        
-        if (!glm::decompose(local, scale, rotation, translation, skew, perspective))
+        if (m_SnapEnabled)
         {
-            BINAX_LOG_WARN("Gizmo: matrix decompose failed, keeping previous transform");
-        }
-        else
-        {
-            if (m_SnapEnabled)
+            const float step = SnapStep();
+            if (step > 1e-5f)
             {
-                const float step = SnapStep();
-                if (step > 1e-5f)
+                if (m_GizmoOperation == 0)
                 {
-                    if (m_GizmoOperation == 0)
-                    {
-                        glm::vec3 worldPos(model[3]);
-                        worldPos = glm::round(worldPos / step) * step;
+                    glm::vec3 worldPos(model[3]);
+                    worldPos = glm::round(worldPos / step) * step;
 
-                        glm::mat4 snappedWorld = model;
-                        snappedWorld[3] = glm::vec4(worldPos, 1.0f);
+                    glm::mat4 snappedWorld = model;
+                    snappedWorld[3] = glm::vec4(worldPos, 1.0f);
 
-                        const glm::mat4 snappedLocal =
-                            glm::inverse(parentWorld) * snappedWorld;
-                        if (!glm::decompose(snappedLocal, scale, rotation, translation,
-                                            skew, perspective))
-                        {
-                            BINAX_LOG_WARN("Gizmo: snapped decompose failed, ignoring snap");
-                        }
-                    }
-                    else if (m_GizmoOperation == 1)
+                    const glm::mat4 snappedLocal =
+                        glm::inverse(parentWorld) * snappedWorld;
+                    DecomposeGizmoMatrix(snappedLocal, transform,
+                                         translation, rotation, scale);
+                }
+                else if (m_GizmoOperation == 1)
+                {
+                    const glm::vec3 euler = glm::degrees(glm::eulerAngles(rotation));
+                    rotation = glm::quat(glm::radians(glm::round(euler / step) * step));
+                }
+                else
+                {
+                    const glm::vec3 snapped = glm::round(scale / step) * step;
+                    auto keepNonZero = [step](float v)
                     {
-                        const glm::vec3 euler = glm::degrees(glm::eulerAngles(rotation));
-                        rotation = glm::quat(glm::radians(glm::round(euler / step) * step));
-                    }
-                    else
-                    {
-                        const glm::vec3 snapped = glm::round(scale / step) * step;
-                        auto keepNonZero = [step](float v)
-                        {
-                            if (std::abs(v) < step)
-                                return (v < 0.0f) ? -step : step;
-                            return v;
-                        };
-                        scale.x = keepNonZero(snapped.x);
-                        scale.y = keepNonZero(snapped.y);
-                        scale.z = keepNonZero(snapped.z);
-                    }
+                        if (std::abs(v) < step)
+                            return (v < 0.0f) ? -step : step;
+                        return v;
+                    };
+                    scale.x = keepNonZero(snapped.x);
+                    scale.y = keepNonZero(snapped.y);
+                    scale.z = keepNonZero(snapped.z);
                 }
             }
-
-            constexpr float kMinScale = 1e-4f;
-            auto clampScale = [&](float s)
-            {
-                if (!std::isfinite(s) || std::abs(s) < kMinScale)
-                    return (s < 0.0f) ? -kMinScale : kMinScale;
-                return s;
-            };
-            scale.x = clampScale(scale.x);
-            scale.y = clampScale(scale.y);
-            scale.z = clampScale(scale.z);
-
-            if (std::isfinite(translation.x) && std::isfinite(translation.y) &&
-                std::isfinite(translation.z))
-                transform.Position = translation;
-
-            const float qlen2 = rotation.w * rotation.w + rotation.x * rotation.x +
-                                rotation.y * rotation.y + rotation.z * rotation.z;
-            transform.Rotation = (qlen2 > 1e-12f) ? glm::normalize(rotation)
-                                                  : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-            transform.Scale    = scale;
         }
+
+        constexpr float kMinScale = 1e-4f;
+        auto clampScale = [&](float s)
+        {
+            if (!std::isfinite(s) || std::abs(s) < kMinScale)
+                return (s < 0.0f) ? -kMinScale : kMinScale;
+            return s;
+        };
+        scale.x = clampScale(scale.x);
+        scale.y = clampScale(scale.y);
+        scale.z = clampScale(scale.z);
+
+        if (std::isfinite(translation.x) && std::isfinite(translation.y) &&
+            std::isfinite(translation.z))
+            transform.Position = translation;
+
+        const float qlen2 = rotation.w * rotation.w + rotation.x * rotation.x +
+                            rotation.y * rotation.y + rotation.z * rotation.z;
+        transform.Rotation = (qlen2 > 1e-12f) ? glm::normalize(rotation)
+                                              : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        transform.Scale    = scale;
     }
 
     if (gizmoUsing)
@@ -1743,9 +2120,15 @@ void EditorUI::DrawHierarchy()
         }
         if (ImGui::BeginMenu("Window"))
         {
-            bool showAssets = m_AssetBrowser.IsVisible();
-            if (ImGui::MenuItem("Asset Browser", nullptr, &showAssets))
-                m_AssetBrowser.SetVisible(showAssets);
+            if (ImGui::MenuItem("Asset Browser / Console", nullptr,
+                                &m_ShowBottomPanel))
+            {
+                if (m_ShowBottomPanel)
+                    m_BottomPanelTab = 0;
+            }
+            if (ImGui::MenuItem("Asset Pipeline", nullptr, &m_ShowAssetPipeline))
+            {
+            }
             ImGui::EndMenu();
         }
         ImGui::EndMenuBar();
@@ -2124,6 +2507,13 @@ void EditorUI::DrawInspector()
 {
     ImGui::Begin("Inspector", nullptr, ImGuiWindowFlags_NoCollapse);
 
+    if (DrawInspectorAssetImportSettings(
+            m_AssetBrowser.GetSelectedAssetPath()))
+    {
+        ImGui::End();
+        return;
+    }
+
     if (m_SelectedEntity == entt::null || !m_Registry.valid(m_SelectedEntity))
     {
         ImGui::TextUnformatted("No entity selected");
@@ -2211,6 +2601,40 @@ void EditorUI::DrawInspector()
             InvalidateHierarchyCache();
             RecordUndo();
         }
+        ImGui::Separator();
+    }
+
+    if (!isSystemEntity)
+    {
+        const bool hasMesh = m_Registry.any_of<MeshComponent>(m_SelectedEntity);
+        const MeshSkinData* skin = hasMesh
+            ? MeshLibrary::Get().GetSkin(
+                  m_Registry.get<MeshComponent>(m_SelectedEntity).MeshId)
+            : nullptr;
+        const bool skinned = skin && skin->HasSkin;
+        ImGui::TextDisabled("TRANSFORM TOOLS");
+        if (hasMesh)
+        {
+            ImGui::BeginDisabled(skinned);
+            if (ImGui::Button("Apply Rotation & Scale", ImVec2(200, 0)))
+                ApplyMeshTransformInPlace(false);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip(
+                    "Bake local rotation and scale into a new mesh copy, then set\n"
+                    "Rotation 0 and Scale 1 (like Apply Rotation & Scale in Blender).\n"
+                    "The result is saved as a .bxmesh and stays unchanged after reload.");
+            ImGui::EndDisabled();
+            if (ImGui::Button("Apply All Transforms", ImVec2(200, 0)))
+                ApplyMeshTransformInPlace(true);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip(
+                    "Bake position, rotation and scale into a new mesh copy and\n"
+                    "reset the object to Location 0 / Rotation 0 / Scale 1.");
+        }
+        if (ImGui::Button("Reset Transform", ImVec2(200, 0)))
+            ResetSelectedTransform();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Reset local position, rotation and scale to defaults");
         ImGui::Separator();
     }
 
@@ -3597,6 +4021,63 @@ void EditorUI::DrawMaterialEditor()
         const auto&   ed = MaterialLibrary::Get().GetEdit(m_EditingMaterial);
         const MaterialHandle h = m_EditingMaterial;
 
+        if (ImGui::CollapsingHeader("Preview", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            constexpr int kPreviewSize = 176;
+            const MaterialPreviewSettings preview =
+                MakeMaterialPreviewSettings(m, ed);
+            const std::string signature = MaterialPreviewSignature(preview);
+            if (g_MaterialEditorPreview.Signature != signature ||
+                g_MaterialEditorPreview.Size != kPreviewSize)
+            {
+                if (g_MaterialEditorPreview.Diffuse)
+                    glDeleteTextures(1, &g_MaterialEditorPreview.Diffuse);
+                if (g_MaterialEditorPreview.Normal)
+                    glDeleteTextures(1, &g_MaterialEditorPreview.Normal);
+                g_MaterialEditorPreview = {};
+
+                std::vector<unsigned char> diffuseRgba;
+                std::vector<unsigned char> normalRgba;
+                RenderMaterialPreview(preview, kPreviewSize,
+                                      MaterialPreviewMode::Diffuse, diffuseRgba);
+                RenderMaterialPreview(preview, kPreviewSize,
+                                      MaterialPreviewMode::Normal, normalRgba);
+                g_MaterialEditorPreview.Diffuse =
+                    UploadMaterialPreviewTexture(diffuseRgba, kPreviewSize);
+                g_MaterialEditorPreview.Normal =
+                    UploadMaterialPreviewTexture(normalRgba, kPreviewSize);
+                g_MaterialEditorPreview.Size = kPreviewSize;
+                g_MaterialEditorPreview.Signature = signature;
+            }
+
+            const ImVec2 imageSize((float)kPreviewSize, (float)kPreviewSize);
+            ImGui::BeginGroup();
+            ImGui::TextUnformatted("Diffuse");
+            if (g_MaterialEditorPreview.Diffuse)
+                ImGui::Image(
+                    reinterpret_cast<ImTextureID>(
+                        (intptr_t)g_MaterialEditorPreview.Diffuse),
+                    imageSize, ImVec2(0, 0), ImVec2(1, 1));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Albedo map / base colour sampled on a sphere");
+            ImGui::EndGroup();
+
+            ImGui::SameLine();
+            ImGui::BeginGroup();
+            ImGui::TextUnformatted(ed.NormalMapPath.empty()
+                                       ? "Normal (no map)"
+                                       : "Normal");
+            if (g_MaterialEditorPreview.Normal)
+                ImGui::Image(
+                    reinterpret_cast<ImTextureID>(
+                        (intptr_t)g_MaterialEditorPreview.Normal),
+                    imageSize, ImVec2(0, 0), ImVec2(1, 1));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Tangent-space normal map on a sphere");
+            ImGui::EndGroup();
+            ImGui::TextDisabled("Live preview: textures update when the files or settings change.");
+        }
+
         if (ImGui::CollapsingHeader("Base", ImGuiTreeNodeFlags_DefaultOpen))
         {
                     ImGui::TextDisabled("Shader: %s",
@@ -3638,6 +4119,25 @@ void EditorUI::DrawMaterialEditor()
                     "Opaque: solid, rendered in G-Buffer\n"
                     "Alpha Test: discard below cutoff (foliage, fences)\n"
                     "Transparent: alpha blended forward pass (glass, water)");
+
+            const MaterialRenderSide curSide = lib.GetRenderSide(h);
+            const char* sideItems[] = {
+                MaterialRenderSideName(MaterialRenderSide::Front),
+                MaterialRenderSideName(MaterialRenderSide::Back),
+                MaterialRenderSideName(MaterialRenderSide::Both),
+            };
+            int sideIdx = static_cast<int>(curSide);
+            ImGui::SetNextItemWidth(220.0f);
+            if (ImGui::Combo("Render Side", &sideIdx, sideItems, 3))
+            {
+                lib.SetRenderSide(h, static_cast<MaterialRenderSide>(sideIdx));
+                lib.Flush();
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip(
+                    "Front: draw front faces only (cull back faces)\n"
+                    "Back: draw back faces only (cull front faces)\n"
+                    "Both: double-sided; back faces use flipped normals");
 
             if (cur == MaterialBlendMode::AlphaTest)
             {
@@ -5690,7 +6190,8 @@ bool EditorUI::AnimatedButton(const char* label, const ImVec2& size, bool primar
     return clicked;
 }
 
-bool EditorUI::AnimatedIconButton(const char* icon, const char* tooltip, bool active_state)
+bool EditorUI::AnimatedIconButton(const char* icon, const char* tooltip,
+                                  bool active_state, uint32_t iconTexture)
 {
     const float dt = ImGui::GetIO().DeltaTime;
     const ImGuiID id = ImHashStr(icon);
@@ -5727,9 +6228,22 @@ bool EditorUI::AnimatedIconButton(const char* icon, const char* tooltip, bool ac
     dl->AddRectFilled(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r),
                       ImGui::ColorConvertFloat4ToU32(col), 4.0f);
 
-    const ImVec2 ts = ImGui::CalcTextSize(icon);
-    dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
-                active_state ? IM_COL32(20, 22, 28, 255) : IM_COL32(220, 225, 235, 255), icon);
+    if (iconTexture != 0)
+    {
+        const float iconHalf = size.y * 0.38f * scale;
+        dl->AddImage(reinterpret_cast<ImTextureID>((intptr_t)iconTexture),
+                     ImVec2(c.x - iconHalf, c.y - iconHalf),
+                     ImVec2(c.x + iconHalf, c.y + iconHalf),
+                     ImVec2(0, 0), ImVec2(1, 1),
+                     active_state ? IM_COL32(20, 22, 28, 255)
+                                  : IM_COL32(230, 235, 245, 255));
+    }
+    else
+    {
+        const ImVec2 ts = ImGui::CalcTextSize(icon);
+        dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
+                    active_state ? IM_COL32(20, 22, 28, 255) : IM_COL32(220, 225, 235, 255), icon);
+    }
 
     return clicked;
 }
@@ -5942,10 +6456,173 @@ void EditorUI::DrawDiscardConfirmDialog()
 
 void EditorUI::SelectOnly(entt::entity e)
 {
+    m_AssetBrowser.ClearSelection();
     m_SelectedEntities.clear();
     if (e != entt::null && m_Registry.valid(e))
         m_SelectedEntities.insert(e);
     m_SelectedEntity = (m_SelectedEntities.empty()) ? entt::null : e;
+}
+
+void EditorUI::ApplyMeshTransformInPlace(bool includePosition)
+{
+    const entt::entity entity = m_SelectedEntity;
+    if (entity == entt::null || !m_Registry.valid(entity) ||
+        !m_Registry.any_of<Transform>(entity) ||
+        !m_Registry.any_of<MeshComponent>(entity))
+        return;
+
+    auto& lib = MeshLibrary::Get();
+    auto& mc = m_Registry.get<MeshComponent>(entity);
+    if (!lib.IsValid(mc.MeshId))
+    {
+        Notify(ImGuiToastType_Warning, 2500, "Mesh is missing");
+        return;
+    }
+    if (const MeshSkinData* skin = lib.GetSkin(mc.MeshId);
+        skin && skin->HasSkin)
+    {
+        Notify(ImGuiToastType_Warning, 3000,
+               "Apply Transform is not available for skinned meshes");
+        return;
+    }
+
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    if (!lib.GetGeometry(mc.MeshId, vertices, indices) || vertices.empty())
+    {
+        Notify(ImGuiToastType_Error, 2500, "Cannot read mesh geometry");
+        return;
+    }
+
+    Transform& tr = m_Registry.get<Transform>(entity);
+    const glm::mat4 rotationScale = glm::mat4_cast(tr.Rotation) *
+        glm::scale(glm::mat4(1.0f), tr.Scale);
+    const glm::mat4 bake = includePosition
+        ? glm::translate(glm::mat4(1.0f), tr.Position) * rotationScale
+        : rotationScale;
+    const glm::mat3 bake3 = glm::mat3(bake);
+    const glm::mat3 normalMatrix = glm::inverseTranspose(bake3);
+    const bool reflected = glm::determinant(bake3) < 0.0f;
+
+    for (Vertex& v : vertices)
+    {
+        v.Position = glm::vec3(bake * glm::vec4(v.Position, 1.0f));
+        const glm::vec3 n = normalMatrix * v.Normal;
+        const float len2 = glm::dot(n, n);
+        v.Normal = (len2 > 1e-16f) ? (n / std::sqrt(len2)) : glm::vec3(0.0f, 1.0f, 0.0f);
+    }
+    if (reflected)
+    {
+        for (size_t i = 0; i + 2 < indices.size(); i += 3)
+            std::swap(indices[i + 1], indices[i + 2]);
+    }
+
+    const std::string baseName = SanitizeFileName(lib.GetName(mc.MeshId)) + "_Applied";
+    std::string newName = baseName;
+    for (int suffix = 2; lib.Find(newName) != kInvalidMesh; ++suffix)
+        newName = baseName + "_" + std::to_string(suffix);
+
+    const std::string meshDir = Paths::Resolve("resources/meshes");
+    std::error_code ec;
+    std::filesystem::create_directories(Paths::FromUtf8(meshDir), ec);
+    const std::filesystem::path savePath =
+        Paths::FromUtf8(meshDir) / (SanitizeFileName(newName) + ".bxmesh");
+    const bool saved = MeshCache::Save(Paths::ToUtf8(savePath), vertices, indices);
+
+    const MeshHandle newHandle = lib.Add(newName, vertices, indices);
+    if (newHandle == kInvalidMesh)
+    {
+        Notify(ImGuiToastType_Error, 2500, "Could not create applied mesh");
+        return;
+    }
+    lib.Flush();
+
+    std::string storedPath;
+    if (saved)
+    {
+        const std::filesystem::path cwd = std::filesystem::current_path(ec);
+        const std::filesystem::path relative = std::filesystem::relative(savePath, cwd, ec);
+        storedPath = ec || relative.empty() ||
+                             relative.native().rfind(std::filesystem::path("..").native(), 0) == 0
+                         ? Paths::ToUtf8(savePath)
+                         : Paths::ToUtf8(relative);
+        std::replace(storedPath.begin(), storedPath.end(), '\\', '/');
+    }
+
+    // Preserve the world transform of direct children since the parent's local
+    // rotation/scale (and optionally position) is about to be reset.
+    std::vector<std::pair<entt::entity, glm::mat4>> children;
+    auto childView = m_Registry.view<ParentComponent>();
+    for (auto child : childView)
+    {
+        if (childView.get<ParentComponent>(child).Parent == entity &&
+            m_Registry.any_of<Transform>(child))
+            children.push_back({ child, TransformSystem::GetWorldMatrix(m_Registry, child) });
+    }
+
+    mc.MeshId = newHandle;
+    mc.SourcePath = storedPath;
+    tr.Rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    tr.Scale = glm::vec3(1.0f);
+    if (includePosition)
+        tr.Position = glm::vec3(0.0f);
+
+    const glm::mat4 newParentWorld = TransformSystem::GetWorldMatrix(m_Registry, entity);
+    for (auto& [child, oldWorld] : children)
+    {
+        Transform& ct = m_Registry.get<Transform>(child);
+        const glm::mat4 local = glm::inverse(newParentWorld) * oldWorld;
+        glm::vec3 t, s;
+        glm::quat r;
+        DecomposeGizmoMatrix(local, ct, t, r, s);
+        ct.Position = t;
+        ct.Rotation = r;
+        ct.Scale = s;
+    }
+
+    InvalidateHierarchyCache();
+    RecordUndo();
+    BINAX_LOG_INFO("Applied {} transform to a new mesh '{}' for entity {}",
+                   includePosition ? "all" : "rotation/scale", newName, (uint32_t)entity);
+    Notify(ImGuiToastType_Success, 2500, "Transform applied to mesh");
+}
+
+void EditorUI::ResetSelectedTransform()
+{
+    const entt::entity entity = m_SelectedEntity;
+    if (entity == entt::null || !m_Registry.valid(entity) ||
+        !m_Registry.any_of<Transform>(entity))
+        return;
+
+    std::vector<std::pair<entt::entity, glm::mat4>> children;
+    auto childView = m_Registry.view<ParentComponent>();
+    for (auto child : childView)
+    {
+        if (childView.get<ParentComponent>(child).Parent == entity &&
+            m_Registry.any_of<Transform>(child))
+            children.push_back({ child, TransformSystem::GetWorldMatrix(m_Registry, child) });
+    }
+
+    Transform& tr = m_Registry.get<Transform>(entity);
+    tr.Position = glm::vec3(0.0f);
+    tr.Rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    tr.Scale = glm::vec3(1.0f);
+
+    const glm::mat4 newParentWorld = TransformSystem::GetWorldMatrix(m_Registry, entity);
+    for (auto& [child, oldWorld] : children)
+    {
+        Transform& ct = m_Registry.get<Transform>(child);
+        glm::vec3 t, s;
+        glm::quat r;
+        DecomposeGizmoMatrix(glm::inverse(newParentWorld) * oldWorld, ct, t, r, s);
+        ct.Position = t;
+        ct.Rotation = r;
+        ct.Scale = s;
+    }
+
+    InvalidateHierarchyCache();
+    RecordUndo();
+    Notify(ImGuiToastType_Info, 2000, "Transform reset");
 }
 
 void EditorUI::ToggleSelect(entt::entity e)
@@ -5953,6 +6630,7 @@ void EditorUI::ToggleSelect(entt::entity e)
     if (e == entt::null || !m_Registry.valid(e))
         return;
 
+    m_AssetBrowser.ClearSelection();
     auto it = m_SelectedEntities.find(e);
     if (it != m_SelectedEntities.end())
     {
@@ -5971,6 +6649,7 @@ void EditorUI::ToggleSelect(entt::entity e)
 
 void EditorUI::ClearSelection()
 {
+    m_AssetBrowser.ClearSelection();
     m_SelectedEntities.clear();
     m_SelectedEntity = entt::null;
 }

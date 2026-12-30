@@ -127,6 +127,77 @@ std::unique_ptr<Texture> Texture::CreateSolid(uint8_t r, uint8_t g, uint8_t b, u
     return tex;
 }
 
+std::unique_ptr<Texture> Texture::CreateFromPixels(
+    int width, int height, int channels, const unsigned char* pixels,
+    bool srgb, bool generateMipmaps,
+    TextureAddressMode wrapU, TextureAddressMode wrapV, bool nearestFilter)
+{
+    if (!pixels || width <= 0 || height <= 0 || channels < 1 || channels > 4)
+        return nullptr;
+
+    GLenum internalFmt = GL_RGBA8;
+    GLenum fmt = GL_RGBA;
+    switch (channels)
+    {
+    case 1: internalFmt = GL_R8;  fmt = GL_RED;  break;
+    case 2: internalFmt = GL_RG8; fmt = GL_RG;   break;
+    case 3: internalFmt = srgb ? GL_SRGB8 : GL_RGB8; fmt = GL_RGB; break;
+    default: internalFmt = srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8; fmt = GL_RGBA; break;
+    }
+
+    auto wrapEnum = [](TextureAddressMode mode) {
+        switch (mode)
+        {
+        case TextureAddressMode::Clamp:  return GL_CLAMP_TO_EDGE;
+        case TextureAddressMode::Mirror: return GL_MIRRORED_REPEAT;
+        default:                         return GL_REPEAT;
+        }
+    };
+
+    auto tex = std::unique_ptr<Texture>(new Texture());
+    glGenTextures(1, &tex->m_ID);
+    if (!tex->m_ID)
+        return nullptr;
+    glBindTexture(GL_TEXTURE_2D, tex->m_ID);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, internalFmt, width, height, 0,
+                 fmt, GL_UNSIGNED_BYTE, pixels);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+
+    if (generateMipmaps)
+        glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapEnum(wrapU));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrapEnum(wrapV));
+    if (nearestFilter)
+    {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                        generateMipmaps ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
+    }
+    else
+    {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                        generateMipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    }
+
+#ifdef GL_TEXTURE_MAX_ANISOTROPY_EXT
+    if (generateMipmaps && GLAD_GL_EXT_texture_filter_anisotropic)
+    {
+        GLfloat maxAniso = 1.0f;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
+        if (maxAniso > 1.0f)
+            glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+    }
+#endif
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    tex->m_Width = width;
+    tex->m_Height = height;
+    tex->m_Channels = channels;
+    return tex;
+}
+
 void Texture::Bind(uint32_t slot) const
 {
     glActiveTexture(GL_TEXTURE0 + slot);

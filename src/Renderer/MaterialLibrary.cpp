@@ -175,6 +175,28 @@ void MaterialLibrary::Flush()
     m_Dirty = false;
 }
 
+void MaterialLibrary::RefreshTextureHandles()
+{
+    for (uint32_t h = 0; h < (uint32_t)m_CPU.size(); ++h)
+    {
+        const MaterialEditData& e = m_Edit[h];
+        MaterialGPU& g = m_CPU[h];
+        g.AlbedoHandle = e.AlbedoMapPath.empty()
+            ? kInvalidTextureHandle : AssetRegistry::Get().GetTextureHandle(e.AlbedoMapPath, true);
+        g.NormalHandle = e.NormalMapPath.empty()
+            ? kInvalidTextureHandle : AssetRegistry::Get().GetTextureHandle(e.NormalMapPath, false);
+        g.MetallicHandle = e.MetallicMapPath.empty()
+            ? kInvalidTextureHandle : AssetRegistry::Get().GetTextureHandle(e.MetallicMapPath, false);
+        g.RoughnessHandle = e.RoughnessMapPath.empty()
+            ? kInvalidTextureHandle : AssetRegistry::Get().GetTextureHandle(e.RoughnessMapPath, false);
+        g.AOHandle = e.AOMapPath.empty()
+            ? kInvalidTextureHandle : AssetRegistry::Get().GetTextureHandle(e.AOMapPath, false);
+        g.EmissiveHandle = e.EmissiveMapPath.empty()
+            ? kInvalidTextureHandle : AssetRegistry::Get().GetTextureHandle(e.EmissiveMapPath, true);
+    }
+    m_Dirty = true;
+}
+
 const char* MaterialBlendModeName(MaterialBlendMode m)
 {
     switch (m)
@@ -193,6 +215,27 @@ MaterialBlendMode MaterialBlendModeFromInt(int v)
         case 1:  return MaterialBlendMode::AlphaTest;
         case 2:  return MaterialBlendMode::Transparent;
         default: return MaterialBlendMode::Opaque;
+    }
+}
+
+const char* MaterialRenderSideName(MaterialRenderSide s)
+{
+    switch (s)
+    {
+        case MaterialRenderSide::Front: return "Front";
+        case MaterialRenderSide::Back:  return "Back";
+        case MaterialRenderSide::Both:  return "Both";
+    }
+    return "Front";
+}
+
+MaterialRenderSide MaterialRenderSideFromInt(int v)
+{
+    switch (v)
+    {
+        case 1:  return MaterialRenderSide::Back;
+        case 2:  return MaterialRenderSide::Both;
+        default: return MaterialRenderSide::Front;
     }
 }
 

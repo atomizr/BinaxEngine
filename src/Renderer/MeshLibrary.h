@@ -44,6 +44,13 @@ public:
                    const std::vector<Vertex> &vertices,
                    const std::vector<uint32_t> &indices,
                    const MeshSkinData &skin = {});
+    // Asset hot-reload entry point: updates the existing handle in place by
+    // appending new geometry and repointing MeshGPU.  Existing draw commands
+    // keep their handle, so a reimport does not invalidate scene references.
+    MeshHandle AddOrReplace(const std::string &name,
+                            const std::vector<Vertex> &vertices,
+                            const std::vector<uint32_t> &indices,
+                            const MeshSkinData &skin = {});
     MeshHandle Find(const std::string& name) const;
 
     bool IsValid(MeshHandle h) const { return h < m_Meshes.size(); }

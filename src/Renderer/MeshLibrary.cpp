@@ -59,6 +59,53 @@ MeshHandle MeshLibrary::Add(const std::string &name,
     return h;
 }
 
+MeshHandle MeshLibrary::AddOrReplace(const std::string &name,
+                                     const std::vector<Vertex> &vertices,
+                                     const std::vector<uint32_t> &indices,
+                                     const MeshSkinData &skin)
+{
+    auto it = m_ByName.find(name);
+    if (it == m_ByName.end())
+        return Add(name, vertices, indices, skin);
+    if (vertices.empty() || indices.empty())
+    {
+        BINAX_LOG_WARN("MeshLibrary::AddOrReplace('{}') — empty mesh", name);
+        return it->second;
+    }
+
+    const MeshHandle h = it->second;
+    MeshGPU gpu;
+    gpu.BaseVertex = (uint32_t)m_CPUVertices.size();
+    gpu.VertexCount = (uint32_t)vertices.size();
+    gpu.BaseIndex = (uint32_t)m_CPUIndices.size();
+    gpu.IndexCount = (uint32_t)indices.size();
+    gpu.AABBMin = vertices[0].Position;
+    gpu.AABBMax = vertices[0].Position;
+    for (const auto &v : vertices)
+    {
+        gpu.AABBMin = glm::min(gpu.AABBMin, v.Position);
+        gpu.AABBMax = glm::max(gpu.AABBMax, v.Position);
+    }
+    m_CPUVertices.insert(m_CPUVertices.end(), vertices.begin(), vertices.end());
+    m_CPUIndices.insert(m_CPUIndices.end(), indices.begin(), indices.end());
+    m_Meshes[h] = gpu;
+    if (skin.HasSkin && !skin.BoneRemap.empty())
+    {
+        MeshSkinData s = skin;
+        if (!SkeletonLibrary::Get().IsValid(s.Skeleton))
+            s.Skeleton = SkeletonLibrary::Get().Find(s.SkeletonName);
+        m_Skin[h] = std::move(s);
+    }
+    else
+    {
+        m_Skin.erase(h);
+    }
+    m_Dirty = true;
+    BINAX_LOG_INFO("MeshLibrary: replaced '{}' in place (verts={}, idx={})",
+                   name, gpu.VertexCount, gpu.IndexCount);
+    return h;
+}
+
 MeshHandle MeshLibrary::Find(const std::string& name) const
 {
     auto it = m_ByName.find(name);

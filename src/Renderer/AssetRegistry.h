@@ -11,6 +11,8 @@
 
 namespace Binax {
 
+struct IAssetResource;
+
 class AssetRegistry
 {
 public:
@@ -23,6 +25,9 @@ public:
     TextureHandle GetTextureHandle(const std::string& path, bool srgb = true);
 
     void ReloadTexture(const std::string& path);
+    // Drops cached project textures/bindless handles after AssetSystem replaces
+    // a resource.  Returns true when anything was cached for this GUID.
+    bool InvalidateAsset(const std::string& guid);
 
     
     const Cubemap* GetCubemap(const std::array<std::string, 6>& paths, bool srgb = true);
@@ -48,6 +53,10 @@ private:
 
     std::unordered_map<std::string, std::unique_ptr<Cubemap>> m_Cubemaps;
     std::unordered_set<std::string> m_FailedCubemaps;
+
+    // Keeps shared project resources alive for raw Texture* consumers.  These
+    // entries are also invalidated through InvalidateAsset on hot reload.
+    std::unordered_map<std::string, std::shared_ptr<const IAssetResource>> m_ProjectTextures;
 };
 
 } 

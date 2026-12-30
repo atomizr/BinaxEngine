@@ -48,10 +48,24 @@ namespace Binax
         std::vector<AnimationClip> Animations;
     };
 
+    struct ModelImportOptions
+    {
+        float Scale = 1.0f;
+        bool Triangulate = true;
+        bool GenerateNormals = true;
+        bool GenerateTangents = false;
+        bool JoinIdenticalVertices = true;
+        bool LimitBoneWeights = true;
+        bool ImportAnimations = true;
+        bool ImportSkeleton = true;
+    };
+
     class MeshImporter
     {
     public:
         static bool LoadFromFile(const std::string &path, ImportedModel &out);
+        static bool LoadFromFile(const std::string &path, ImportedModel &out,
+                                 const ModelImportOptions &options);
         static std::vector<std::string> GetSupportedExtensions();
     };
 

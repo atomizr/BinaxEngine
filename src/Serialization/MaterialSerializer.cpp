@@ -51,6 +51,7 @@ bool MaterialSerializer::Save(const MaterialLibrary& lib, MaterialHandle handle,
     j["shaderType"] = static_cast<int>(ed.ShaderType);
 
     j["blendMode"]       = static_cast<int>(ed.BlendMode);
+    j["renderSide"]      = static_cast<int>(ed.RenderSide);
     j["alphaCutoff"]     = ed.AlphaCutoff;
     j["alphaMultiplier"] = ed.AlphaMultiplier;
 
@@ -187,6 +188,7 @@ bool MaterialSerializer::Load(MaterialLibrary& lib, const std::string& filepath)
     lib.SetAOMap       (h, String(j, "aoMap"));
     lib.SetEmissiveMap (h, String(j, "emissiveMap"));
     lib.SetBlendMode(h, MaterialBlendModeFromInt(Int(j, "blendMode", 0)));
+    lib.SetRenderSide(h, MaterialRenderSideFromInt(Int(j, "renderSide", 0)));
     lib.SetAlphaCutoff(h,     Number(j, "alphaCutoff",     0.5f));
     lib.SetAlphaMultiplier(h, Number(j, "alphaMultiplier", 1.0f));
 

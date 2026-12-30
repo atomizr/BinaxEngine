@@ -176,6 +176,8 @@ public:
             
             const MaterialBlendMode bm =
                 MaterialLibrary::Get().GetBlendMode(mat);
+            const MaterialRenderSide renderSide =
+                MaterialLibrary::Get().GetRenderSide(mat);
             if (bm == MaterialBlendMode::Transparent)
             {
                 const uint32_t probeId = findProbeFor(glm::vec3(model[3]));
@@ -198,7 +200,9 @@ public:
                     }
                 }
                 g.BoneOffset = boneOffset;
-                g.Flags = skinFlag | (probeId << 16);
+                g.Flags = skinFlag |
+                          (static_cast<uint32_t>(renderSide) << 1) |
+                          (probeId << 16);
 
                 FrameRenderData::TransparentInstance ti;
                 ti.Entity = e;
@@ -334,7 +338,10 @@ public:
                     }
                 }
                 g.BoneOffset = boneOffset;
-                g.Flags = skinFlag | (probeId << 16);
+                g.Flags = skinFlag |
+                          (static_cast<uint32_t>(
+                               MaterialLibrary::Get().GetRenderSide(cands[k].Material)) << 1) |
+                          (probeId << 16);
                 out.Instances.push_back(g);
                 out.InstanceEntities.push_back(cands[k].Entity);
                 InstanceLodGPU lodGpu;

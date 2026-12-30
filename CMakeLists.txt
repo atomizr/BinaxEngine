@@ -60,6 +60,10 @@ list(REMOVE_ITEM LUA_SOURCES
 
 add_library(lua_static STATIC ${LUA_SOURCES})
 target_include_directories(lua_static PUBLIC ${LUA_DIR})
+# Keep the static Lua archive out of the editor's runtime output directory.
+set_target_properties(lua_static PROPERTIES
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+)
 if (WIN32)
     target_compile_definitions(lua_static PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
@@ -67,6 +71,11 @@ endif()
 
 set(SOURCES
     src/main.cpp
+    src/Assets/AssetMeta.cpp
+    src/Assets/AssetProject.cpp
+    src/Assets/ImportCache.cpp
+    src/Assets/AssetSystem.cpp
+    src/Assets/AssetSystemSelfTest.cpp
     src/Core/Input.cpp
     src/Input/InputActionMap.cpp
     src/Input/InputActions.cpp
@@ -95,7 +104,9 @@ set(SOURCES
     src/Renderer/AnimationClip.cpp
     src/Renderer/BonePaletteBuffer.cpp
     src/Editor/EditorUI.cpp
+    src/Editor/AssetPipelinePanel.cpp
     src/Editor/AssetBrowser.cpp
+    src/Editor/MaterialPreview.cpp
     src/Editor/EditorCamera.cpp
     src/Editor/Viewport.cpp
     src/Editor/PropertyWidgets.cpp
@@ -162,6 +173,12 @@ if (WIN32)
 endif()
 
 add_executable(${PROJECT_NAME} ${SOURCES})
+
+if (WIN32)
+    # The editor is a GUI application: do not open a cmd console on launch.
+    # Self-tests still run from a terminal; Windows keeps their standard streams.
+    set_target_properties(${PROJECT_NAME} PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
