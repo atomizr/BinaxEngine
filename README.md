@@ -31,7 +31,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
   - Directional — Cascaded Shadow Maps (1–4 cascades, practical split scheme, texel snapping, PCF).
   - Spot — up to 4 casters in a `GL_TEXTURE_2D_ARRAY`, PCF soft.
   - Point — up to 2 casters in a `GL_TEXTURE_CUBE_MAP_ARRAY`, 4-tap PCF around a tangent frame.
-  - Global `lighting.bxdata`: resolution, cascade count, max distance, depth/normal bias, softness, fade-out, plus a 32-bit shadow layer mask (checkboxes in **Settings → Lighting Settings → Shadows**) that filters casters per physics layer in the CSM, spot and point shadow passes.
+  - Global `lighting.bxcfg`: resolution, cascade count, max distance, depth/normal bias, softness, fade-out, plus a 32-bit shadow layer mask (checkboxes in **Settings → Lighting Settings → Shadows**) that filters casters per physics layer in the CSM, spot and point shadow passes.
 - **SSAO** — half-res raymarch (4–32 hemisphere samples), depth-aware bilinear upsample, two-pass separable bilateral blur.
 - **SSR** — screen-space reflections on the opaque HDR buffer: view-space ray march against the depth buffer with binary hit refinement, roughness-dependent taps, fresnel weighting, screen-edge/ray-length fade, per-material opt-in through the sky-reflection flag. Tweak from the Post Processing inspector (`SSR`, max distance, thickness, intensity, steps, max roughness).
 - **Contact shadows** — screen-space depth ray march along directional lights that adds near-field occlusion detail on top of the shadow maps (distance, thickness, steps, strength, dithered sampling).
@@ -76,7 +76,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Kinematic bodies are driven with `MoveKinematic` each substep, so they push dynamic bodies correctly.
 - Play / Stop (F5) — snapshots transforms on Play, restores them on Stop, and invalidates motion-blur history so there is no ghosting.
 - Editor integration — collider wireframe gizmos (triggers drawn dimmed), Play/Stop button, live velocity + awake/sleeping readout in the Inspector, body count and step time in Stats.
-- Physics layers — 32 slots (0..31) stored in `resources/physics_layers.bxdata`: built-in `Default`, `Static`, `Dynamic`, `Player`, `Trigger`, `Ragdoll`, `Projectile`, `IgnoreRaycast` (0..7) and renameable user layers 8..31, plus a symmetric 32×32 collision matrix. Edit them in **Settings → Physics Layers**. An entity's **Layer** combo is in the Inspector header and stored on `EntityFlags.Layer`; changing it recreates the Jolt body. Jolt uses the layer index as `ObjectLayer` while the broad phase stays a single compact layer.
+- Physics layers — 32 slots (0..31) stored in `resources/physics_layers.bxcfg`: built-in `Default`, `Static`, `Dynamic`, `Player`, `Trigger`, `Ragdoll`, `Projectile`, `IgnoreRaycast` (0..7) and renameable user layers 8..31, plus a symmetric 32×32 collision matrix. Edit them in **Settings → Physics Layers**. An entity's **Layer** combo is in the Inspector header and stored on `EntityFlags.Layer`; changing it recreates the Jolt body. Jolt uses the layer index as `ObjectLayer` while the broad phase stays a single compact layer.
 - Built for a pure SSE2 target (no AVX/FMA), so it runs on older CPUs.
 
 ### Contact events and queries
@@ -111,16 +111,16 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - `AudioEngine` singleton wrapping miniaudio with a custom VFS for UTF-8 path support.
 - `AudioSourceComponent` — 2D/3D spatial modes, per-source volume/pitch/loop/bus, min/max distance, rolloff, Doppler factor.
 - Bus routing — Master, Music, SFX, Ambience, UI groups with independent volume control.
-- `AudioReverbZoneComponent` — axis-aligned box zones with smooth fade-out, priority-based overlap resolution, and preset library (`audioreverbzone_*.bxdata`).
+- `AudioReverbZoneComponent` — axis-aligned box zones with smooth fade-out, priority-based overlap resolution, and preset library (`audioreverbzone_*.bxcfg`).
 - Reverb DSP — custom Schroeder-style comb + allpass network with pre-delay, HF damping, diffusion and density controls; per-source wet/dry mixing driven by zone solver.
 - 8 built-in presets: Off, Room, Corridor, Hall, Cave, SewerPipe, Bunker, Underwater.
 - Editor integration — audio range gizmos (min/max distance spheres), reverb zone wireframes (inner + fade shell), Test Tone button, live playback status and cursor readout in the Inspector.
 - Listener update every frame from the active camera with velocity estimation for Doppler.
 
-### Prefabs — `.bxprefab`
+### Prefabs — `.bxp`
 - **Versioned JSON asset (v1)** — `format`, `version`, `name`, `root` plus an `entities[]` array. Every entity has a stable file-local `id`, a `parent` id and the same reflected `components` payload as a level entity.
-- **Authoring** — Hierarchy context menu → **Save as Prefab...** captures the selected object and all serializable descendants into `resources/prefabs/<name>.bxprefab`. The source hierarchy immediately becomes an instance of the new asset.
-- **Placing instances** — `.bxprefab` has its own Asset Browser category and icon. Double-click to spawn in front of the camera or drag into the viewport to spawn at the surface point. Each spawn is a deep ECS copy with unique runtime entities.
+- **Authoring** — Hierarchy context menu → **Save as Prefab...** captures the selected object and all serializable descendants into `resources/prefabs/<name>.bxp`. The source hierarchy immediately becomes an instance of the new asset.
+- **Placing instances** — `.bxp` has its own Asset Browser category and icon. Double-click to spawn in front of the camera or drag into the viewport to spawn at the surface point. Each spawn is a deep ECS copy with unique runtime entities.
 - **Runtime C++ API** — `PrefabSystem::Instantiate(registry, path, position, rotation, scale, parent, &error)` returns the root entity (`entt::null` on failure); `PrefabSystem::Destroy(registry, entity)` removes the instance and all its runtime-attached children. Helpers: `GetRoot`, `GetInstanceEntities`, `GetInstanceId`.
 - **Scene persistence** — every instance entity stores `{ path, instanceId, prefabEntityId }` in scene JSON. Scene load and Undo/Redo restore the exact component state, hierarchy and prefab links; loading a scene does not require the asset to be present.
 - **Inspector** — a prefab banner shows the source asset, instance id and local entity id, with **Select Root** and **Detach** actions.
@@ -130,7 +130,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Headless smoke test** — `BinaxEngine.exe --selftest-prefabs` covers save/load, validation, spawn, scene round-trip, destroy and error paths.
 
 ### GPU Particles
-- **Component** — `ParticleSystemComponent` (shown as **Particle System** in the Inspector) can be added to any entity. All settings are reflected and persist in `.bxlvl` scenes and `.bxprefab` assets; runtime emission state is transient.
+- **Component** — `ParticleSystemComponent` (shown as **Particle System** in the Inspector) can be added to any entity. All settings are reflected and persist in `.bxlvl` scenes and `.bxp` assets; runtime emission state is transient.
 - **Emission** — continuous rate, start delay, duration, looping, per-emitter random seed and up to a 1–8192 particle ring buffer. Bursts have a time, count, interval and repeat count.
 - **Shapes** — Point, Sphere, Hemisphere, Cone (`+Y`), Box and Circle (`XZ`). Sphere/hemisphere/circle support inner radius, cone has height, box has extents; emission can be restricted to the surface. `Direction` and `Spread (deg)` control the initial velocity cone.
 - **Simulation (GPU)** — lifetime/speed ranges, gravity vector, drag, radial acceleration and 3D value-noise turbulence. Supports Local or World Space, plus optional collision with a horizontal plane (height, restitution, friction).
@@ -160,22 +160,22 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Editor** — **Settings → Input Actions...** opens an editor for map name, asset path, actions, types, dead zones, bindings, device/code combos, scale, gamepad target and modifiers, with a live value readout and **Open / Load / Reload / New / Save / Apply to Runtime** actions. `.bxinput` files have an **Input Maps** Asset Browser category and icon; double-clicking one opens the editor and activates it for the current session.
 - **Starter map** — `resources/input.bxinput` includes `MoveX` / `MoveY` / `LookX` / `LookY` axes and `Jump` / `Interact` / `Sprint` / `Fire` / `Pause` buttons with keyboard, mouse and gamepad bindings.
 
-### Asset Pipeline — `.bxproj`, `.bxmeta`, GUID
+### Asset Pipeline — `.bxproj`, `.bxspec`, GUID
 - **Project manifest** — `binax.bxproj` (format `bxproj`, version 1) is the ownership root. Its `assets` table is keyed by a 32-hex GUID and stores only the asset type and source location. Root, project name, import-cache path, hot-reload switch and polling interval are project-level settings. `AssetSystem::OpenProject` / `CreateProject` / `RefreshProject` / `SaveProject` manage it; startup automatically opens the workspace/exe project or creates one beside the executable.
-- **Sidecar metadata** — every source `foo.ext` has `foo.ext.bxmeta` (format `bxmeta`, version 1). It contains the same GUID, type, importer id/version, typed `importSettings` and a `dependencies` array of asset GUIDs. Deleting a sidecar is recoverable: the project GUID is used to recreate it. GUID/type/version mismatches and malformed JSON are reported as `AIE_META_INVALID` without guessing.
+- **Sidecar metadata** — every source `foo.ext` has `foo.ext.bxspec` (format `bxmeta`, version 1). It contains the same GUID, type, importer id/version, typed `importSettings` and a `dependencies` array of asset GUIDs. Deleting a sidecar is recoverable: the project GUID is used to recreate it. GUID/type/version mismatches and malformed JSON are reported as `AIE_META_INVALID` without guessing.
 - **Import settings** — textures: sRGB, flip Y, mipmaps, max size (box-filter downsample), wrap U/V, linear/nearest filtering. Models: uniform scale, triangulate, smooth normals, tangents, join-identical-vertices, four-bone-weight limit, optional animations and skeleton/skin. Audio: gain, pitch, loop and stream. Settings are editable in **Window → Asset Pipeline** or through `SetTextureSettings` / `SetModelSettings` / `SetAudioSettings`; saving settings queues a reimport (new cache key).
-- **Dependencies and reimport** — `.bxmeta` dependencies are GUID-only. `SetDependencies` validates existence and rejects self/cycles before writing. A dependency is always Ready before its dependent is imported; `Reimport(guid)` bypasses the cache, reimports dependencies and cascades through dependents. A changed dependency hot-reload adds a new revision to every loaded dependent. `GetDependents(guid)` exposes reverse edges.
+- **Dependencies and reimport** — `.bxspec` dependencies are GUID-only. `SetDependencies` validates existence and rejects self/cycles before writing. A dependency is always Ready before its dependent is imported; `Reimport(guid)` bypasses the cache, reimports dependencies and cascades through dependents. A changed dependency hot-reload adds a new revision to every loaded dependent. `GetDependents(guid)` exposes reverse edges.
 - **Async loading and reuse** — `RequestLoad(guid, callback)` returns immediately; two worker threads perform file I/O and CPU import. `Tick(delta)` (called once per frame / from the headless test loop) finalizes OpenGL textures and registers meshes on the main thread, resolves waiting dependencies, invokes callbacks and publishes resources. Duplicate requests coalesce, and every consumer receives the same `shared_ptr<const IAssetResource>` while the revision is unchanged. Model meshes keep a stable `MeshLibrary` handle across hot reload (`MeshLibrary::AddOrReplace`).
-- **Hot reload** — every second (configurable in the project) source size/mtime and `.bxmeta` mtime are polled. Stable source/meta edits schedule an async reimport; a failed reload keeps the last good resource available through `Acquire`. Fixing a broken source or sidecar hot-reloads it back to Ready and clears the active error. Material texture bindings are refreshed automatically after texture hot reload.
-- **Import cache** — artifacts live under `<project>/.binax/cache/import/<guid>/<sourceHash>-<settingsHash>.bximport`. Texture pixel buffers, imported model geometry/materials/skeleton/animations and audio import descriptors are stored. Every entry is validated by magic/version/type/GUID/key, payload length and checksum; corrupt entries are logged, ignored and replaced by a fresh import. Changing source or any import setting changes the key, so stale artifacts cannot be reused accidentally.
+- **Hot reload** — every second (configurable in the project) source size/mtime and `.bxspec` mtime are polled. Stable source/meta edits schedule an async reimport; a failed reload keeps the last good resource available through `Acquire`. Fixing a broken source or sidecar hot-reloads it back to Ready and clears the active error. Material texture bindings are refreshed automatically after texture hot reload.
+- **Import cache** — artifacts live under `<project>/.binax/cache/import/<guid>/<sourceHash>-<settingsHash>.bxc`. Texture pixel buffers, imported model geometry/materials/skeleton/animations and audio import descriptors are stored. Every entry is validated by magic/version/type/GUID/key, payload length and checksum; corrupt entries are logged, ignored and replaced by a fresh import. Changing source or any import setting changes the key, so stale artifacts cannot be reused accidentally.
 - **Clear diagnostics** — failures carry `{guid, source, code, stage, message, hint, revision}`. Codes include `AIE_SOURCE_MISSING`, `AIE_SOURCE_READ`, `AIE_SOURCE_CHANGED`, `AIE_TEXTURE_DECODE`, `AIE_MODEL_IMPORT`, `AIE_AUDIO_IMPORT`, `AIE_DEPENDENCY_MISSING`, `AIE_DEPENDENCY_CYCLE`, `AIE_DEPENDENCY_FAILED`, `AIE_META_INVALID`, `AIE_GPU_UPLOAD` and type/request errors. Errors are logged, kept as the asset's last error and in a 64-entry history, shown in the Asset Pipeline panel and returned by blocking `Load`.
 - **C++ API** — `AssetSystem::Get()` with `Load`, `LoadTexture` / `LoadMesh` / `LoadAudio`, `Acquire`, `RequestLoad`, `Load`, `Reimport`, `ReimportAll`, `Tick`, `GetAssetInfos` and `GetStats`. Resource types are `TextureAsset` (decoded pixels + owned GPU texture), `MeshAsset` (ImportedModel + mesh handles), `AudioAsset` (format, rate, channels, frames, settings) and `RawAsset`.
 - **Editor** — **Window → Asset Pipeline** lists project assets with type/state and GUID/source details, exposes import settings and the GUID dependency editor, and provides Rescan, Save, Load async, Reimport, Reimport all and recent error diagnostics.
-- **Scope note** — scenes, materials and components still serialize their legacy path strings; `AssetRegistry` resolves those paths through the project GUID table for project textures, and `AudioSystem` layers `.bxmeta` audio gain/pitch/loop/stream on top of component values. New code should pass `AssetGuid` values, not paths. The asset pipeline is an additive layer over those existing serialization formats, not a scene-format migration.
+- **Scope note** — scenes, materials and components still serialize their legacy path strings; `AssetRegistry` resolves those paths through the project GUID table for project textures, and `AudioSystem` layers `.bxspec` audio gain/pitch/loop/stream on top of component values. New code should pass `AssetGuid` values, not paths. The asset pipeline is an additive layer over those existing serialization formats, not a scene-format migration.
 
 ### Scripting — Lua 5.4 + sol2
 - `ScriptEngine` — sandboxed Lua state with base/math/string/table/utf8 libraries; `dofile`/`loadfile` disabled for security.
-- `ScriptComponent` — attach a `.lua` file to any entity; public `Properties` table is auto-extracted and exposed in the Inspector with type inference (bool, int, float, Vec3, Color3, String).
+- `ScriptComponent` — attach a `.bxlua` file to any entity; public `Properties` table is auto-extracted and exposed in the Inspector with type inference (bool, int, float, Vec3, Color3, String).
 - Lifecycle hooks — `OnStart(self)`, `OnUpdate(self, dt)`, `OnDestroy(self)` called during physics simulation only.
 - Hot-reload — file write-time polling every 0.5 s during Play; changed scripts are stopped, re-parsed and restarted while preserving matching Inspector property values.
 - Full Entity API — position/rotation/scale (local & world), parent/children, FindByName, Create, Destroy, Translate, Rotate, LookAt.
@@ -197,8 +197,8 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **LOD** — `LodComponent` (authoring settings), `LodAsset` (`.bxlod` binary v1), `LodGenerator` (meshoptimizer simplification) and `LodLibrary` (loads generated levels into `MeshLibrary`). Per-instance LOD chain indices feed `frustum_cull.comp`.
 - **Custom reflection** (`BINAX_REFLECT`) with per-field ranges, speeds, enum tables, asset types, read-only/transient flags and `VisibleWhen` predicates — drives both the Inspector and serialization automatically.
 - **JobSystem** — worker pool with `ParallelFor(count, grainSize, fn)`, live worker-count control.
-- **Asset pipeline** — `AssetProject` (`.bxproj`), `AssetMeta` (`.bxmeta`), `ImportCache` (`.bximport`), `AssetSystem` (async worker/finalize, dependency graph, polling hot reload, diagnostics), `AssetRegistry` GUID resolution and the **Asset Pipeline** editor window.
-- **Serialization** — scene `.bxlvl` (v4), prefabs `.bxprefab` (v1), materials `.bxmat`, post-processing and lighting `.bxdata`, skeletons `.bxskel`, animations `.bxanim`, animator controllers `.bxcontroller`, audio reverb presets `audioreverbzone_*.bxdata`, generated LOD chains `.bxlod` (binary v1); binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
+- **Asset pipeline** — `AssetProject` (`.bxproj`), `AssetMeta` (`.bxspec`), `ImportCache` (`.bxc`), `AssetSystem` (async worker/finalize, dependency graph, polling hot reload, diagnostics), `AssetRegistry` GUID resolution and the **Asset Pipeline** editor window.
+- **Serialization** — scene `.bxlvl` (v4), prefabs `.bxp` (v1), materials `.bxmat`, post-processing and lighting `.bxcfg`, skeletons `.bxskel`, animations `.bxanim`, animator controllers `.bxcontroller`, audio reverb presets `audioreverbzone_*.bxcfg`, generated LOD chains `.bxlod` (binary v1); binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
 - **Undo/Redo** — full-scene JSON snapshots, 30-state history with branch pruning.
 
 ### Editor
@@ -229,7 +229,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 | Language | C++20 (MSVC 19.44+, `/GR-` — no RTTI) |
 | Graphics | OpenGL 4.6 Core |
 | Physics | [Jolt Physics 5.5.0](https://github.com/jrouwe/JoltPhysics) (shared lib, SSE2) |
-| Scripting | [Lua 5.4.7](https://www.lua.org/) + [sol2](https://github.com/ThePhD/sol2) |
+| Scripting | [Lua 5.4.7](https://www.bxlua.org/) + [sol2](https://github.com/ThePhD/sol2) |
 | Audio | [miniaudio](https://miniaud.io/) |
 | Windowing / Input | [GLFW](https://www.glfw.org/) |
 | OpenGL Loader | [GLAD](https://github.com/Dav1dde/glad) |
@@ -254,7 +254,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - `ParticleSystemComponent` with full emitter, simulation, appearance and rendering settings; compute-based emission/simulation/culling; indirect camera-facing billboards; SSBO particle pool; optional bindless sprites, soft particles and plane collision; Inspector runtime readout and scene/prefab persistence. See **GPU Particles** above for the feature list and current limitations.
 
 ### SSR, Contact Shadows, Procedural Sky, Decals
-- Screen-space reflections (`ssr.frag`) with depth-buffer ray marching; screen-space contact shadows in `lighting.frag`; analytic procedural sky shared by lighting, transparency and probe-bake shaders via a GLSL `#include`; box-projected `DecalComponent` injected into the G-buffer before lighting. All settings are exposed in the Post Processing / Skybox inspectors and persisted in `postprocessing.bxdata` / the scene.
+- Screen-space reflections (`ssr.frag`) with depth-buffer ray marching; screen-space contact shadows in `lighting.frag`; analytic procedural sky shared by lighting, transparency and probe-bake shaders via a GLSL `#include`; box-projected `DecalComponent` injected into the G-buffer before lighting. All settings are exposed in the Post Processing / Skybox inspectors and persisted in `postprocessing.bxcfg` / the scene.
 
 ### Mesh LODs (`.bxlod`)
 - `LodComponent` with distance thresholds, quality/ratio controls, bias and forced-level debugging; in-engine meshoptimizer simplification saved as self-contained binary LOD assets; per-instance GPU LOD selection and compacted indirect draws in the frustum-cull compute pass; LOD Asset Browser category. See **Mesh LODs** above for details and restrictions.
@@ -262,10 +262,10 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 ### Input Actions (`.bxinput`)
 - Device-independent Button/Axis actions with multi-binding support, keyboard/mouse/gamepad sources, per-binding scale and Shift/Ctrl/Alt modifiers; runtime `InputActions` queries, Lua API, an in-editor map editor, a dedicated Asset Browser category and a starter map. See **Input Actions** above for format and API details.
 
-### Project asset pipeline (`.bxproj` / `.bxmeta` / GUID)
+### Project asset pipeline (`.bxproj` / `.bxspec` / GUID)
 - Project manifest keyed by GUID, metadata sidecars with typed texture/model/audio import settings, GUID-only dependencies, async worker import with main-thread finalization, hot reload with dependent cascade, checksummed import cache with corrupt-entry recovery, shared resources and structured `AIE_*` diagnostics; a dedicated Asset Pipeline editor window and `--selftest-assets` smoke test. See **Asset Pipeline** above.
 
-### Prefabs (`.bxprefab`)
+### Prefabs (`.bxp`)
 - Versioned JSON prefab assets, hierarchy authoring from the editor, Asset Browser placement, runtime instantiate/destroy, scene and undo/redo persistence, inspector tools, a Lua API and a headless self-test. See the Prefabs section above for format and API details.
 
 ### Lua Scripting
@@ -343,7 +343,7 @@ Honest list of what is wired up but not finished:
 - Undo snapshots the whole scene on every edit — will not scale to large scenes.
 - `TransformSystem` rebuilds an `unordered_map` every frame — allocation churn above ~1000 entities.
 - Editor-only runtime. There is no standalone game executable, no standalone game UI canvas and no navmesh yet.
-- Prefab instances are snapshot-based: changing a `.bxprefab` does not automatically update existing instances, there is no property-level revert/apply workflow yet, and nested prefabs are flattened when saved.
+- Prefab instances are snapshot-based: changing a `.bxp` does not automatically update existing instances, there is no property-level revert/apply workflow yet, and nested prefabs are flattened when saved.
 - GPU particles are unlit/emissive only — they do not sample scene lights, shadows or GI, and do not cast shadows.
 - Particle collision is limited to one horizontal plane in simulation space. There is no collision against meshes, colliders or characters, no collision events and no sub-emitters.
 - No texture atlas / flipbook support yet (one bindless sprite texture per emitter), and partially transparent particles are not sorted — use Additive or accept order-dependent Alpha overlaps.
@@ -358,7 +358,7 @@ Honest list of what is wired up but not finished:
 - Input Actions are polling-only: no runtime rebinding/remap screen, per-player maps, hold/tap/combo/sequence actions, action events or input buffering. Use two Axis actions (for example MoveX/MoveY) for 2D input.
 - Gamepad support follows GLFW's gamepad mapping database; hot-plugging works, but device-specific remapping and rumble are not implemented. Mouse axis bindings read frame deltas and are not smoothed.
 - Lua scripts run only during physics simulation (Play mode); no edit-mode scripting.
-- Asset references in scenes still fall back to name/source-path strings even though `.bxmeta` GUIDs exist; pathless GUID references are not used everywhere yet.
+- Asset references in scenes still fall back to name/source-path strings even though `.bxspec` GUIDs exist; pathless GUID references are not used everywhere yet.
 
 ## 🚧 Roadmap
 
@@ -367,7 +367,7 @@ Honest list of what is wired up but not finished:
 - [x] Gameplay API — native C++ systems + Lua scripting layer
 - [x] Physics gameplay layer — CharacterController, C++/Lua raycast and contact events
 - [ ] `EntityRef` + reference serialization — stable IDs and post-load resolve pass
-- [x] Prefabs (`.bxprefab`) with runtime instantiate/destroy — snapshot-based instances, editor authoring, scene persistence and Lua API
+- [x] Prefabs (`.bxp`) with runtime instantiate/destroy — snapshot-based instances, editor authoring, scene persistence and Lua API
 - [x] Contact/trigger events via Jolt `ContactListener` — C++ listeners and Lua collision/trigger hooks
 - [x] User physics layers + collision matrix
 - [x] Input actions (`.bxinput`) — abstract buttons/axes, keyboard/mouse/gamepad bindings, modifiers, editor and Lua API
@@ -386,7 +386,7 @@ Honest list of what is wired up but not finished:
 - [ ] Lua: overlap and shape-cast queries
 
 ### Phase 3 — Scale
-- [ ] Asset GUID database (`.bxmeta`) + async loading
+- [ ] Asset GUID database (`.bxspec`) + async loading
 - [ ] Packaging (`.bxpak`) + cook pipeline + standalone build
 - [ ] NavMesh (Recast/Detour) + `NavMeshAgentComponent`
 - [ ] Additive scenes / streaming
@@ -458,7 +458,7 @@ round-trip and listener removal):
 BinaxEngine/
  ├── src/
  │   ├── Core/            # Window, Input, Timer, JobSystem, GameMode
- │   ├── Assets/          # AssetMeta (.bxmeta), AssetProject (.bxproj), ImportCache,
+ │   ├── Assets/          # AssetMeta (.bxspec), AssetProject (.bxproj), ImportCache,
  │   │                    # AssetSystem (async/hot-reload/dependencies), self-test
  │   ├── Input/           # InputActionMap (.bxinput), InputActions runtime evaluation
  │   ├── LOD/             # LodAsset (.bxlod), LodGenerator (meshoptimizer), LodLibrary, LodSettings
@@ -487,7 +487,7 @@ BinaxEngine/
  │   │                    # ReflectionProbeLibrary, LightingSettings, ParticleGPU, LodGPU, ImAnim
  │   ├── Serialization/   # Scene, Property, Material, PostProcess, MeshCache,
  │   │                    # AudioReverbSerializer
- │   ├── Prefab/          # PrefabAsset (.bxprefab), PrefabSerializer,
+ │   ├── Prefab/          # PrefabAsset (.bxp), PrefabSerializer,
  │   │                    # PrefabSystem (runtime), PrefabSelfTest
  │   ├── Particles/       # ParticleSystem — emission schedule and GPU descriptor bridge
  │   ├── Utils/           # Log, LogSink, Paths, FileIO, Frustum, AssetPaths
@@ -499,13 +499,13 @@ BinaxEngine/
  │   ├── materials/       # .bxmat files
  │   ├── skeletons/       # .bxskel files
  │   ├── animations/      # .bxanim clips
- │   ├── prefabs/         # .bxprefab assets (created on first save)
+ │   ├── prefabs/         # .bxp assets (created on first save)
  │   ├── lods/            # generated .bxlod LOD chains
  │   ├── input.bxinput    # Starter Input Actions map (loaded at startup)
- │   ├── audioreverb/     # audioreverbzone_*.bxdata presets
+ │   ├── audioreverb/     # audioreverbzone_*.bxcfg presets
  │   ├── reflection_bakes.bxbake
- │   ├── lighting.bxdata
- │   └── postprocessing.bxdata
+ │   ├── lighting.bxcfg
+ │   └── postprocessing.bxcfg
  ├── shaders/             # GLSL, editable through the built-in Shader Editor
  ├── thirdparty/          # Prebuilt dependencies (incl. jolt/, assimp/, lua/, sol2/)
  ├── assets/              # User content (models, textures, audio, scripts)

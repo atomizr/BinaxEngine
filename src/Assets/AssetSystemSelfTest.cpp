@@ -169,7 +169,7 @@ size_t CacheFileCount(const fs::path& cacheDir, const AssetGuid& guid)
         return 0;
     for (const auto& entry : fs::directory_iterator(dir, ec))
         if (!ec && entry.is_regular_file(ec) &&
-            entry.path().extension() == ".bximport")
+            entry.path().extension() == ".bxc")
             ++count;
     return count;
 }
@@ -183,7 +183,7 @@ bool RunAssetSystemSelfTest()
     const fs::path temp = fs::temp_directory_path() /
         ("binax_asset_selftest_" + GenerateAssetGuid());
     const fs::path root = temp / "AssetTest";
-    const fs::path resources = root / "resources";
+    const fs::path resources = root / "Assets";
     const fs::path projectFile = root / "asset_test.bxproj";
     std::error_code ec;
     fs::remove_all(temp, ec);
@@ -198,7 +198,7 @@ bool RunAssetSystemSelfTest()
         AssetMeta meta;
         meta.guid = metaGuid;
         meta.type = AssetType::Texture;
-        meta.source = "resources/settings_roundtrip.png";
+        meta.source = "Assets/settings_roundtrip.png";
         meta.texture.sRGB = false;
         meta.texture.maxSize = 512;
         meta.texture.wrapU = TextureWrap::Clamp;
@@ -211,10 +211,10 @@ bool RunAssetSystemSelfTest()
               parsed.texture.maxSize == 512 && !parsed.texture.sRGB &&
               parsed.texture.wrapU == TextureWrap::Clamp &&
               parsed.dependencies == meta.dependencies,
-              ".bxmeta settings and GUID dependencies round-trip");
+              ".bxspec settings and GUID dependencies round-trip");
         json["version"] = 99;
         Check(!AssetMeta::FromJson(json, parsed, parseError) && !parseError.empty(),
-              "unsupported .bxmeta version is rejected with a diagnostic");
+              "unsupported .bxspec version is rejected with a diagnostic");
     }
 
     std::string error;
@@ -249,22 +249,22 @@ bool RunAssetSystemSelfTest()
     Check(WriteBytes(cycleBPath, MakeBmp(2, 2, 80)), "write dependency cycle asset B");
     Check(WriteBytes(missingDepPath, MakeBmp(2, 2, 90)), "write missing-dependency test asset");
 
-    Check(system.RefreshProject(error), "rescan project resources: " + error);
+    Check(system.RefreshProject(error), "rescan project assets: " + error);
     Check(system.SaveProject(error), "save project GUID table: " + error);
 
     AssetGuid checkerGuid, triangleGuid, propGuid, propTextureGuid, toneGuid;
     AssetGuid asyncGuid, brokenGuid, cycleAGuid, cycleBGuid, missingDepGuid;
-    Check(system.FindGuidBySource("resources/checker.bmp", checkerGuid) &&
-          system.FindGuidBySource("resources/triangle.obj", triangleGuid) &&
-          system.FindGuidBySource("resources/prop.obj", propGuid) &&
-          system.FindGuidBySource("resources/prop_tex.bmp", propTextureGuid) &&
-          system.FindGuidBySource("resources/tone.wav", toneGuid) &&
-          system.FindGuidBySource("resources/async.bmp", asyncGuid) &&
-          system.FindGuidBySource("resources/broken.png", brokenGuid) &&
-          system.FindGuidBySource("resources/cycle_a.bmp", cycleAGuid) &&
-          system.FindGuidBySource("resources/cycle_b.bmp", cycleBGuid) &&
-          system.FindGuidBySource("resources/missing_dep.bmp", missingDepGuid),
-          "source lookup resolves every asset to its .bxmeta GUID");
+    Check(system.FindGuidBySource("Assets/checker.bmp", checkerGuid) &&
+          system.FindGuidBySource("Assets/triangle.obj", triangleGuid) &&
+          system.FindGuidBySource("Assets/prop.obj", propGuid) &&
+          system.FindGuidBySource("Assets/prop_tex.bmp", propTextureGuid) &&
+          system.FindGuidBySource("Assets/tone.wav", toneGuid) &&
+          system.FindGuidBySource("Assets/async.bmp", asyncGuid) &&
+          system.FindGuidBySource("Assets/broken.png", brokenGuid) &&
+          system.FindGuidBySource("Assets/cycle_a.bmp", cycleAGuid) &&
+          system.FindGuidBySource("Assets/cycle_b.bmp", cycleBGuid) &&
+          system.FindGuidBySource("Assets/missing_dep.bmp", missingDepGuid),
+          "source lookup resolves every asset to its .bxspec GUID");
     Check(system.GetProject().GetAssets().size() == 10,
           "project lists ten scanned assets under GUID keys");
     {
@@ -303,7 +303,7 @@ bool RunAssetSystemSelfTest()
     Check(AssetMeta::Load(AssetMeta::MetaPathFor(checkerPath), savedMeta, metadataError) &&
           savedMeta.texture.maxSize == 2 && !savedMeta.texture.sRGB &&
           savedMeta.texture.wrapU == TextureWrap::Clamp && savedMeta.guid == checkerGuid,
-          "texture settings are persisted in the source .bxmeta");
+          "texture settings are persisted in the source .bxspec");
 
     const fs::path cacheRoot = system.GetProject().GetCacheDir();
     fs::path checkerArtifact;
@@ -312,7 +312,7 @@ bool RunAssetSystemSelfTest()
             cacheRoot, checkerGuid,
             savedMeta.CacheKey(checker->contentHash));
     Check(checker && fs::exists(checkerArtifact),
-          "successful import writes a cache-keyed .bximport artifact");
+          "successful import writes a cache-keyed .bxc artifact");
 
     auto checkerAgain = system.Load(checkerGuid);
     Check(checker && checkerAgain == checker, "repeated loads reuse the exact shared resource");
@@ -363,7 +363,7 @@ bool RunAssetSystemSelfTest()
         AssetMeta propMeta;
         Check(AssetMeta::Load(AssetMeta::MetaPathFor(propPath), propMeta, metadataError) &&
               propMeta.model.scale == 2.0f,
-              "model import settings are persisted in .bxmeta");
+              "model import settings are persisted in .bxspec");
         Check(fs::exists(ImportCache::EntryPath(cacheRoot, propGuid,
                                                 propMeta.CacheKey(prop->contentHash))),
               "model import writes a cache-keyed artifact");
@@ -447,7 +447,7 @@ bool RunAssetSystemSelfTest()
           "load asset metadata before injecting missing dependency");
     missingMeta.dependencies = {GenerateAssetGuid()};
     Check(missingMeta.Save(AssetMeta::MetaPathFor(missingDepPath), metadataError),
-          "write a .bxmeta with an unknown dependency GUID");
+          "write a .bxspec with an unknown dependency GUID");
     std::this_thread::sleep_for(35ms);
     system.Tick(1.1f);
     Check(WaitForAsset(system, missingDepGuid), "missing-dependency request finishes");
@@ -459,13 +459,13 @@ bool RunAssetSystemSelfTest()
           "unknown dependency GUID produces a structured AIE_DEPENDENCY_MISSING error");
     missingMeta.dependencies.clear();
     Check(missingMeta.Save(AssetMeta::MetaPathFor(missingDepPath), metadataError),
-          "remove the bad dependency from .bxmeta");
+          "remove the bad dependency from .bxspec");
     std::this_thread::sleep_for(35ms);
     system.Tick(1.1f);
     Check(WaitForAsset(system, missingDepGuid) &&
           system.GetState(missingDepGuid) == AssetState::Ready &&
           system.Acquire(missingDepGuid) != nullptr,
-          "fixing .bxmeta hot-reloads the asset from Failed back to Ready");
+          "fixing .bxspec hot-reloads the asset from Failed back to Ready");
 
     // --- Asynchronous request deduplication and callbacks --------------------
     std::vector<std::shared_ptr<const IAssetResource>> asyncResources;
@@ -558,7 +558,7 @@ bool RunAssetSystemSelfTest()
     Check(system.Load(brokenGuid, &brokenError) == nullptr &&
           brokenError.code == "AIE_TEXTURE_DECODE" &&
           brokenError.stage == "import.texture" &&
-          brokenError.source == "resources/broken.png" &&
+          brokenError.source == "Assets/broken.png" &&
           !brokenError.message.empty() && !brokenError.hint.empty(),
           "broken texture reports code, stage, source, message and actionable hint");
     Check(system.GetState(brokenGuid) == AssetState::Failed &&

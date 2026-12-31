@@ -8,7 +8,7 @@
 namespace Binax
 {
 
-inline constexpr const char* kDefaultInputMapPath = "resources/input.bxinput";
+inline constexpr const char* kDefaultInputMapPath = "Config/input.bxinput";
 inline constexpr int kMaxInputActions = 256;
 inline constexpr int kMaxBindingsPerAction = 64;
 

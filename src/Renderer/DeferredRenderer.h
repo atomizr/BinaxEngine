@@ -331,6 +331,7 @@ private:
     std::unique_ptr<Shader>      m_TonemapShader;
     std::unique_ptr<Shader>      m_CullShader;
     std::unique_ptr<Shader>      m_MotionBlurShader;
+    std::unique_ptr<Shader>      m_LensFlareShader;
     std::unique_ptr<Shader>      m_BloomDownShader;
     std::unique_ptr<Shader>      m_BloomUpShader;
     std::unique_ptr<Shader>      m_OutlineShader;
@@ -450,6 +451,15 @@ private:
                              uint32_t width, uint32_t height,
                              const PostProcessSettings& params,
                              float nearPlane, float farPlane);
+
+    // Adds screen-space lens flares for the active lights into an existing
+    // HDR colour target.  Drawn after TAA/motion blur and before bloom.
+    void RenderLensFlares(uint32_t targetFBO,
+                          uint32_t width, uint32_t height,
+                          const std::vector<GPULight>& lights,
+                          const glm::vec3& cameraPosition,
+                          const glm::mat4& viewMatrix,
+                          const glm::mat4& projectionMatrix);
 
     void BuildBloom(uint32_t sourceTexture,
                     uint32_t width, uint32_t height,

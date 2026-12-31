@@ -74,7 +74,7 @@ namespace Binax
                 const glm::vec3 pos = WorldPosition(registry, e);
                 const uint64_t sig = ComputeSignature(ac);
 
-                // Project audio assets keep their import defaults in .bxmeta.
+                // Project audio assets keep their import defaults in .bxspec.
                 // The component values remain the per-instance overrides; the
                 // importer gain/pitch/loop/stream settings are layered on top.
                 AudioImportSettings importedAudio;

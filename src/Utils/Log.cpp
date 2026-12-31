@@ -8,10 +8,14 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 namespace Binax {
 
 std::shared_ptr<spdlog::logger> Log::s_CoreLogger;
+namespace {
+std::shared_ptr<spdlog::sinks::basic_file_sink_mt> s_ProjectLogSink;
+}
 
 void Log::Init()
 {
@@ -45,6 +49,37 @@ void Log::Init()
     s_CoreLogger->set_level(spdlog::level::trace);
     s_CoreLogger->flush_on(spdlog::level::trace);
     spdlog::register_logger(s_CoreLogger);
+}
+
+void Log::SetProjectLogFile(const std::filesystem::path& path)
+{
+    auto& logger = GetCoreLogger();
+    auto sinks = logger->sinks();
+    if (s_ProjectLogSink)
+    {
+        std::erase(sinks, std::shared_ptr<spdlog::sinks::sink>(s_ProjectLogSink));
+        s_ProjectLogSink.reset();
+    }
+    if (!path.empty())
+    {
+        try
+        {
+            std::error_code ec;
+            if (path.has_parent_path())
+                std::filesystem::create_directories(path.parent_path(), ec);
+            s_ProjectLogSink =
+                std::make_shared<spdlog::sinks::basic_file_sink_mt>(
+                    Paths::ToUtf8(path), true);
+            s_ProjectLogSink->set_pattern("[%Y-%m-%d %T] [%l] %v");
+            sinks.push_back(s_ProjectLogSink);
+        }
+        catch (const std::exception& ex)
+        {
+            std::fprintf(stderr, "BINAX log: project sink init failed: %s\n", ex.what());
+        }
+    }
+    logger->sinks() = std::move(sinks);
+    logger->flush_on(spdlog::level::trace);
 }
 
 } 

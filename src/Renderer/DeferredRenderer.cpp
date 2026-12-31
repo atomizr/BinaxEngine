@@ -338,6 +338,7 @@ void DeferredRenderer::InitShaders()
     m_TAAShader     = Shader::FromFiles(lightingVert, Paths::Resolve(dir + "taa.frag"));
     m_TonemapShader = Shader::FromFiles(lightingVert, Paths::Resolve(dir + "tonemap.frag"));
     m_MotionBlurShader = Shader::FromFiles(lightingVert, Paths::Resolve(dir + "motion_blur.frag"));
+    m_LensFlareShader = Shader::FromFiles(lightingVert, Paths::Resolve(dir + "lens_flare.frag"));
     m_BloomDownShader  = Shader::FromFiles(lightingVert, Paths::Resolve(dir + "bloom_down.frag"));
     m_BloomUpShader    = Shader::FromFiles(lightingVert, Paths::Resolve(dir + "bloom_up.frag"));
      m_OutlineShader = Shader::FromFiles(
@@ -1520,6 +1521,7 @@ void DeferredRenderer::LightingPass(
     const bool useFXAA = !useTAA && fxaa.Enabled && m_FXAAShader != nullptr;
 
     uint32_t source = m_HDRFBO->GetColorAttachment(0);
+    uint32_t sourceFBO = m_HDRFBO->GetFramebufferID();
 
     const float projC = projectionMatrix[2][2];
     const float projD = projectionMatrix[3][2];
@@ -1530,6 +1532,7 @@ void DeferredRenderer::LightingPass(
     {
         ApplyTAA(targetW, targetH, cameraPosition, viewProj, invViewProj,
                  taa, source);
+        sourceFBO = m_TAAHistory[m_TAAHistoryIndex]->GetFramebufferID();
     }
 
     if (post.Enabled && post.MotionBlurEnabled &&
@@ -1537,7 +1540,14 @@ void DeferredRenderer::LightingPass(
     {
         source = ApplyMotionBlur(source, targetW, targetH, post,
                                  nearPlane, farPlane);
+        sourceFBO = m_PostFBO->GetFramebufferID();
     }
+
+    // Optical flares are camera artifacts: add them after temporal/motion
+    // resolve but before bloom and tonemapping so they stay HDR and sharp.
+    if (m_LensFlareShader)
+        RenderLensFlares(sourceFBO, targetW, targetH, lights, cameraPosition,
+                         viewMatrix, projectionMatrix);
 
     uint32_t bloomTexture = 0;
     if (post.Enabled && post.BloomEnabled &&
@@ -1674,6 +1684,109 @@ uint32_t DeferredRenderer::ApplyMotionBlur(uint32_t sourceTexture,
     glActiveTexture(GL_TEXTURE0);
 
     return m_PostFBO->GetColorAttachment(0);
+}
+
+void DeferredRenderer::RenderLensFlares(uint32_t targetFBO,
+                                        uint32_t width, uint32_t height,
+                                        const std::vector<GPULight>& lights,
+                                        const glm::vec3& cameraPosition,
+                                        const glm::mat4& viewMatrix,
+                                        const glm::mat4& projectionMatrix)
+{
+    if (width == 0 || height == 0 || lights.empty())
+        return;
+
+    std::array<glm::vec4, kMaxLensFlares> posSize{};
+    std::array<glm::vec4, kMaxLensFlares> color{};
+    std::array<glm::vec4, kMaxLensFlares> params{};
+    int flareCount = 0;
+    const glm::mat4 viewProj = projectionMatrix * viewMatrix;
+
+    for (const GPULight& light : lights)
+    {
+        if (flareCount >= kMaxLensFlares)
+            break;
+        if (!light.FlareEnabled || light.FlareIntensity <= 0.0001f)
+            continue;
+
+        const bool directional = light.LightType == GPULight::Directional;
+        glm::vec4 clip;
+        if (directional)
+        {
+            const float dirLength = glm::length(light.Direction);
+            if (dirLength < 1e-5f)
+                continue;
+            const glm::vec3 toSun = -light.Direction / dirLength;
+            clip = viewProj * glm::vec4(cameraPosition + toSun * 10000.0f, 1.0f);
+        }
+        else
+        {
+            clip = viewProj * glm::vec4(light.Position, 1.0f);
+        }
+        if (clip.w <= 1e-4f)
+            continue;
+
+        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+        if (ndc.x < -1.0f || ndc.x > 1.0f || ndc.y < -1.0f || ndc.y > 1.0f)
+            continue;
+        if (!directional && (ndc.z < -1.0f || ndc.z > 1.0f))
+            continue;
+
+        const glm::vec3 tint =
+            glm::max(light.FlareTint, glm::vec3(0.0f)) *
+            glm::max(light.Color, glm::vec3(0.0f)) * light.FlareIntensity;
+        if (tint.x + tint.y + tint.z <= 1e-5f)
+            continue;
+
+        // Directional lights are infinitely far away: use depth 1.0 so only
+        // sky pixels (or geometry that does not cover the sun) stay visible.
+        const float lightDepth = directional ? 1.0f : ndc.z * 0.5f + 0.5f;
+        posSize[flareCount] = glm::vec4(ndc.x * 0.5f + 0.5f,
+                                         ndc.y * 0.5f + 0.5f,
+                                         lightDepth,
+                                         glm::clamp(light.FlareSize, 0.1f, 8.0f));
+        color[flareCount] = glm::vec4(tint, glm::clamp(light.FlareOcclusion, 0.0f, 1.0f));
+        params[flareCount] = glm::vec4(light.FlareGhostIntensity,
+                                        light.FlareHaloIntensity,
+                                        static_cast<float>(light.FlareGhostCount),
+                                        directional ? 1.0f : 0.0f);
+        ++flareCount;
+    }
+
+    if (flareCount == 0)
+        return;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, targetFBO);
+    glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_ONE, GL_ONE);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m_GBuffer->GetDepthAttachment());
+
+    m_LensFlareShader->Bind();
+    m_LensFlareShader->SetInt("u_SceneDepth", 0);
+    m_LensFlareShader->SetVec2("u_Resolution",
+                               glm::vec2(static_cast<float>(width),
+                                         static_cast<float>(height)));
+    m_LensFlareShader->SetFloat("u_Aspect",
+                                static_cast<float>(width) / static_cast<float>(height));
+    m_LensFlareShader->SetInt("u_FlareCount", flareCount);
+    m_LensFlareShader->SetVec4Array("u_FlarePosSize", posSize.data(), kMaxLensFlares);
+    m_LensFlareShader->SetVec4Array("u_FlareColor", color.data(), kMaxLensFlares);
+    m_LensFlareShader->SetVec4Array("u_FlareParams", params.data(), kMaxLensFlares);
+    DrawFullscreenQuad();
+    m_LensFlareShader->Unbind();
+
+    glDisable(GL_BLEND);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
 }
 
 void DeferredRenderer::BuildBloom(uint32_t sourceTexture,
@@ -2854,6 +2967,7 @@ void DeferredRenderer::ReloadShaders()
     reloadSafe(m_ParticleSimShader);
     reloadSafe(m_ParticleShader);
     reloadSafe(m_MotionBlurShader);
+    reloadSafe(m_LensFlareShader);
     reloadSafe(m_BloomDownShader);
     reloadSafe(m_BloomUpShader);
     reloadSafe(m_OutlineShader);

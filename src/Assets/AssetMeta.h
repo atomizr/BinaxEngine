@@ -14,7 +14,7 @@ namespace Binax {
 // metadata and runtime APIs use this value; paths are only used to locate the
 // source file named by a metadata sidecar.
 using AssetGuid = std::string;
-inline constexpr const char* kAssetMetaExtension = ".bxmeta";
+inline constexpr const char* kAssetMetaExtension = ".bxspec";
 inline constexpr const char* kAssetProjectExtension = ".bxproj";
 inline constexpr int kAssetMetaVersion = 1;
 
@@ -46,7 +46,7 @@ bool IsImportableAssetType(AssetType type);
 enum class TextureWrap { Repeat = 0, Clamp, Mirror };
 enum class TextureFilter { Linear = 0, Nearest };
 
-// Import settings live in <source>.bxmeta.  The cache key includes this whole
+// Import settings live in <source>.bxspec.  The cache key includes this whole
 // structure, so changing a setting never reuses an artifact produced with a
 // different configuration.
 struct TextureImportSettings
@@ -82,7 +82,7 @@ struct AudioImportSettings
 
 struct AssetMeta
 {
-    std::string format = "bxmeta";
+    std::string format = "bxspec";
     int version = kAssetMetaVersion;
     AssetGuid guid;
     AssetType type = AssetType::Unknown;

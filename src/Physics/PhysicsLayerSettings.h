@@ -7,7 +7,7 @@
 
 namespace Binax
 {
-    // Project-wide physics layer configuration (resources/physics_layers.bxdata).
+// Project-wide physics layer configuration (Config/physics_layers.bxcfg).
     // Layers 0..7 are built-in: their names are fixed, but their collision
     // matrix cells can still be edited. Layers 8..31 can be renamed.
     struct PhysicsLayerSettings
@@ -39,7 +39,7 @@ namespace Binax
         std::string GetLayerName(int layer) const;
 
         // The settings used by the physics filters and the editor. Loaded once
-        // at startup from resources/physics_layers.bxdata.
+// at startup from Config/physics_layers.bxcfg.
         static PhysicsLayerSettings &Active();
     };
 

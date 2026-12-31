@@ -4,6 +4,7 @@
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <memory>
+#include <filesystem>
 
 namespace Binax {
 
@@ -11,6 +12,10 @@ class Log
 {
 public:
     static void Init();
+    // Replaces the per-project sink.  The editor always keeps its bootstrap
+    // debug.log sink; once a project is open its session log is also written
+    // to User/editor.log (the path comes from the manifest).
+    static void SetProjectLogFile(const std::filesystem::path& path);
 
     
     

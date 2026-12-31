@@ -6,7 +6,7 @@
 namespace Binax
 {
 
-// Runtime link between an entity and the .bxprefab it was instantiated from.
+// Runtime link between an entity and the .bxp it was instantiated from.
 // It is deliberately not exposed to the generic reflection inspector: prefab
 // ownership is serialized explicitly by SceneSerializer.
 struct PrefabInstanceComponent

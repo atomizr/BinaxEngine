@@ -127,6 +127,7 @@ bool PhysicsLayerSettingsSerializer::Save(const PhysicsLayerSettings &s,
 {
     using json = nlohmann::json;
     json j;
+    j["format"] = "bxcfg";
     j["version"] = PhysicsLayerSettings::Version;
 
     json names = json::array();
@@ -188,6 +189,11 @@ bool PhysicsLayerSettingsSerializer::Load(PhysicsLayerSettings &s,
     if (!j.is_object())
     {
         BINAX_LOG_WARN("PhysicsLayerSettings: '{}' is not an object", filepath);
+        return false;
+    }
+    if (j.value("format", std::string{}) != "bxcfg")
+    {
+        BINAX_LOG_WARN("PhysicsLayerSettings: '{}' is not a bxcfg document", filepath);
         return false;
     }
 

@@ -6,6 +6,7 @@
 #include "ECS/Components/MaterialComponent.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/LightComponent.h"
+#include "ECS/Components/LensFlareComponent.h"
 #include "ECS/Components/VolumetricLightShaftComponent.h"
 #include "ECS/Components/NameComponent.h"
 #include "ECS/Components/EditorCameraComponent.h"
@@ -110,6 +111,24 @@ BINAX_REFLECT(Binax::LightComponent)
 
     info.Add(&LightComponent::BiasMultiplier, "Bias Multiplier", PropertyKind::Float)
         .SetRange(0.1f, 10.0f).SetSpeed(0.05f);
+}
+
+BINAX_REFLECT(Binax::LensFlareComponent)
+{
+    info.Add(&LensFlareComponent::Enabled, "Enabled", PropertyKind::Bool);
+    info.Add(&LensFlareComponent::Intensity, "Intensity", PropertyKind::Float)
+        .SetRange(0.0f, 5.0f).SetSpeed(0.02f);
+    info.Add(&LensFlareComponent::Size, "Size", PropertyKind::Float)
+        .SetRange(0.1f, 5.0f).SetSpeed(0.02f);
+    info.Add(&LensFlareComponent::Tint, "Tint", PropertyKind::Color3);
+    info.Add(&LensFlareComponent::GhostIntensity, "Ghost Intensity", PropertyKind::Float)
+        .SetRange(0.0f, 2.0f).SetSpeed(0.02f);
+    info.Add(&LensFlareComponent::HaloIntensity, "Halo Intensity", PropertyKind::Float)
+        .SetRange(0.0f, 2.0f).SetSpeed(0.02f);
+    info.Add(&LensFlareComponent::GhostCount, "Ghost Count", PropertyKind::Int)
+        .SetRange(0.0f, 8.0f).SetSpeed(1.0f);
+    info.Add(&LensFlareComponent::Occlusion, "Occlusion", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.02f);
 }
 
 BINAX_REFLECT(Binax::VolumetricLightShaftComponent)
@@ -1004,8 +1023,9 @@ namespace Binax::Reflect
         cr.Register<Transform>("Transform");
         cr.Register<MeshComponent>("Mesh Component");
         cr.Register<MaterialComponent>("Material");
-        cr.Register<LightComponent>("Light Component");
-        cr.Register<VolumetricLightShaftComponent>("Volumetric Light Shaft");
+    cr.Register<LightComponent>("Light Component");
+    cr.Register<LensFlareComponent>("Lens Flare");
+    cr.Register<VolumetricLightShaftComponent>("Volumetric Light Shaft");
         cr.Register<CameraComponent>("Camera Component");
         cr.Register<NameComponent>("Name", true, false);
         cr.Register<EntityFlags>("EntityFlags", true, false);

@@ -2,6 +2,7 @@
 #include "Editor/AssetBrowser.h"
 #include "Editor/EditorUI.h"
 #include "Editor/MaterialPreview.h"
+#include "Assets/AssetSystem.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/MeshComponent.h"
 #include "ECS/Components/MaterialComponent.h"
@@ -151,15 +152,15 @@ AssetKind KindFromExtension(const std::string& ext)
         ext == ".bmp" || ext == ".psd" || ext == ".gif" || ext == ".hdr" ||
         ext == ".pic" || ext == ".pnm")
         return AssetKind::Texture;
-    if (ext == ".lua") return AssetKind::Script;
+    if (ext == ".bxlua") return AssetKind::Script;
     if (ext == ".wav" || ext == ".ogg" || ext == ".mp3" || ext == ".flac")
         return AssetKind::Audio;
     if (ext == ".bxanim") return AssetKind::Animation;
     if (ext == ".bxskel") return AssetKind::Skeleton;
-    if (ext == ".bxprefab") return AssetKind::Prefab;
+    if (ext == ".bxp") return AssetKind::Prefab;
     if (ext == ".bxlod") return AssetKind::LodAsset;
     if (ext == ".bxinput") return AssetKind::InputMap;
-    if (ext == ".bxlvl" || ext == ".bxdata" || ext == ".bxcontroller" || ext == ".vert" ||
+    if (ext == ".bxlvl" || ext == ".bxcfg" || ext == ".bxcontroller" || ext == ".vert" ||
         ext == ".frag" || ext == ".comp" || ext == ".geom" || ext == ".glsl")
         return AssetKind::Other;
     return AssetKind::Unknown;
@@ -217,7 +218,7 @@ const char* KindLongName(AssetKind kind)
     case AssetKind::Audio:     return "Audio clip";
     case AssetKind::Animation: return "Animation clip";
     case AssetKind::Skeleton:  return "Skeleton";
-    case AssetKind::Prefab:    return "Prefab (.bxprefab)";
+    case AssetKind::Prefab:    return "Prefab (.bxp)";
     case AssetKind::LodAsset:  return "LOD chain (.bxlod)";
     case AssetKind::InputMap:  return "Input map (.bxinput)";
     case AssetKind::Other:     return "Other asset";
@@ -1381,15 +1382,9 @@ void AssetBrowser::DrawBrowser(EditorUI& owner)
     std::error_code ec;
     if (!s.Inited)
     {
-        fs::path root = Paths::FromUtf8(Paths::Resolve("resources"));
+        fs::path root = AssetSystem::Get().GetProject().GetAssetsDir();
         if (!fs::is_directory(root, ec))
-        {
-            const fs::path exeRoot = Paths::GetExecutableDir() / "resources";
-            if (fs::is_directory(exeRoot, ec))
-                root = exeRoot;
-            else
-                root = fs::current_path(ec);
-        }
+            root = Paths::FromUtf8(Paths::Resolve("Assets"));
         const fs::path canonical = fs::weakly_canonical(root, ec);
         s.Root = ec ? fs::absolute(root, ec) : canonical;
         if (s.Root.empty())
@@ -1502,7 +1497,7 @@ void AssetBrowser::DrawBrowser(EditorUI& owner)
         std::error_code rec;
         const fs::path rel = fs::relative(s.CurrentDir, s.Root, rec);
         std::string rootLabel = Paths::ToUtf8(s.Root.filename());
-        if (rootLabel.empty()) rootLabel = "resources";
+        if (rootLabel.empty()) rootLabel = "Assets";
 
         ImGui::PushID("AssetRootCrumb");
         if (ImGui::SmallButton(rootLabel.c_str()))

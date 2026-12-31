@@ -67,7 +67,8 @@ bool AudioReverbSerializer::Save(const AudioReverbSettings& settings,
     AudioReverbSettings s = settings;
     s.Clamp();
 
-    nlohmann::json j;
+nlohmann::json j;
+    j["format"]          = "bxcfg";
     j["version"]          = kVersion;
     j["name"]             = s.Name;
     j["room"]             = s.Room;
@@ -126,7 +127,8 @@ bool AudioReverbSerializer::Load(AudioReverbSettings& settings,
         return false;
     }
 
-    if (!j.is_object() || Int(j, "version", 0) != kVersion)
+    if (!j.is_object() || j.value("format", std::string{}) != "bxcfg" ||
+        Int(j, "version", 0) != kVersion)
     {
         BINAX_LOG_ERROR("AudioReverb '{}': unsupported version", filepath);
         return false;

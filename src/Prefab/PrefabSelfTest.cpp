@@ -88,8 +88,8 @@ bool RunPrefabSelfTest()
     fs::path directory = Paths::GetExecutableDir();
     if (directory.empty())
         directory = fs::temp_directory_path();
-    const fs::path goodPath = directory / "prefab_selftest.bxprefab";
-    const fs::path badPath = directory / "prefab_selftest_bad.bxprefab";
+    const fs::path goodPath = directory / "prefab_selftest.bxp";
+    const fs::path badPath = directory / "prefab_selftest_bad.bxp";
     TemporaryFiles cleanup{{goodPath, badPath}};
 
     const std::string goodPathUtf8 = Paths::ToUtf8(goodPath);
@@ -123,7 +123,7 @@ bool RunPrefabSelfTest()
     int savedCount = 0;
     const bool saved = PrefabSerializer::SaveFromEntity(
         registry, root, goodPathUtf8, &error, &savedCount);
-    Check(saved, "save hierarchy as .bxprefab");
+    Check(saved, "save hierarchy as .bxp");
     Check(savedCount == 3, "prefab contains root and two descendants");
     Check(registry.all_of<PrefabInstanceComponent>(root) &&
               registry.all_of<PrefabInstanceComponent>(lid) &&

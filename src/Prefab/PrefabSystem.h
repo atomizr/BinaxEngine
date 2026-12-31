@@ -14,7 +14,7 @@ namespace Binax
 {
 
 // Runtime prefab API. Instantiate creates a brand-new entity hierarchy from a
-// .bxprefab file; Destroy removes the complete hierarchy of one instance.
+// .bxp file; Destroy removes the complete hierarchy of one instance.
 class PrefabSystem
 {
 public:

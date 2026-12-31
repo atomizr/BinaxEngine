@@ -129,7 +129,7 @@ bool RunPhysicsSelfTest()
     std::filesystem::path scriptPath = Paths::GetExecutableDir();
     if (scriptPath.empty())
         scriptPath = std::filesystem::temp_directory_path();
-    scriptPath /= "physics_selftest.lua";
+    scriptPath /= "physics_selftest.bxlua";
     {
         std::ofstream out(scriptPath, std::ios::binary | std::ios::trunc);
         out << kTestScript;
@@ -400,7 +400,7 @@ bool RunPhysicsSelfTest()
 
     {
         const std::filesystem::path layerPath =
-            std::filesystem::temp_directory_path() / "physics_layers_selftest.bxdata";
+            std::filesystem::temp_directory_path() / "physics_layers_selftest.bxcfg";
         const std::string layerPathStr = Paths::ToUtf8(layerPath);
         PhysicsLayerSettings saved = PhysicsLayerSettings::Active();
         saved.Names[8] = "Enemies";
@@ -411,7 +411,7 @@ bool RunPhysicsSelfTest()
         Check(PhysicsLayerSettingsSerializer::Load(loaded, layerPathStr),
               "physics layer settings load");
         Check(loaded.Names[8] == "Enemies" && loaded.Names[0] == "Default",
-              "layer names round-trip through physics_layers.bxdata");
+              "layer names round-trip through physics_layers.bxcfg");
         Check(!loaded.ShouldCollide(8, 3) && !loaded.ShouldCollide(3, 8) &&
                   loaded.ShouldCollide(8, 8),
               "collision matrix round-trips symmetrically");

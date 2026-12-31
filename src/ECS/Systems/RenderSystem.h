@@ -27,6 +27,7 @@
 #include "ECS/Components/MeshComponent.h"
 #include "ECS/Components/MaterialComponent.h"
 #include "ECS/Components/LightComponent.h"
+#include "ECS/Components/LensFlareComponent.h"
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
 #include "ECS/Components/SkinnedBoneOffset.h"
@@ -470,6 +471,19 @@ static void CollectLights(entt::registry& registry, std::vector<GPULight>& out)
         gpu.ShadowStrength = lc.ShadowStrength;
         gpu.BiasMultiplier = lc.BiasMultiplier;
         gpu.EntityId       = static_cast<uint32_t>(entity);
+
+        if (const auto* flare = registry.try_get<LensFlareComponent>(entity);
+            flare && flare->Enabled)
+        {
+            gpu.FlareEnabled        = 1;
+            gpu.FlareIntensity      = std::max(flare->Intensity, 0.0f);
+            gpu.FlareSize           = std::clamp(flare->Size, 0.1f, 8.0f);
+            gpu.FlareOcclusion      = std::clamp(flare->Occlusion, 0.0f, 1.0f);
+            gpu.FlareGhostIntensity = std::max(flare->GhostIntensity, 0.0f);
+            gpu.FlareHaloIntensity  = std::max(flare->HaloIntensity, 0.0f);
+            gpu.FlareGhostCount     = std::clamp(flare->GhostCount, 0, 8);
+            gpu.FlareTint           = glm::max(flare->Tint, glm::vec3(0.0f));
+        }
 
         switch (lc.Type)
         {

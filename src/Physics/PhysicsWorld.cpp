@@ -448,6 +448,9 @@ namespace Binax
 
         if (JPH::Factory::sInstance != nullptr)
         {
+            // Re-register cleanly when the user returns to the Project Browser
+            // and opens another project in the same process.
+            JPH::UnregisterTypes();
             delete JPH::Factory::sInstance;
             JPH::Factory::sInstance = nullptr;
         }

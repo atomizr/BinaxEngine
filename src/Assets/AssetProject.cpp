@@ -34,8 +34,8 @@ bool IsScannedSourceExtension(std::string_view extension)
         ".fbx", ".obj", ".gltf", ".glb", ".dae", ".3ds", ".stl", ".ply",
         ".blend", ".x",
         ".wav", ".ogg", ".mp3", ".flac", ".aiff",
-        ".bxmat", ".bxlvl", ".bxprefab", ".bxlod", ".bxinput",
-        ".bxdata", ".lua"
+        ".bxmat", ".bxlvl", ".bxp", ".bxlod", ".bxinput",
+        ".bxcfg", ".bxlua"
     };
     std::string ext(extension);
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
@@ -60,13 +60,14 @@ std::string AssetProject::SourceKey(const std::string& source)
 }
 
 bool AssetProject::Create(const fs::path& projectFile, const std::string& name,
-                          std::string& error)
+                          std::string& error, const std::string& description)
 {
     AssetProject project;
     project.m_Open = true;
     project.m_FilePath = fs::absolute(projectFile).lexically_normal();
     project.m_RootDir = project.m_FilePath.parent_path();
     project.m_Name = name.empty() ? project.m_RootDir.filename().string() : name;
+    project.m_Description = description;
     project.m_Guid = GenerateAssetGuid();
     std::error_code ec;
     fs::create_directories(project.m_RootDir, ec);
@@ -129,19 +130,64 @@ bool AssetProject::Load(const fs::path& projectFile, std::string& error)
     parsed.m_FilePath = absolute;
     parsed.m_RootDir = absolute.parent_path();
     parsed.m_Name = json["project"].value("name", std::string("Untitled Project"));
+    parsed.m_Description = json["project"].value("description", std::string{});
     parsed.m_Guid = json["project"].value("guid", std::string{});
     if (!IsValidAssetGuid(parsed.m_Guid))
         parsed.m_Guid = GenerateAssetGuid();
 
+    auto safePath = [](const nlohmann::json& object, const char* key,
+                       const std::string& fallback) {
+        std::string value = object.value(key, fallback);
+        std::replace(value.begin(), value.end(), '\\', '/');
+        const fs::path check = Paths::FromUtf8(value);
+        if (value.empty() || check.is_absolute() || check.has_root_name() ||
+            check.has_root_directory())
+            return fallback;
+        for (const auto& part : check)
+            if (part == "..")
+                return fallback;
+        return value;
+    };
     if (json.contains("paths") && json["paths"].is_object())
+    {
+        const auto& paths = json["paths"];
         parsed.m_ImportCacheRelative =
-            json["paths"].value("importCache", std::string(".binax/cache/import"));
+            safePath(paths, "importCache", "Cache/Imported");
+        parsed.m_AssetsRelative = safePath(paths, "assets", "Assets");
+        parsed.m_ConfigRelative = safePath(paths, "config", "Config");
+        parsed.m_CacheRelative = safePath(paths, "cache", "Cache");
+        parsed.m_UserRelative = safePath(paths, "user", "User");
+        parsed.m_BuildRelative = safePath(paths, "build", "Build");
+        parsed.m_LayoutRelative =
+            safePath(paths, "layout", parsed.m_UserRelative + "/layout.ini");
+        parsed.m_LogRelative =
+            safePath(paths, "log", parsed.m_UserRelative + "/editor.log");
+    }
     if (json.contains("settings") && json["settings"].is_object())
     {
         parsed.m_HotReloadEnabled = json["settings"].value("hotReloadEnabled", true);
         parsed.m_HotReloadInterval =
             std::clamp(json["settings"].value("hotReloadIntervalSeconds", 1.0f),
                        0.1f, 60.0f);
+    }
+    if (parsed.m_AssetsRelative == "resources" ||
+        parsed.m_ImportCacheRelative.rfind(".binax", 0) == 0)
+    {
+        error = "legacy project layout (resources/ / .binax/) is not loaded by "
+                "the runtime; import the project through Binax Project Browser "
+                "so ProjectMigration can convert it";
+        return false;
+    }
+    {
+        std::error_code layoutEc;
+        if (!fs::is_directory(parsed.m_RootDir / Paths::FromUtf8(parsed.m_AssetsRelative),
+                              layoutEc) &&
+            fs::is_directory(parsed.m_RootDir / "resources", layoutEc))
+        {
+            error = "legacy project layout (resources/) is not loaded by the "
+                    "runtime; import the project through Binax Project Browser";
+            return false;
+        }
     }
 
     for (const auto& [guid, assetJson] : json["assets"].items())
@@ -218,6 +264,7 @@ bool AssetProject::Save(std::string& error) const
         {"version", 1},
         {"project", {
             {"name", m_Name},
+            {"description", m_Description},
             {"guid", m_Guid}
         }},
         {"engine", {
@@ -225,7 +272,14 @@ bool AssetProject::Save(std::string& error) const
             {"version", "1.0.0"}
         }},
         {"paths", {
-            {"importCache", m_ImportCacheRelative}
+            {"assets", m_AssetsRelative},
+            {"config", m_ConfigRelative},
+            {"cache", m_CacheRelative},
+            {"user", m_UserRelative},
+            {"build", m_BuildRelative},
+            {"importCache", m_ImportCacheRelative},
+            {"layout", m_LayoutRelative},
+            {"log", m_LogRelative}
         }},
         {"settings", {
             {"hotReloadEnabled", m_HotReloadEnabled},
@@ -268,6 +322,41 @@ bool AssetProject::Save(std::string& error) const
 fs::path AssetProject::GetCacheDir() const
 {
     return (m_RootDir / Paths::FromUtf8(m_ImportCacheRelative)).lexically_normal();
+}
+
+fs::path AssetProject::GetAssetsDir() const
+{
+    return (m_RootDir / Paths::FromUtf8(m_AssetsRelative)).lexically_normal();
+}
+
+fs::path AssetProject::GetConfigDir() const
+{
+    return (m_RootDir / Paths::FromUtf8(m_ConfigRelative)).lexically_normal();
+}
+
+fs::path AssetProject::GetUserDir() const
+{
+    return (m_RootDir / Paths::FromUtf8(m_UserRelative)).lexically_normal();
+}
+
+fs::path AssetProject::GetBuildDir() const
+{
+    return (m_RootDir / Paths::FromUtf8(m_BuildRelative)).lexically_normal();
+}
+
+fs::path AssetProject::GetImportedCacheDir() const
+{
+    return GetCacheDir();
+}
+
+fs::path AssetProject::GetLayoutFile() const
+{
+    return (m_RootDir / Paths::FromUtf8(m_LayoutRelative)).lexically_normal();
+}
+
+fs::path AssetProject::GetLogFile() const
+{
+    return (m_RootDir / Paths::FromUtf8(m_LogRelative)).lexically_normal();
 }
 
 void AssetProject::SetHotReload(bool enabled, float intervalSeconds)
@@ -463,7 +552,7 @@ bool AssetProject::Refresh(std::string& error, std::vector<AssetGuid>* added)
         return false;
     }
     if (added) added->clear();
-    const fs::path resources = m_RootDir / "resources";
+    const fs::path resources = GetAssetsDir();
     std::error_code ec;
     if (!fs::is_directory(resources, ec) || ec)
         return true;

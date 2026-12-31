@@ -273,6 +273,10 @@ void Shader::SetMat4Array(const std::string& name, const glm::mat4* mats, int co
 {
     glUniformMatrix4fv(GetUniformLocation(name + "[0]"), count, GL_FALSE, &mats[0][0][0]);
 }
+void Shader::SetVec4Array(const std::string& name, const glm::vec4* vals, int count)
+{
+    glUniform4fv(GetUniformLocation(name + "[0]"), count, &vals[0].x);
+}
 void Shader::SetFloatArray(const std::string& name, const float* vals, int count)
 {
     glUniform1fv(GetUniformLocation(name + "[0]"), count, vals);

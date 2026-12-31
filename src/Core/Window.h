@@ -18,6 +18,7 @@ public:
         uint32_t Height = 1080;
         bool VSync = true;
         bool Resizable = true;
+        bool Centered = true;
     };
 
     Window(const Props& props);
@@ -30,6 +31,11 @@ public:
     void SwapBuffers();
     void SetVSync(bool enabled);
     void ToggleFullscreen();
+    void Maximize();
+    // Restore a normal (non-maximized, non-fullscreen) client window and center
+    // it on the primary monitor.  Used when returning to the Project Browser.
+    void RestoreWindowed(uint32_t width, uint32_t height);
+    void CenterOnPrimaryMonitor();
     bool IsFullscreen() const { return m_Fullscreen; }
     bool ShouldClose() const;
     void SetShouldClose(bool flag);

@@ -83,6 +83,9 @@
 #include "ECS/Systems/PlayerCameraSystem.h"
 #include "Scripting/ScriptEngine.h"
 #include "Scripting/ScriptSystem.h"
+#include "Project/ProjectBrowser.h"
+#include "Project/ProjectManager.h"
+#include "Project/ProjectLayout.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -96,63 +99,6 @@
 
 namespace
 {
-
-    std::filesystem::path FindDefaultProjectFile()
-    {
-        std::error_code ec;
-        const std::filesystem::path cwd = std::filesystem::current_path(ec);
-        const std::filesystem::path exeDir = Binax::Paths::GetExecutableDir();
-        const auto project = [](const std::filesystem::path& dir) {
-            return dir / "binax.bxproj";
-        };
-        const auto hasResources = [](const std::filesystem::path& dir) {
-            std::error_code rec;
-            return !dir.empty() &&
-                   std::filesystem::is_directory(dir / "resources", rec) && !rec;
-        };
-
-        // A project opened from the workspace wins.  When the editor is
-        // launched by double-clicking the executable, use the copy beside it.
-        if (std::filesystem::exists(project(cwd), ec) && !ec)
-            return project(cwd);
-        if (std::filesystem::exists(project(exeDir), ec) && !ec)
-            return project(exeDir);
-        if (hasResources(cwd))
-            return project(cwd);
-        if (hasResources(exeDir))
-            return project(exeDir);
-        return project(cwd.empty() ? exeDir : cwd);
-    }
-
-    void OpenStartupAssetProject()
-    {
-        auto& assets = Binax::AssetSystem::Get();
-        const std::filesystem::path projectFile = FindDefaultProjectFile();
-        std::string error;
-        const bool existed = std::filesystem::exists(projectFile);
-        if (!existed)
-        {
-            if (!Binax::AssetSystem::CreateProject(projectFile, "Binax Engine", error))
-            {
-                BINAX_LOG_ERROR("AssetSystem: could not create project '{}': {}",
-                                Binax::Paths::ToUtf8(projectFile), error);
-                return;
-            }
-        }
-        if (!assets.OpenProject(projectFile, error))
-        {
-            BINAX_LOG_ERROR("AssetSystem: could not open project '{}': {}",
-                            Binax::Paths::ToUtf8(projectFile), error);
-            return;
-        }
-        if (!existed)
-        {
-            if (!assets.RefreshProject(error))
-                BINAX_LOG_WARN("AssetSystem: initial project scan: {}", error);
-            if (!assets.SaveProject(error))
-                BINAX_LOG_WARN("AssetSystem: could not save new project: {}", error);
-        }
-    }
 
     entt::entity CreateEditorCameraEntity(entt::registry &registry, float aspect)
     {
@@ -388,6 +334,21 @@ int main(int argc, char** argv)
         argc > 1 && std::strcmp(argv[1], "--selftest-physics") == 0;
     const bool animatorSelfTest =
         argc > 1 && std::strcmp(argv[1], "--selftest-animator") == 0;
+    std::string startupProject;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--project") == 0)
+        {
+            if (i + 1 < argc)
+                startupProject = argv[++i];
+            break;
+        }
+        if (std::strncmp(argv[i], "--project=", 10) == 0)
+        {
+            startupProject = argv[i] + 10;
+            break;
+        }
+    }
 #ifdef _WIN32
     if (!prefabSelfTest && !assetSelfTest && !physicsSelfTest && !animatorSelfTest)
     {
@@ -406,19 +367,18 @@ int main(int argc, char** argv)
         return Binax::RunPhysicsSelfTest() ? 0 : 1;
     if (animatorSelfTest)
         return Binax::RunAnimatorControllerSelfTest() ? 0 : 1;
-    Binax::InputActions::Get().LoadDefault();
     BINAX_LOG_INFO("Binax Engine Starting...");
     Binax::JobSystem::Get().Init();
-    OpenStartupAssetProject();
 
     int exitCode = 0;
     try
     {
         Binax::Window::Props props;
         props.Title = "Binax Engine";
-        props.Width = 1920;
-        props.Height = 1080;
+        props.Width = 1280;
+        props.Height = 720;
         props.VSync = true;
+        props.Centered = true;
 
         Binax::Window window(props);
         Binax::Input::SetWindow(window.GetGLFWWindow());
@@ -454,6 +414,46 @@ int main(int argc, char** argv)
                            major, minor);
         }
 
+        // The only entry into the editor is an explicit project choice: either
+        // --project "<path>.bxproj" or the Binax Project Browser.  The browser
+        // and the editor each own their ImGui context, so returning to the
+        // browser really closes the project instead of leaving project globals
+        // behind in a second editor session.
+        std::string pendingProject = startupProject;
+        bool showBrowser = pendingProject.empty();
+        std::string browserMessage;
+        for (;;)
+        {
+            if (showBrowser)
+            {
+                window.RestoreWindowed(1280, 720);
+                std::string selected;
+                {
+                    Binax::ProjectBrowser browser(window, browserMessage);
+                    selected = browser.Run();
+                }
+                browserMessage.clear();
+                if (selected.empty())
+                    break;
+                pendingProject = std::move(selected);
+            }
+
+            std::string openError;
+            if (!Binax::ProjectManager::Get().OpenProject(pendingProject, openError))
+            {
+                BINAX_LOG_ERROR("ProjectManager: could not open '{}': {}",
+                                pendingProject, openError);
+                browserMessage = openError;
+                pendingProject.clear();
+                showBrowser = true;
+                continue;
+            }
+            showBrowser = false;
+            pendingProject.clear();
+            window.Maximize();
+            Binax::InputActions::Get().LoadDefault();
+            iam_clip_init();
+
         Binax::PhysicsLayerSettingsSerializer::Load(
             Binax::PhysicsLayerSettings::Active(),
             Binax::Paths::Resolve(Binax::AssetFiles::kPhysicsLayersFile));
@@ -486,7 +486,7 @@ int main(int argc, char** argv)
             {
                 Binax::LightingSettingsSerializer::Load(lightingSettings, oldPath);
                 Binax::LightingSettingsSerializer::Save(lightingSettings, newPath);
-                BINAX_LOG_INFO("Migrated shadows.bxdata -> lighting.bxdata");
+                BINAX_LOG_INFO("Migrated shadows.bxcfg -> lighting.bxcfg");
             }
             else
             {
@@ -610,7 +610,7 @@ int main(int argc, char** argv)
             }
 
             const std::string bakePath =
-                Binax::Paths::Resolve("resources/reflection_bakes.bxbake");
+                Binax::Paths::Resolve(Binax::AssetFiles::kReflectionBakesFile);
 
             uint32_t expectedProbes = 0;
             for (auto e : view)
@@ -801,7 +801,7 @@ int main(int argc, char** argv)
                 if (ImGui::Checkbox("Lua Auto Hot-Reload", &autoReload))
                     Binax::ScriptSystem::SetAutoReload(autoReload);
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Watch .lua files on disk and restart changed scripts during Play\n"
+                    ImGui::SetTooltip("Watch .bxlua files on disk and restart changed scripts during Play\n"
                                       "Check runs every 0.5 s, inspector values are preserved");
             }
 
@@ -831,7 +831,8 @@ int main(int argc, char** argv)
 
         glClearColor(0.08f, 0.08f, 0.10f, 1.0f);
 
-        while (!window.ShouldClose())
+        bool backToBrowser = false;
+        while (!window.ShouldClose() && !backToBrowser)
         {
             timer.Update();
             float delta = timer.GetDelta();
@@ -1115,7 +1116,7 @@ int main(int argc, char** argv)
                 if (editorUI.ConsumePendingSaveProbes())
                 {
                     const std::string bakePath =
-                        Binax::Paths::Resolve("resources/reflection_bakes.bxbake");
+                        Binax::Paths::Resolve(Binax::AssetFiles::kReflectionBakesFile);
                     if (Binax::ReflectionProbeLibrary::Get().SaveToFile(bakePath))
                         BINAX_LOG_INFO("Baked reflections saved to '{}'", bakePath);
                     else
@@ -1194,8 +1195,15 @@ int main(int argc, char** argv)
             }
 
             window.SwapBuffers();
+            if (editorUI.ConsumeReturnToProjectBrowser())
+            {
+                // EditorUI::SaveLayout runs in its destructor as well, before
+                // the project-global paths and ImGui context disappear.
+                backToBrowser = true;
+            }
         }
 
+        editorUI.SaveLayout();
         BINAX_LOG_INFO("Shutting down...");
         Binax::ScriptSystem::Reset(registry);
         Binax::ScriptEngine::Get().Shutdown();
@@ -1209,7 +1217,7 @@ int main(int argc, char** argv)
         Binax::SkeletonLibrary::Get().Clear();
         Binax::AnimationLibrary::Get().Clear();
         Binax::AnimatorControllerLibrary::Get().Clear();
-        Binax::AssetSystem::Get().Shutdown();
+        Binax::ProjectManager::Get().CloseProject();
         Binax::AssetRegistry::Get().Clear();
         Binax::MaterialLibrary::Get().Clear();
 
@@ -1218,7 +1226,7 @@ int main(int argc, char** argv)
             if (lib.GetCount() > 0)
             {
                 const std::string bakePath =
-                    Binax::Paths::Resolve("resources/reflection_bakes.bxbake");
+                    Binax::Paths::Resolve(Binax::AssetFiles::kReflectionBakesFile);
                 lib.SaveToFile(bakePath);
             }
             lib.Clear();
@@ -1227,6 +1235,14 @@ int main(int argc, char** argv)
         Binax::LodLibrary::Get().Clear();
         Binax::MeshLibrary::Get().Clear();
         iam_clip_shutdown();
+
+        if (backToBrowser && !window.ShouldClose())
+        {
+            showBrowser = true;
+            continue;
+        }
+        break;
+        } // for (;;) project sessions
     }
     catch (const std::exception &e)
     {

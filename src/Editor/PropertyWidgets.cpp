@@ -512,9 +512,9 @@ bool PropertyWidgets::Draw(void* obj, const PropertyInfo& prop)
             const bool isLua = (prop.AssetType == "Lua");
             std::vector<std::string> exts;
             if (isReverb)
-                exts = {".bxdata"};
+                exts = {".bxcfg"};
             else if (isLua)
-                exts = {".lua"};
+                exts = {".bxlua"};
             else if (isAudio)
                 exts = {".wav", ".mp3", ".ogg", ".flac"};
             else

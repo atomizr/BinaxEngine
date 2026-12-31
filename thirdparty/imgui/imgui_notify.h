@@ -32,7 +32,7 @@
 #define NOTIFY_FADE_IN_OUT_TIME     150         // Fade in and out duration
 #define NOTIFY_DEFAULT_DISMISS      3000        // Auto dismiss after X ms
 #define NOTIFY_OPACITY              1.0f        // 0-1 Toast opacity
-#define NOTIFY_TOAST_FLAGS          ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing
+#define NOTIFY_TOAST_FLAGS          ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings
 
 #define NOTIFY_USE_SEPARATOR
 

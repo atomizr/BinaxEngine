@@ -51,7 +51,7 @@ std::filesystem::path ImportCache::EntryPath(const std::filesystem::path& cacheR
                                              const std::string& cacheKey)
 {
     return cacheRoot / Paths::FromUtf8(guid) /
-           Paths::FromUtf8(cacheKey + ".bximport");
+           Paths::FromUtf8(cacheKey + ".bxc");
 }
 
 ImportCache::ReadResult ImportCache::Read(const std::filesystem::path& cacheRoot,

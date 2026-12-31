@@ -144,6 +144,11 @@ set(SOURCES
     src/Scripting/ScriptEngine.cpp
     src/Scripting/ScriptBindings.cpp
     src/Scripting/ScriptSystem.cpp
+    src/Project/ProjectLayout.cpp
+    src/Project/ProjectManager.cpp
+    src/Project/ProjectMigration.cpp
+    src/Project/ProjectBrowser.cpp
+    src/Utils/PlatformDialogs.cpp
 
     ${THIRDPARTY_DIR}/glad/src/glad.c
     ${THIRDPARTY_DIR}/imgui/imgui.cpp
@@ -217,6 +222,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 if (WIN32)
     target_compile_definitions(${PROJECT_NAME} PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_options(${PROJECT_NAME} PRIVATE /utf-8)
+    target_link_libraries(${PROJECT_NAME} comdlg32 shell32 ole32)
 endif()
 
 set(GLFW_LIB_DIR ${THIRDPARTY_DIR}/glfw/lib-vc2022)
@@ -263,6 +269,26 @@ if (EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
     )
 else()
     message(WARNING "shaders/ not found next to CMakeLists.txt — runtime will fail to load GLSL")
+endif()
+
+if (EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/resources)
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/resources
+            $<TARGET_FILE_DIR:${PROJECT_NAME}>/resources
+        COMMENT "Copying engine resources to output directory"
+    )
+endif()
+
+if (EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/templates)
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/templates
+            $<TARGET_FILE_DIR:${PROJECT_NAME}>/templates
+        COMMENT "Copying project templates to output directory"
+    )
+else()
+    message(WARNING "templates/ not found next to CMakeLists.txt — Create Project will have no templates")
 endif()
 
 if(MSVC)

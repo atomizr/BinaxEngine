@@ -22,9 +22,21 @@ struct GPULight
     float _pad0 = 0.0f;
     float _pad1 = 0.0f;
     uint32_t EntityId     = 0xFFFFFFFFu;   // owning ECS entity (CPU-side only)
+
+    // Optional LensFlareComponent data (CPU-side only; the deferred renderer
+    // uploads compact screen-space arrays to the flare pass).
+    int       FlareEnabled       = 0;
+    float     FlareIntensity     = 0.0f;
+    float     FlareSize          = 1.0f;
+    float     FlareOcclusion     = 1.0f;
+    float     FlareGhostIntensity = 0.0f;
+    float     FlareHaloIntensity  = 0.0f;
+    int       FlareGhostCount     = 0;
+    glm::vec3 FlareTint           = glm::vec3(1.0f);
 };
 
 constexpr int kMaxLights          = 32;
+constexpr int kMaxLensFlares      = 16;
 constexpr int kMaxSpotShadows     = 4;
 constexpr int kMaxPointShadows    = 2;
 

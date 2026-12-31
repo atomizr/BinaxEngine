@@ -992,15 +992,23 @@ struct AssetSystem::Impl
 
     Impl()
     {
-        // One worker is enough for small projects; a second lets a model and a
-        // texture import concurrently without starving the main/render thread.
-        for (int i = 0; i < 2; ++i)
-            workers.emplace_back([this]() { WorkerLoop(); });
+        StartWorkers();
     }
 
     ~Impl()
     {
         StopWorkers();
+    }
+
+    void StartWorkers()
+    {
+        if (!workers.empty())
+            return;
+        stopWorkers = false;
+        // One worker is enough for small projects; a second lets a model and a
+        // texture import concurrently without starving the main/render thread.
+        for (int i = 0; i < 2; ++i)
+            workers.emplace_back([this]() { WorkerLoop(); });
     }
 
     void WorkerLoop()
@@ -1373,7 +1381,7 @@ struct AssetSystem::Impl
             {
                 FailRecord(*record, MakeError(guid, record->asset.source, "AIE_META_INVALID",
                                               "metadata", metaError,
-                                              "Fix or delete the .bxmeta sidecar; a missing sidecar is recreated with the project GUID.",
+                                              "Fix or delete the .bxspec sidecar; a missing sidecar is recreated with the project GUID.",
                                               record->revision),
                            reload);
                 return true;
@@ -1386,7 +1394,7 @@ struct AssetSystem::Impl
         if (!ValidateDependencies(guid, visiting, done, code, message))
         {
             std::string hint = code == "AIE_DEPENDENCY_CYCLE"
-                ? "Remove one of the dependency edges in the asset's .bxmeta."
+                ? "Remove one of the dependency edges in the asset's .bxspec."
                 : "Restore the referenced asset or remove the stale dependency GUID.";
             FailRecord(*record, MakeError(guid, record->asset.source, code, "dependencies",
                                           message, hint, record->revision), reload);
@@ -1669,7 +1677,7 @@ struct AssetSystem::Impl
                     newMeta.guid != record->asset.guid || newMeta.type != record->asset.type)
                 {
                     if (metaError.empty())
-                        metaError = "GUID or type in the edited .bxmeta no longer matches the project";
+                        metaError = "GUID or type in the edited .bxspec no longer matches the project";
                     record->loadedMeta = metaNow;
                     FailRecord(*record, MakeError(
                         guid, record->asset.source, "AIE_META_INVALID", "metadata.hotreload",
@@ -1720,6 +1728,9 @@ AssetSystem::~AssetSystem()
 bool AssetSystem::OpenProject(const std::filesystem::path& projectFile, std::string& error)
 {
     m_Impl->ClearRuntimeState();
+    // The editor can return to the Project Browser and open another project.
+    // Shutdown() stops the import threads, so recreate them for the new session.
+    m_Impl->StartWorkers();
     m_Impl->project = AssetProject{};
     if (!m_Impl->project.Load(projectFile, error))
         return false;
@@ -1735,7 +1746,7 @@ bool AssetSystem::OpenProject(const std::filesystem::path& projectFile, std::str
         {
             record.error = MakeError(asset.guid, asset.source, "AIE_META_INVALID",
                                      "metadata", metaError,
-                                     "Fix or delete the .bxmeta sidecar, then request the asset again.");
+                                     "Fix or delete the .bxspec sidecar, then request the asset again.");
             record.hasError = true;
         }
         record.loadedSource = StatFile(record.sourcePath);
@@ -1784,7 +1795,7 @@ bool AssetSystem::RefreshProject(std::string& error)
         {
             record.error = MakeError(asset.guid, asset.source, "AIE_META_INVALID",
                                      "metadata", metaError,
-                                     "Fix or delete the .bxmeta sidecar, then request the asset again.");
+                                     "Fix or delete the .bxspec sidecar, then request the asset again.");
             record.hasError = true;
         }
         record.loadedSource = StatFile(record.sourcePath);

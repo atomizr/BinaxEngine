@@ -44,6 +44,7 @@ glm::vec3 V3(const json& j, const char* k, glm::vec3 d) {
 bool LightingSettingsSerializer::Save(const LightingSettings& s, const std::string& filepath)
 {
     json j;
+    j["format"]             = "bxcfg";
     j["version"]            = LightingSettings::kVersion;
     j["enabled"]            = s.Enabled;
     j["cascadeCount"]       = s.CascadeCount;
@@ -91,6 +92,10 @@ bool LightingSettingsSerializer::Load(LightingSettings& s, const std::string& fi
 
     if (!j.is_object()) {
         BINAX_LOG_WARN("LightingSettings: '{}' is not an object", filepath);
+        return false;
+    }
+    if (j.value("format", std::string{}) != "bxcfg") {
+        BINAX_LOG_WARN("LightingSettings: '{}' is not a bxcfg document", filepath);
         return false;
     }
 

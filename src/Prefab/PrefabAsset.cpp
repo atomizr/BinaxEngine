@@ -83,7 +83,7 @@ const PrefabEntityData* PrefabAsset::FindEntity(int id) const
 nlohmann::json PrefabAsset::ToJson() const
 {
     nlohmann::json root;
-    root["format"] = "bxprefab";
+    root["format"] = "bxp";
     root["version"] = kVersion;
     root["name"] = Name;
     root["root"] = kRootId;
@@ -109,9 +109,9 @@ bool PrefabAsset::ParseFromJson(const nlohmann::json& root, std::string* error)
         SetError(error, "prefab root must be a JSON object");
         return false;
     }
-    if (root.value("format", std::string{}) != "bxprefab")
+    if (root.value("format", std::string{}) != "bxp")
     {
-        SetError(error, "expected format \"bxprefab\"");
+        SetError(error, "expected format \"bxp\"");
         return false;
     }
     const auto versionIt = root.find("version");

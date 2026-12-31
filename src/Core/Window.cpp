@@ -2,6 +2,7 @@
 #include "Input.h"
 #include "../Utils/Log.h"
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <stdexcept>
 
 namespace Binax {
@@ -45,6 +46,8 @@ Window::Window(const Props& props)
 
     Input::Init();
     SetEventCallbacks();
+    if (props.Centered)
+        CenterOnPrimaryMonitor();
 
     BINAX_LOG_INFO("Window created: {} x {}", m_Width, m_Height);
 }
@@ -110,6 +113,53 @@ void Window::Update()
 void Window::SwapBuffers()
 {
     glfwSwapBuffers(m_Window);
+}
+
+void Window::CenterOnPrimaryMonitor()
+{
+    if (!m_Window || m_Fullscreen)
+        return;
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    if (!monitor)
+        return;
+    int workX = 0, workY = 0, workW = 0, workH = 0;
+    glfwGetMonitorWorkarea(monitor, &workX, &workY, &workW, &workH);
+    int windowW = 0, windowH = 0;
+    glfwGetWindowSize(m_Window, &windowW, &windowH);
+    if (workW <= 0 || workH <= 0)
+        return;
+    const int x = workX + std::max(0, (workW - windowW) / 2);
+    const int y = workY + std::max(0, (workH - windowH) / 2);
+    glfwSetWindowPos(m_Window, x, y);
+}
+
+void Window::Maximize()
+{
+    if (!m_Window || m_Fullscreen)
+        return;
+    glfwMaximizeWindow(m_Window);
+}
+
+void Window::RestoreWindowed(uint32_t width, uint32_t height)
+{
+    if (!m_Window)
+        return;
+    if (m_Fullscreen)
+    {
+        glfwSetWindowMonitor(m_Window, nullptr, 0, 0,
+                             static_cast<int>(width), static_cast<int>(height), 0);
+        m_Fullscreen = false;
+    }
+    else
+    {
+        glfwRestoreWindow(m_Window);
+        glfwSetWindowSize(m_Window, static_cast<int>(width), static_cast<int>(height));
+    }
+    m_Width = width;
+    m_Height = height;
+    m_WindowedWidth = width;
+    m_WindowedHeight = height;
+    CenterOnPrimaryMonitor();
 }
 
 void Window::SetVSync(bool enabled)

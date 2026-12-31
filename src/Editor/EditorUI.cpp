@@ -14,6 +14,7 @@
 #include "ECS/Components/MeshComponent.h"
 #include "ECS/Components/MaterialComponent.h"
 #include "ECS/Components/LightComponent.h"
+#include "ECS/Components/LensFlareComponent.h"
 #include "ECS/Components/VolumetricLightShaftComponent.h"
 #include "ECS/Components/CameraComponent.h"
 #include "ECS/Components/NameComponent.h"
@@ -66,6 +67,7 @@
 #include "Serialization/MaterialSerializer.h"
 #include "Serialization/PostProcessSerializer.h"
 #include "Utils/AssetPaths.h"
+#include "Project/ProjectLayout.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/matrix_decompose.hpp>
@@ -286,7 +288,7 @@ bool DrawInspectorAssetImportSettings(const std::string& assetPath)
     AssetMeta meta;
     if (!info.metaValid || !system.GetMeta(info.asset.guid, meta))
     {
-        ImGui::TextWrapped("Metadata is unavailable. Fix the .bxmeta sidecar first.");
+        ImGui::TextWrapped("Metadata is unavailable. Fix the .bxspec sidecar first.");
         return true;
     }
 
@@ -325,7 +327,6 @@ EditorUI::EditorUI(GLFWwindow* window, entt::registry& registry)
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = "binax_layout.ini";
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigWindowsMoveFromTitleBarOnly = true;
 
@@ -335,6 +336,18 @@ EditorUI::EditorUI(GLFWwindow* window, entt::registry& registry)
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 460");
 
+    std::string layoutError;
+    const std::filesystem::path layoutPath =
+        AssetSystem::Get().GetProject().GetLayoutFile();
+    m_LayoutFilePath = Paths::ToUtf8(layoutPath);
+    if (!ProjectLayout::PrepareFile(layoutPath, layoutError))
+        BINAX_LOG_WARN("Editor layout: {}", layoutError);
+    // PrepareFile writes the shipped default only when the file is missing and
+    // strips legacy transient sections from an existing file.  From here on
+    // ImGui owns the standard timer autosave through io.IniFilename.
+    io.IniFilename = m_LayoutFilePath.c_str();
+    ImGui::LoadIniSettingsFromDisk(m_LayoutFilePath.c_str());
+
     InitComponentFactory();
 
     ResetUndo();
@@ -342,9 +355,24 @@ EditorUI::EditorUI(GLFWwindow* window, entt::registry& registry)
 
 EditorUI::~EditorUI()
 {
+    SaveLayout();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
+}
+
+void EditorUI::SaveLayout()
+{
+    if (!ImGui::GetCurrentContext() || m_LayoutFilePath.empty())
+        return;
+    // Standard ImGui save (io.IniFilename points at m_LayoutFilePath), then
+    // strip transient sections that may have survived in an older file.  New
+    // transient windows carry NoSavedSettings, so timer autosaves stay clean.
+    ImGui::SaveIniSettingsToDisk(m_LayoutFilePath.c_str());
+    std::string error;
+    if (!ProjectLayout::PrepareFile(Paths::FromUtf8(m_LayoutFilePath), error))
+        BINAX_LOG_WARN("Editor layout: {}", error);
+    ImGui::GetIO().WantSaveIniSettings = false;
 }
 
 void EditorUI::InitComponentFactory()
@@ -508,7 +536,8 @@ void EditorUI::DrawPrefabSaveDialog()
     }
 
     if (!ImGui::BeginPopupModal(kPopup, nullptr,
-                                ImGuiWindowFlags_AlwaysAutoResize))
+                                ImGuiWindowFlags_AlwaysAutoResize |
+                                ImGuiWindowFlags_NoSavedSettings))
     {
         if (!ImGui::IsPopupOpen(kPopup))
             s_Entity = entt::null;
@@ -549,9 +578,9 @@ void EditorUI::DrawPrefabSaveDialog()
         stem = "Prefab";
 
     const std::filesystem::path resourcesDir =
-        Paths::FromUtf8(Paths::Resolve("resources"));
+        Paths::FromUtf8(Paths::Resolve(AssetFiles::kPrefabsDir));
     const std::filesystem::path targetPath =
-        resourcesDir / "prefabs" / (stem + ".bxprefab");
+        resourcesDir / (stem + ".bxp");
     ImGui::TextDisabled("File: %s", Paths::ToUtf8(targetPath).c_str());
 
     std::error_code ec;
@@ -2113,6 +2142,9 @@ void EditorUI::DrawHierarchy()
         {
             if (ImGui::MenuItem("Save", "Ctrl+S")) SaveScene();
             if (ImGui::MenuItem("Load", "Ctrl+O")) LoadScene();
+            ImGui::Separator();
+            if (ImGui::MenuItem("Return to Binax Project Browser"))
+                m_ReturnToProjectBrowserRequested = true;
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Settings"))
@@ -2237,7 +2269,7 @@ void EditorUI::DrawHierarchy()
         InvalidateHierarchyCache();
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Hot-reload all .lua scripts in the scene (keeps inspector values)");
+        ImGui::SetTooltip("Hot-reload all .bxlua scripts in the scene (keeps inspector values)");
     ImGui::SameLine();
     {
         const bool sim = PhysicsWorld::Get().IsSimulating();
@@ -2912,7 +2944,7 @@ void EditorUI::DrawInspector()
             ImGui::Separator();
             if (sc.ScriptPath.empty())
             {
-                ImGui::TextDisabled("No script assigned - pick a .lua file");
+                ImGui::TextDisabled("No script assigned - pick a .bxlua file");
             }
             else
             {
@@ -2943,7 +2975,7 @@ void EditorUI::DrawInspector()
                     }
                 }
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Re-read the .lua file and refresh public fields (keeps matching values)");
+                    ImGui::SetTooltip("Re-read the .bxlua file and refresh public fields (keeps matching values)");
                 if (!sc.Properties.empty())
                 {
                     ImGui::Separator();
@@ -3000,7 +3032,7 @@ void EditorUI::DrawInspector()
             auto& rp = m_Registry.get<ReflectionProbeComponent>(m_SelectedEntity);
             auto& lib = ReflectionProbeLibrary::Get();
 
-            const std::string bakePath = Paths::Resolve("resources/reflection_bakes.bxbake");
+        const std::string bakePath = Paths::Resolve(AssetFiles::kReflectionBakesFile);
 
             ImGui::Text("Slot %u / %u", rp.ProbeIndex, lib.GetCount());
             ImGui::SameLine();
@@ -4006,7 +4038,7 @@ void EditorUI::OpenInputMapEditor()
         else
         {
             m_InputMapEditing = InputActionMap{};
-            m_InputMapPath = "resources/new_input.bxinput";
+            m_InputMapPath = "Config/new_input.bxinput";
             m_InputMapError.clear();
             m_InputMapLoaded = true;
             m_InputMapDirty = true;
@@ -4137,7 +4169,7 @@ void EditorUI::OpenAnimatorControllerEditor()
     {
         m_AnimatorControllerEditing = AnimatorController{};
         m_AnimatorControllerEditing.Name = "New Controller";
-        m_AnimatorControllerPath = "resources/controllers/new_controller.bxcontroller";
+        m_AnimatorControllerPath = std::string(AssetFiles::kControllersDir) + "/new_controller.bxcontroller";
         m_AnimatorControllerState = 0;
         m_AnimatorControllerDirty = true;
         m_AnimatorControllerError.clear();
@@ -4201,7 +4233,7 @@ void EditorUI::DrawAnimatorControllersWindow()
     {
         c = AnimatorController{};
         c.Name = "New Controller";
-        m_AnimatorControllerPath = "resources/controllers/new_controller.bxcontroller";
+        m_AnimatorControllerPath = std::string(AssetFiles::kControllersDir) + "/new_controller.bxcontroller";
         m_AnimatorControllerState = 0;
         m_AnimatorControllerError.clear();
         m_AnimatorControllerDirty = true;
@@ -4637,7 +4669,7 @@ void EditorUI::DrawInputActionsWindow()
     {
         m_InputMapEditing = InputActionMap{};
         m_InputMapEditing.Name = "New Input Map";
-        m_InputMapPath = "resources/new_input.bxinput";
+        m_InputMapPath = "Config/new_input.bxinput";
         m_InputMapError.clear();
         m_InputMapDirty = true;
         m_InputMapLoaded = true;
@@ -4995,7 +5027,7 @@ void EditorUI::DrawMaterialEditor()
 
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, anim);
 
-    if (ImGui::Begin(title.c_str(), &open))
+    if (ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoSavedSettings))
     {
         MaterialGPU&  m  = MaterialLibrary::Get().GetMutable(m_EditingMaterial);
         const auto&   ed = MaterialLibrary::Get().GetEdit(m_EditingMaterial);
@@ -5770,6 +5802,12 @@ void EditorUI::CreateLightEntity(LightType type)
     lc.InnerCutoff = 0.92f;
     lc.OuterCutoff = 0.80f;
     m_Registry.emplace<LightComponent>(entity, lc);
+    {
+        LensFlareComponent flare;
+        flare.Intensity = (type == LightType::Directional) ? 0.55f : 0.3f;
+        flare.GhostIntensity = (type == LightType::Directional) ? 0.55f : 0.35f;
+        m_Registry.emplace<LensFlareComponent>(entity, flare);
+    }
     if (type == LightType::Spot)
         m_Registry.emplace<VolumetricLightShaftComponent>(entity);
 
@@ -6040,7 +6078,7 @@ void EditorUI::DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc)
                 ImGui::SetItemDefaultFocus();
         }
         if (lib.GetCount() == 0)
-            ImGui::TextDisabled("No audioreverbzone_*.bxdata found");
+            ImGui::TextDisabled("No audioreverbzone_*.bxcfg found");
         ImGui::EndCombo();
     }
     ImGui::SameLine();
@@ -6048,7 +6086,7 @@ void EditorUI::DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc)
     {
         entt::registry *reg = &m_Registry;
         const entt::entity target = m_SelectedEntity;
-        PropertyWidgets::OpenFileBrowser("Select Reverb Preset", {".bxdata"},
+        PropertyWidgets::OpenFileBrowser("Select Reverb Preset", {".bxcfg"},
                                          [reg, target](const std::string &chosen)
                                          {
                                              if (!reg->valid(target) ||
@@ -6061,7 +6099,7 @@ void EditorUI::DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc)
                                          });
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Browse for audioreverbzone_*.bxdata");
+        ImGui::SetTooltip("Browse for audioreverbzone_*.bxcfg");
     ImGui::SetNextItemWidth(260.0f);
     if (ImGui::BeginCombo("##ReverbBuiltin", "Apply Built-in Preset..."))
     {
@@ -6089,7 +6127,7 @@ void EditorUI::DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc)
         else
         {
             Notify(ImGuiToastType_Warning, 2500,
-                   "Preset not loaded - pick an existing .bxdata");
+                   "Preset not loaded - pick an existing .bxcfg");
         }
     }
     ImGui::SameLine();
@@ -6098,7 +6136,7 @@ void EditorUI::DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc)
         if (zc.SavePreset())
         {
             Notify(ImGuiToastType_Success, 2500,
-                   "Saved audioreverbzone_%s.bxdata", zc.PresetName.c_str());
+                   "Saved audioreverbzone_%s.bxcfg", zc.PresetName.c_str());
             m_InspectorPendingRec = true;
         }
         else
@@ -6107,7 +6145,7 @@ void EditorUI::DrawAudioReverbZoneUI(AudioReverbZoneComponent &zc)
         }
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Write current sliders to resources/audioreverb/audioreverbzone_<Preset Name>.bxdata");
+        ImGui::SetTooltip("Write current sliders to Assets/Audio/audioreverbzone_<Preset Name>.bxcfg");
     ImGui::TextDisabled("Box %.1f x %.1f x %.1f m | fade %.1f m | priority %d | wet %.2f",
                         zc.BoxSize.x, zc.BoxSize.y, zc.BoxSize.z,
                         zc.FadeDistance, zc.Priority, zc.WetMix);
@@ -6152,7 +6190,7 @@ void EditorUI::DrawAudioSourceReverbUI(AudioSourceComponent &ac)
                     ImGui::SetItemDefaultFocus();
             }
             if (lib.GetCount() == 0)
-                ImGui::TextDisabled("No audioreverbzone_*.bxdata found");
+                ImGui::TextDisabled("No audioreverbzone_*.bxcfg found");
             ImGui::EndCombo();
         }
         ImGui::SameLine();
@@ -6160,7 +6198,7 @@ void EditorUI::DrawAudioSourceReverbUI(AudioSourceComponent &ac)
         {
             entt::registry *reg = &m_Registry;
             const entt::entity target = m_SelectedEntity;
-            PropertyWidgets::OpenFileBrowser("Select Reverb Preset", {".bxdata"},
+            PropertyWidgets::OpenFileBrowser("Select Reverb Preset", {".bxcfg"},
                                              [reg, target](const std::string &chosen)
                                              {
                                                  if (!reg->valid(target) ||
@@ -6442,7 +6480,8 @@ void EditorUI::DrawImportDialog()
 
     ImGui::SetNextWindowSize(ImVec2(460, 0), ImGuiCond_Appearing);
     if (!ImGui::BeginPopupModal("Import Model##dialog", nullptr,
-                                ImGuiWindowFlags_AlwaysAutoResize))
+                                ImGuiWindowFlags_AlwaysAutoResize |
+                                ImGuiWindowFlags_NoSavedSettings))
     {
         
         if (!ImGui::IsPopupOpen("Import Model##dialog"))
@@ -6761,7 +6800,8 @@ void EditorUI::ExecutePendingImport()
         meshHandles.push_back(h);
 
         const std::string relPath =
-            "resources/imported/" + SanitizeFileName(meshName) + ".bxmesh";
+            std::string(AssetFiles::kImportedCacheDir) + "/" +
+                SanitizeFileName(meshName) + ".bxmesh";
         if (!MeshCache::Save(Paths::Resolve(relPath),
                              im.Data.Vertices, im.Data.Indices,
                              skin.HasSkin ? &skin : nullptr))
@@ -7435,7 +7475,8 @@ void EditorUI::DrawDiscardConfirmDialog()
     }
 
     if (ImGui::BeginPopupModal("Discard Changes##confirm", nullptr,
-                               ImGuiWindowFlags_AlwaysAutoResize))
+                               ImGuiWindowFlags_AlwaysAutoResize |
+                               ImGuiWindowFlags_NoSavedSettings))
     {
         ImGui::TextUnformatted("You have unsaved changes.");
         ImGui::TextDisabled("Loading another scene will discard them.");
@@ -7523,7 +7564,7 @@ void EditorUI::ApplyMeshTransformInPlace(bool includePosition)
     for (int suffix = 2; lib.Find(newName) != kInvalidMesh; ++suffix)
         newName = baseName + "_" + std::to_string(suffix);
 
-    const std::string meshDir = Paths::Resolve("resources/meshes");
+    const std::string meshDir = Paths::Resolve(AssetFiles::kImportedCacheDir);
     std::error_code ec;
     std::filesystem::create_directories(Paths::FromUtf8(meshDir), ec);
     const std::filesystem::path savePath =

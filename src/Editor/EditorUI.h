@@ -38,6 +38,13 @@ public:
     EditorUI(GLFWwindow* window, entt::registry& registry);
     ~EditorUI();
     void Draw();
+    void SaveLayout();
+    bool ConsumeReturnToProjectBrowser()
+    {
+        const bool value = m_ReturnToProjectBrowserRequested;
+        m_ReturnToProjectBrowserRequested = false;
+        return value;
+    }
     void AddPanelDrawer(std::function<void()> cb);
     void SetViewport(Viewport* viewport)   { m_Viewport  = viewport;  }
     bool IsViewportHovered() const         { return m_ViewportHovered; }
@@ -149,6 +156,10 @@ private:
     bool         m_ShowBottomPanel = true;
     bool         m_ShowViewportStats = false;
     bool         m_ShowAssetPipeline = false;
+    bool         m_ReturnToProjectBrowserRequested = false;
+    // ImGui keeps only the const char* pointer passed through io.IniFilename,
+    // so the project-local path must live for the whole editor context.
+    std::string  m_LayoutFilePath;
     ViewMode m_ViewMode = ViewMode::Base;
     glm::vec3 m_WireframeColor{0.92f, 0.93f, 0.95f};
     float m_WireframeOpacity = 0.55f;

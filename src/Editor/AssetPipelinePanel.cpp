@@ -343,7 +343,7 @@ void DrawAssetPipelinePanel(bool* open)
             {
                 if (!info.metaValid || !system.GetMeta(info.asset.guid, meta))
                 {
-                    ImGui::TextWrapped("Metadata is unavailable. Fix the .bxmeta sidecar first.");
+                    ImGui::TextWrapped("Metadata is unavailable. Fix the .bxspec sidecar first.");
                 }
                 else
                 {
@@ -354,7 +354,7 @@ void DrawAssetPipelinePanel(bool* open)
             }
             if (ImGui::BeginTabItem("Dependencies"))
             {
-                ImGui::TextDisabled("Resources are loaded before this asset. Changes are saved to .bxmeta.");
+                ImGui::TextDisabled("Resources are loaded before this asset. Changes are saved to .bxspec.");
                 std::vector<AssetGuid> dependencies = info.dependencies;
                 bool remove = false;
                 AssetGuid removeGuid;

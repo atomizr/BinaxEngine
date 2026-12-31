@@ -53,6 +53,7 @@ bool PostProcessSerializer::Save(entt::registry& registry, const std::string& fi
     }
 
     nlohmann::json j;
+    j["format"] = "bxcfg";
     j["version"] = kVersion;
 
     j["enabled"]  = c->Enabled;
@@ -175,7 +176,8 @@ bool PostProcessSerializer::Load(entt::registry& registry, const std::string& fi
         return false;
     }
 
-    if (!j.is_object() || Int(j, "version", 0) != kVersion)
+    if (!j.is_object() || j.value("format", std::string{}) != "bxcfg" ||
+        Int(j, "version", 0) != kVersion)
     {
         BINAX_LOG_ERROR("PostProcessing '{}': unsupported version", filepath);
         return false;

@@ -81,7 +81,7 @@ const char* DefaultImporter(AssetType type)
     case AssetType::Lod: return "binax.lod.binary";
     case AssetType::InputMap: return "binax.input.json";
     case AssetType::Shader: return "binax.shader.glsl";
-    case AssetType::Script: return "binax.script.lua";
+    case AssetType::Script: return "binax.script.bxlua";
     default: return "binax.raw";
     }
 }
@@ -187,10 +187,10 @@ AssetType AssetTypeFromExtension(std::string_view extension)
 
     if (ext == ".bxmat") return AssetType::Material;
     if (ext == ".bxlvl") return AssetType::Scene;
-    if (ext == ".bxprefab") return AssetType::Prefab;
+    if (ext == ".bxp") return AssetType::Prefab;
     if (ext == ".bxlod") return AssetType::Lod;
     if (ext == ".bxinput") return AssetType::InputMap;
-    if (ext == ".lua") return AssetType::Script;
+    if (ext == ".bxlua") return AssetType::Script;
     if (ext == ".vert" || ext == ".frag" || ext == ".comp" ||
         ext == ".geom" || ext == ".glsl") return AssetType::Shader;
     return AssetType::Other;
@@ -277,11 +277,11 @@ bool AssetMeta::FromJson(const nlohmann::json& json, AssetMeta& out, std::string
 
     if (!json.is_object())
         return fail("metadata root must be a JSON object");
-    if (json.value("format", std::string{}) != "bxmeta")
-        return fail("not a .bxmeta document (format must be 'bxmeta')");
+    if (json.value("format", std::string{}) != "bxspec")
+        return fail("not a .bxspec document (format must be 'bxspec')");
     const int version = json.value("version", 0);
     if (version != kAssetMetaVersion)
-        return fail("unsupported .bxmeta version " + std::to_string(version) +
+        return fail("unsupported .bxspec version " + std::to_string(version) +
                     " (expected " + std::to_string(kAssetMetaVersion) + ")");
 
     AssetMeta parsed;

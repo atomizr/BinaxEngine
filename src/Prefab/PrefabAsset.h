@@ -15,11 +15,11 @@ struct PrefabEntityData
     nlohmann::json Components = nlohmann::json::object();
 };
 
-// In-memory representation of a .bxprefab file.
+// In-memory representation of a .bxp file.
 //
-// .bxprefab is a small versioned JSON document:
+// .bxp is a small versioned JSON document:
 //   {
-//     "format": "bxprefab", "version": 1, "name": "Crate", "root": 0,
+//     "format": "bxp", "version": 1, "name": "Crate", "root": 0,
 //     "entities": [
 //       { "id": 0, "parent": -1, "components": { "Transform": { ... } } }
 //     ]

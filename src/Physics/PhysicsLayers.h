@@ -9,7 +9,7 @@
 
 namespace Binax::PhysicsLayers
 {
-    // Jolt's object layer is the user layer index from physics_layers.bxdata
+    // Jolt's object layer is the user layer index from physics_layers.bxcfg
     // (0..31). The broad phase layer stays compact: a single layer for all
     // objects. Fine-grained filtering is done by ObjectLayerPairFilterImpl
     // using the symmetric 32x32 collision matrix.

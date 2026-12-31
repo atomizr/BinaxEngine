@@ -1,0 +1,33 @@
+{
+    "albedo": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929
+    ],
+    "albedoMap": "",
+    "albedoStrength": 1.0,
+    "alphaCutoff": 1.0,
+    "alphaMultiplier": 1.0,
+    "ao": 1.0,
+    "aoMap": "",
+    "aoStrength": 1.0,
+    "blendMode": 1,
+    "emissive": 0.0,
+    "emissiveMap": "",
+    "emissiveStrength": 1.0,
+    "metallic": 0.0,
+    "metallicMap": "",
+    "metallicStrength": 1.0,
+    "name": "DefaultMaterial",
+    "normalMap": "",
+    "normalStrength": 1.0,
+    "renderSide": 0,
+    "roughness": 0.5,
+    "roughnessMap": "",
+    "roughnessStrength": 1.0,
+    "shaderType": 0,
+    "skyReflectionStrength": 1.0,
+    "skyReflectionsEnabled": true,
+    "tiling": 1.0,
+    "version": 1
+}
