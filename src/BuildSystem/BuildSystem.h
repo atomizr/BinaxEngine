@@ -52,6 +52,7 @@ struct BuildResult
     uint64_t ArchiveBytes = 0;
     double DurationSeconds = 0.0;
     size_t CompiledScripts = 0;
+    size_t ExcludedFiles = 0;
 };
 
 struct BuildProgress

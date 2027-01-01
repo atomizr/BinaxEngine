@@ -486,9 +486,7 @@ extern "C" BINAX_API int BinaxRunPlayer(const BinaxPlayerLaunchArgs* args)
         {
             auto cube = Binax::Mesh::CreateCube();
             Binax::MeshLibrary::Get().Add("Cube", cube.Vertices, cube.Indices);
-            auto quad = Binax::Mesh::CreateFullscreenQuad();
-            Binax::MeshLibrary::Get().Add("FullscreenQuad", quad.Vertices,
-                                           quad.Indices);
+            // The renderer registers its own fullscreen quad in EnsureQuad().
             Binax::MeshLibrary::Get().Flush();
         }
         Binax::MaterialSerializer::LoadAll(

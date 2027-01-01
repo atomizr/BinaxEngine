@@ -117,7 +117,7 @@ namespace
         registry.emplace<Binax::EditorCameraComponent>(e);
         registry.emplace<Binax::CameraComponent>(e,
                                                  Binax::ProjectionType::Perspective,
-                                                 45.0f, 0.1f, 100.0f, 5.0f,
+                                                 45.0f, 0.05f, 100.0f, 5.0f,
                                                  aspect,
                                                  true);
         registry.emplace<Binax::SystemEntityTag>(e);
@@ -722,8 +722,9 @@ int main(int argc, char** argv)
         {
             auto cube = Binax::Mesh::CreateCube();
             Binax::MeshLibrary::Get().Add("Cube", cube.Vertices, cube.Indices);
-            auto quad = Binax::Mesh::CreateFullscreenQuad();
-            Binax::MeshLibrary::Get().Add("FullscreenQuad", quad.Vertices, quad.Indices);
+            // DeferredRenderer::EnsureQuad() registers the fullscreen quad
+            // mesh when the renderer is constructed; adding it again here only
+            // repeated mesh construction and upload work.
             Binax::MeshLibrary::Get().Flush();
             BINAX_LOG_INFO("Built-in meshes registered");
         }

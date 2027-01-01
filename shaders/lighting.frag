@@ -28,8 +28,6 @@ uniform vec3  u_ProbeExtents[MAX_PROBES];
 uniform int   u_ProbeBoxProjection[MAX_PROBES];
 
 
-uniform int u_DebugReflections;
-
 uniform vec3  u_CameraPosition;
 uniform mat4  u_InvViewProj;
 
@@ -526,29 +524,6 @@ metallic  = clamp(metallic, 0.0, 1.0);
 roughness = clamp(roughness, 0.04, 1.0);
 emissive  = clamp(emissive, 0.0, 100.0);
 
-    
-    if (u_DebugReflections == 1)
-    {
-        FragColor = (probeIdx > 0u) ? vec4(0.0, 1.0, 0.0, 1.0)
-                                    : vec4(1.0, 0.0, 0.0, 1.0);
-        return;
-    }
-
-    
-    if (u_DebugReflections == 2 && probeIdx > 0u && IsValidProbe(probeIdx - 1u))
-    {
-        if (dot(Nraw, Nraw) > 1e-4)
-        {
-            vec3 N = normalize(Nraw);
-            vec3 V = normalize(u_CameraPosition - worldPos);
-            vec3 R = reflect(-V, N);
-            vec3 raw = SampleReflectionProbe(probeIdx - 1u, worldPos, R, 0.0);
-            FragColor = vec4(raw, 1.0);
-            return;
-        }
-    }
-
-    
     if (isUnlit)
     {
         vec3 color = albedo * (1.0 + emissive);
@@ -687,13 +662,6 @@ emissive  = clamp(emissive, 0.0, 100.0);
     }
 
     ambient *= ssaoFactor;
-
-    
-    if (u_DebugReflections == 3)
-    {
-        FragColor = vec4(specContrib, 1.0);
-        return;
-    }
 
     vec3 color = ambient + Lo + albedo * emissive;
 

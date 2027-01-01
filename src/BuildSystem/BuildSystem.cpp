@@ -1,6 +1,7 @@
 #include "BuildSystem/BuildSystem.h"
 
 #include "Utils/Paths.h"
+#include "Utils/Log.h"
 
 #include <nlohmann/json.hpp>
 extern "C" {
@@ -118,6 +119,32 @@ bool IsWindowsReservedName(const std::string& stem)
         upper[3] >= '1' && upper[3] <= '9')
         return true;
     return false;
+}
+
+enum class PackExclusion
+{
+    None,
+    KeepPlaceholder,
+    EditorFont,
+    EditorIcon
+};
+
+// Release packs contain only what the runtime can load.  The editor itself
+// keeps reading these files from the engine directory; the player icon and
+// VERSIONINFO are embedded into the launcher executable before packing.
+PackExclusion ClassifyPackExclusion(const std::string& relativePath)
+{
+    const std::string lower = LowerAscii(NormalizeSlashes(relativePath));
+    const size_t slash = lower.find_last_of('/');
+    const std::string leaf = slash == std::string::npos
+        ? lower : lower.substr(slash + 1);
+    if (leaf == ".keep")
+        return PackExclusion::KeepPlaceholder;
+    if (lower == "resources/fonts/editorfont.ttf")
+        return PackExclusion::EditorFont;
+    if (lower.rfind("resources/icons/", 0) == 0)
+        return PackExclusion::EditorIcon;
+    return PackExclusion::None;
 }
 
 bool WriteTextFile(const fs::path& path, const std::string& text,
@@ -1207,6 +1234,34 @@ bool BuildSystem::BuildGame(const fs::path& projectRoot,
     const fs::path resourcesDir = FindEngineDirectory("resources");
     if (!resourcesDir.empty())
         CollectDirectory(resourcesDir.parent_path(), "resources", files);
+
+    // Explicit release filter.  These files belong to the editor or are VCS
+    // placeholders; the player cannot use them (the application icon is
+    // applied to the exe above, not read from the pack).  Keep this list in
+    // one place so a new editor-only resource cannot silently ship.
+    size_t excludedKeep = 0, excludedFonts = 0, excludedIcons = 0;
+    {
+        std::vector<SourceFile> shipped;
+        shipped.reserve(files.size());
+        for (SourceFile& file : files)
+        {
+            switch (ClassifyPackExclusion(file.relative))
+            {
+            case PackExclusion::KeepPlaceholder: ++excludedKeep;    break;
+            case PackExclusion::EditorFont:       ++excludedFonts;   break;
+            case PackExclusion::EditorIcon:       ++excludedIcons;   break;
+            case PackExclusion::None:             shipped.push_back(std::move(file)); break;
+            }
+        }
+        files.swap(shipped);
+    }
+    const size_t excludedTotal = excludedKeep + excludedFonts + excludedIcons;
+    BINAX_LOG_INFO("Release pack filter: excluded {} editor/service files "
+                   "(.keep placeholders: {}, editor fonts: {}, editor icons: {}); "
+                   "{} runtime files remain",
+                   excludedTotal, excludedKeep, excludedFonts, excludedIcons,
+                   files.size());
+
     std::sort(files.begin(), files.end(), [](const SourceFile& a, const SourceFile& b) {
         return a.relative < b.relative;
     });
@@ -1281,6 +1336,10 @@ bool BuildSystem::BuildGame(const fs::path& projectRoot,
         {"luaVersion", "5.4"},
         {"compiledLuaScripts", scriptCount},
         {"shadersInPack", true},
+        {"excludedEditorResources", {
+            {"keepPlaceholders", excludedKeep},
+            {"editorFonts", excludedFonts},
+            {"editorIcons", excludedIcons}}},
         {"iconPath", settings.IconPath},
         {"productName", settings.ProductName},
         {"fileDescription", settings.FileDescription},
@@ -1323,6 +1382,7 @@ bool BuildSystem::BuildGame(const fs::path& projectRoot,
     result.ArchiveBytes = stats.archiveBytes;
     result.DurationSeconds = elapsed;
     result.CompiledScripts = scriptCount;
+    result.ExcludedFiles = excludedTotal;
     report(1.0f, "Build complete");
     return true;
 }

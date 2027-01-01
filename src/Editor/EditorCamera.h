@@ -8,7 +8,9 @@ namespace Binax
     class EditorCamera
     {
     public:
-        EditorCamera(float aspectRatio, float fov = 45.0f, float nearPlane = 0.1f, float farPlane = 100.0f);
+        // A close near plane keeps editor fly-throughs and near-plane debug
+        // overlays usable without sacrificing the 100-unit default far plane.
+        EditorCamera(float aspectRatio, float fov = 45.0f, float nearPlane = 0.05f, float farPlane = 100.0f);
         void Update(float deltaTime);
         void OnResize(float aspectRatio);
         void RefreshMatrices() { UpdateMatrices(); }
@@ -24,8 +26,8 @@ namespace Binax
         void SetFOV(float fov) { m_FOV = fov; }
         void SetNearFar(float n, float f)
         {
-            m_NearPlane = n;
-            m_FarPlane = f;
+            m_NearPlane = glm::max(n, 0.001f);
+            m_FarPlane = glm::max(f, m_NearPlane + 0.001f);
         }
         void SetMoveSpeed(float s) { m_MoveSpeed = s; }
         void SetRotationSpeed(float s) { m_RotationSpeed = s; }

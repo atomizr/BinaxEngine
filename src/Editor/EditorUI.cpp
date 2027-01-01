@@ -68,6 +68,7 @@
 #include "Serialization/PostProcessSerializer.h"
 #include "Utils/AssetPaths.h"
 #include "Project/ProjectLayout.h"
+#include "Editor/EditorGizmoProjection.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/matrix_decompose.hpp>
@@ -1682,18 +1683,16 @@ void EditorUI::DrawLightGizmos()
     if (vpSize.x <= 0.0f || vpSize.y <= 0.0f) return;
 
     const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    const glm::vec2 vpOrigin(vpPos.x, vpPos.y);
+    const glm::vec2 vpExtent(vpSize.x, vpSize.y);
 
     auto worldToScreen = [&](const glm::vec3& p, ImVec2& out) -> bool
     {
-        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
-        if (clip.w <= 1e-4f)
+        glm::vec2 screen;
+        if (!EditorGizmoProjection::ProjectPoint(viewProj, p, vpOrigin,
+                                                 vpExtent, 1.5f, screen))
             return false;
-        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-        if (ndc.x < -1.5f || ndc.x > 1.5f ||
-            ndc.y < -1.5f || ndc.y > 1.5f)
-            return false;
-        out.x = vpPos.x + ( ndc.x * 0.5f + 0.5f) * vpSize.x;
-        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        out = ImVec2(screen.x, screen.y);
         return true;
     };
 
@@ -1702,16 +1701,12 @@ void EditorUI::DrawLightGizmos()
     auto drawPolyline = [&](const std::vector<glm::vec3>& pts,
                             ImU32 color, float thick)
     {
-        ImVec2 prev; bool prevOk = false;
-        for (const auto& p : pts)
+        for (size_t i = 1; i < pts.size(); ++i)
         {
-            ImVec2 sp;
-            if (worldToScreen(p, sp))
-            {
-                if (prevOk) dl->AddLine(prev, sp, color, thick);
-                prev = sp; prevOk = true;
-            }
-            else prevOk = false;
+            glm::vec2 a, b;
+            if (EditorGizmoProjection::ProjectSegment(
+                    viewProj, pts[i - 1], pts[i], vpOrigin, vpExtent, a, b))
+                dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), color, thick);
         }
     };
 
@@ -1847,26 +1842,25 @@ void EditorUI::DrawCameraGizmos()
     if (vpSize.x <= 0.0f || vpSize.y <= 0.0f)
         return;
     const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    const glm::vec2 vpOrigin(vpPos.x, vpPos.y);
+    const glm::vec2 vpExtent(vpSize.x, vpSize.y);
     auto worldToScreen = [&](const glm::vec3 &p, ImVec2 &out) -> bool
     {
-        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
-        if (clip.w <= 1e-4f)
+        glm::vec2 screen;
+        if (!EditorGizmoProjection::ProjectPoint(viewProj, p, vpOrigin,
+                                                 vpExtent, 1.5f, screen))
             return false;
-        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-        if (ndc.x < -1.5f || ndc.x > 1.5f ||
-            ndc.y < -1.5f || ndc.y > 1.5f)
-            return false;
-        out.x = vpPos.x + (ndc.x * 0.5f + 0.5f) * vpSize.x;
-        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        out = ImVec2(screen.x, screen.y);
         return true;
     };
     ImDrawList *dl = ImGui::GetWindowDrawList();
     auto drawLine3D = [&](const glm::vec3 &a, const glm::vec3 &b,
                           ImU32 col, float thick)
     {
-        ImVec2 sa, sb;
-        if (worldToScreen(a, sa) && worldToScreen(b, sb))
-            dl->AddLine(sa, sb, col, thick);
+        glm::vec2 sa, sb;
+        if (EditorGizmoProjection::ProjectSegment(viewProj, a, b, vpOrigin,
+                                                  vpExtent, sa, sb))
+            dl->AddLine(ImVec2(sa.x, sa.y), ImVec2(sb.x, sb.y), col, thick);
     };
     constexpr float kGizmoFarClip = 15.0f;
     static const int kQuad[4][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}};
@@ -5524,16 +5518,16 @@ void EditorUI::DrawReflectionProbeGizmos()
     if (vpSize.x <= 0.0f || vpSize.y <= 0.0f) return;
 
     const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    const glm::vec2 vpOrigin(vpPos.x, vpPos.y);
+    const glm::vec2 vpExtent(vpSize.x, vpSize.y);
 
     auto worldToScreen = [&](const glm::vec3& p, ImVec2& out) -> bool
     {
-        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
-        if (clip.w <= 1e-4f) return false;
-        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-        if (ndc.x < -1.5f || ndc.x > 1.5f ||
-            ndc.y < -1.5f || ndc.y > 1.5f) return false;
-        out.x = vpPos.x + ( ndc.x * 0.5f + 0.5f) * vpSize.x;
-        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        glm::vec2 screen;
+        if (!EditorGizmoProjection::ProjectPoint(viewProj, p, vpOrigin,
+                                                 vpExtent, 1.5f, screen))
+            return false;
+        out = ImVec2(screen.x, screen.y);
         return true;
     };
 
@@ -5542,9 +5536,10 @@ void EditorUI::DrawReflectionProbeGizmos()
     auto drawLine3D = [&](const glm::vec3& a, const glm::vec3& b,
                           ImU32 col, float thick)
     {
-        ImVec2 sa, sb;
-        if (worldToScreen(a, sa) && worldToScreen(b, sb))
-            dl->AddLine(sa, sb, col, thick);
+        glm::vec2 sa, sb;
+        if (EditorGizmoProjection::ProjectSegment(viewProj, a, b, vpOrigin,
+                                                  vpExtent, sa, sb))
+            dl->AddLine(ImVec2(sa.x, sa.y), ImVec2(sb.x, sb.y), col, thick);
     };
 
     auto view = m_Registry.view<Transform, ReflectionProbeComponent>();
@@ -5605,18 +5600,16 @@ void EditorUI::DrawColliderGizmos()
         return;
 
     const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    const glm::vec2 vpOrigin(vpPos.x, vpPos.y);
+    const glm::vec2 vpExtent(vpSize.x, vpSize.y);
 
     auto worldToScreen = [&](const glm::vec3 &p, ImVec2 &out) -> bool
     {
-        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
-        if (clip.w <= 1e-4f)
+        glm::vec2 screen;
+        if (!EditorGizmoProjection::ProjectPoint(viewProj, p, vpOrigin,
+                                                 vpExtent, 1.5f, screen))
             return false;
-        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-        if (ndc.x < -1.5f || ndc.x > 1.5f ||
-            ndc.y < -1.5f || ndc.y > 1.5f)
-            return false;
-        out.x = vpPos.x + (ndc.x * 0.5f + 0.5f) * vpSize.x;
-        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        out = ImVec2(screen.x, screen.y);
         return true;
     };
 
@@ -5625,9 +5618,10 @@ void EditorUI::DrawColliderGizmos()
     auto drawLine3D = [&](const glm::vec3 &a, const glm::vec3 &b,
                           ImU32 col, float thick)
     {
-        ImVec2 sa, sb;
-        if (worldToScreen(a, sa) && worldToScreen(b, sb))
-            dl->AddLine(sa, sb, col, thick);
+        glm::vec2 sa, sb;
+        if (EditorGizmoProjection::ProjectSegment(viewProj, a, b, vpOrigin,
+                                                  vpExtent, sa, sb))
+            dl->AddLine(ImVec2(sa.x, sa.y), ImVec2(sb.x, sb.y), col, thick);
     };
 
     auto drawArc3D = [&](const glm::vec3 &center,
@@ -5635,22 +5629,16 @@ void EditorUI::DrawColliderGizmos()
                          float t0, float t1,
                          ImU32 col, float thick, int seg)
     {
-        ImVec2 prev;
-        bool prevOk = false;
-        for (int i = 0; i <= seg; ++i)
+        for (int i = 1; i <= seg; ++i)
         {
-            const float t = t0 + (t1 - t0) * (float(i) / float(seg));
-            const glm::vec3 p = center + axisA * std::cos(t) + axisB * std::sin(t);
-            ImVec2 sp;
-            if (worldToScreen(p, sp))
-            {
-                if (prevOk)
-                    dl->AddLine(prev, sp, col, thick);
-                prev = sp;
-                prevOk = true;
-            }
-            else
-                prevOk = false;
+            const float tPrev = t0 + (t1 - t0) * (float(i - 1) / float(seg));
+            const float tCurr = t0 + (t1 - t0) * (float(i) / float(seg));
+            const glm::vec3 a = center + axisA * std::cos(tPrev) + axisB * std::sin(tPrev);
+            const glm::vec3 b = center + axisA * std::cos(tCurr) + axisB * std::sin(tCurr);
+            glm::vec2 sa, sb;
+            if (EditorGizmoProjection::ProjectSegment(viewProj, a, b, vpOrigin,
+                                                      vpExtent, sa, sb))
+                dl->AddLine(ImVec2(sa.x, sa.y), ImVec2(sb.x, sb.y), col, thick);
         }
     };
 
@@ -5961,37 +5949,27 @@ void EditorUI::DrawAudioGizmos()
     if (vpSize.x <= 0.0f || vpSize.y <= 0.0f)
         return;
     const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    const glm::vec2 vpOrigin(vpPos.x, vpPos.y);
+    const glm::vec2 vpExtent(vpSize.x, vpSize.y);
     auto worldToScreen = [&](const glm::vec3 &p, ImVec2 &out) -> bool
     {
-        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
-        if (clip.w <= 1e-4f)
+        glm::vec2 screen;
+        if (!EditorGizmoProjection::ProjectPoint(viewProj, p, vpOrigin,
+                                                 vpExtent, 1.5f, screen))
             return false;
-        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-        if (ndc.x < -1.5f || ndc.x > 1.5f ||
-            ndc.y < -1.5f || ndc.y > 1.5f)
-            return false;
-        out.x = vpPos.x + (ndc.x * 0.5f + 0.5f) * vpSize.x;
-        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        out = ImVec2(screen.x, screen.y);
         return true;
     };
     ImDrawList *dl = ImGui::GetWindowDrawList();
     auto drawPolyline = [&](const std::vector<glm::vec3> &pts,
                             ImU32 color, float thick)
     {
-        ImVec2 prev;
-        bool prevOk = false;
-        for (const auto &p : pts)
+        for (size_t i = 1; i < pts.size(); ++i)
         {
-            ImVec2 sp;
-            if (worldToScreen(p, sp))
-            {
-                if (prevOk)
-                    dl->AddLine(prev, sp, color, thick);
-                prev = sp;
-                prevOk = true;
-            }
-            else
-                prevOk = false;
+            glm::vec2 a, b;
+            if (EditorGizmoProjection::ProjectSegment(
+                    viewProj, pts[i - 1], pts[i], vpOrigin, vpExtent, a, b))
+                dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), color, thick);
         }
     };
     auto drawCircle3D = [&](const glm::vec3 &c, float r,
@@ -6274,26 +6252,25 @@ void EditorUI::DrawReverbZoneGizmos()
     if (vpSize.x <= 0.0f || vpSize.y <= 0.0f)
         return;
     const glm::mat4 viewProj = m_ProjectionMatrix * m_ViewMatrix;
+    const glm::vec2 vpOrigin(vpPos.x, vpPos.y);
+    const glm::vec2 vpExtent(vpSize.x, vpSize.y);
     auto worldToScreen = [&](const glm::vec3 &p, ImVec2 &out) -> bool
     {
-        const glm::vec4 clip = viewProj * glm::vec4(p, 1.0f);
-        if (clip.w <= 1e-4f)
+        glm::vec2 screen;
+        if (!EditorGizmoProjection::ProjectPoint(viewProj, p, vpOrigin,
+                                                 vpExtent, 1.5f, screen))
             return false;
-        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-        if (ndc.x < -1.5f || ndc.x > 1.5f ||
-            ndc.y < -1.5f || ndc.y > 1.5f)
-            return false;
-        out.x = vpPos.x + (ndc.x * 0.5f + 0.5f) * vpSize.x;
-        out.y = vpPos.y + (-ndc.y * 0.5f + 0.5f) * vpSize.y;
+        out = ImVec2(screen.x, screen.y);
         return true;
     };
     ImDrawList *dl = ImGui::GetWindowDrawList();
     auto drawLine3D = [&](const glm::vec3 &a, const glm::vec3 &b,
                           ImU32 col, float thick)
     {
-        ImVec2 sa, sb;
-        if (worldToScreen(a, sa) && worldToScreen(b, sb))
-            dl->AddLine(sa, sb, col, thick);
+        glm::vec2 sa, sb;
+        if (EditorGizmoProjection::ProjectSegment(viewProj, a, b, vpOrigin,
+                                                  vpExtent, sa, sb))
+            dl->AddLine(ImVec2(sa.x, sa.y), ImVec2(sb.x, sb.y), col, thick);
     };
     static const int kEdges[12][2] = {
         {0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7}, {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};

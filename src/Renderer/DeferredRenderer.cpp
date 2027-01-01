@@ -169,6 +169,7 @@ void DeferredRenderer::Resize(uint32_t width, uint32_t height)
 void DeferredRenderer::ClearGBuffer()
 {
     m_FrameStats = {};
+    m_HasGeometryProjection = false;
 
     UpdateJitter(m_GBuffer->GetWidth(), m_GBuffer->GetHeight());
 
@@ -694,6 +695,8 @@ void DeferredRenderer::GeometryPass(FrameRenderData& frame,
                         static_cast<uint32_t>(frame.LodChains.size()), maxDraws);
 
     const glm::mat4 projectionJittered = JitteredProjection(projectionMatrix);
+    m_GeometryProjection = projectionJittered;
+    m_HasGeometryProjection = true;
 
     if (!m_HasPrevViewProj)
     {
@@ -1471,8 +1474,6 @@ void DeferredRenderer::LightingPass(
     }
 
     
-    m_LightingShader->SetInt("u_DebugReflections", 0);   
-
     // Screen-space contact shadows (directional lights only).
     m_LightingShader->SetInt  ("u_ContactShadowEnabled",
         (post.Enabled && post.ContactShadowsEnabled) ? 1 : 0);
@@ -2836,6 +2837,8 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData &frame,
 
     if (!m_OutlineShader || !m_OutlineFBO)
         return;
+    if (!m_HasGeometryProjection)
+        return;
 
     if (selectedEntities.empty())
         return;
@@ -2882,13 +2885,24 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData &frame,
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(0.0f, -1.0f);
+    // This pass writes a screen-space protection mask, not an expanded shell.
+    // It must see exactly the depth the G-Buffer already holds: GL_LEQUAL
+    // passes for the selected object's own visible surface (identical
+    // projection and vertex transform) and fails for anything occluded.
+    // Polygon offset here biases grazing triangles toward the camera and
+    // leaks the mask through a nearer object, producing the false outline.
+    // Depth clamp would do the same for geometry behind the near plane, so
+    // both are deliberately off.
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDisable(GL_DEPTH_CLAMP);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, InstanceBuffer::Get().GetSSBO());
     BindBonePalette();
     m_OutlineShader->Bind();
     m_OutlineShader->SetMat4("u_View", viewMatrix);
-    m_OutlineShader->SetMat4("u_Projection", JitteredProjection(projectionMatrix));
+    // Reuse the projection that produced the G-Buffer depth we are testing
+    // against.  Rebuilding it here would desync the mask when TAA jitter
+    // changes between passes.
+    m_OutlineShader->SetMat4("u_Projection", m_GeometryProjection);
 
     MeshLibrary::Get().BindVAO();
 
@@ -2929,8 +2943,6 @@ void DeferredRenderer::RenderOutlinePass(const FrameRenderData &frame,
 
     glBindVertexArray(0);
     m_OutlineShader->Unbind();
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(0.0f, 0.0f);
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_LESS);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
@@ -3003,6 +3015,8 @@ void DeferredRenderer::RenderWireframeOverlay(const FrameRenderData &frame,
 {
     if (!m_WireframeShader)
         return;
+    if (!m_HasGeometryProjection)
+        return;
     if (frame.Instances.empty())
         return;
 
@@ -3031,7 +3045,7 @@ void DeferredRenderer::RenderWireframeOverlay(const FrameRenderData &frame,
 
     m_WireframeShader->Bind();
     m_WireframeShader->SetMat4("u_View", viewMatrix);
-    m_WireframeShader->SetMat4("u_Projection", JitteredProjection(projectionMatrix));
+    m_WireframeShader->SetMat4("u_Projection", m_GeometryProjection);
     m_WireframeShader->SetVec3("u_WireColor", glm::max(wireColor, glm::vec3(0.0f)));
     m_WireframeShader->SetFloat("u_Opacity", glm::clamp(opacity, 0.0f, 1.0f));
 

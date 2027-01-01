@@ -176,6 +176,8 @@ bool RunBuildSystemSelfTest()
         !Check(WriteTestFile(project / "Config" / "value.bxcfg",
                              "{\"format\":\"bxcfg\",\"value\":42}\n"),
                "could not write the test config") ||
+        !Check(WriteTestFile(project / "Assets" / "Audio" / ".keep", ""),
+               "could not write the release-filter placeholder fixture") ||
         !Check(WriteTestFile(project / "Assets" / "empty.txt", ""),
                "could not write the empty test file") ||
         !Check(WriteTestFile(unicodeFile, "unicode payload\n"),
@@ -336,13 +338,32 @@ bool RunBuildSystemSelfTest()
                    archive.Find("Assets/Scripts/Test.bxlua") != nullptr &&
                    archive.Find("shaders/forward.vert") != nullptr &&
                    archive.Find("shaders/procedural_sky.glsl") != nullptr &&
-                   archive.Find("resources/icons/binax.ico") != nullptr,
-               "the archive is missing project, shader or engine-resource entries"))
+                   archive.Find("resources/fonts/EditorFont.ttf") == nullptr &&
+                   archive.Find("resources/icons/binax.ico") == nullptr,
+               "the archive is missing runtime entries or leaked editor resources"))
         return false;
     if (!Check(!archive.Find("User/layout.ini") &&
                    !archive.Find("templates/ignored.txt") &&
                    !archive.Find("build-manifest.json"),
                "editor-only files leaked into the archive"))
+        return false;
+    bool leakedPlaceholder = false;
+    bool leakedEditorIcon = false;
+    for (const auto& entry : archive.GetEntries())
+    {
+        if (entry.path == "Assets/Audio/.keep" ||
+            (entry.path.size() >= 5 &&
+            entry.path.compare(entry.path.size() - 5, 5, ".keep") == 0)
+            )
+            leakedPlaceholder = true;
+        if (entry.path.rfind("resources/icons/", 0) == 0)
+            leakedEditorIcon = true;
+    }
+    if (!Check(!leakedPlaceholder && !leakedEditorIcon,
+               "release filter leaked a .keep placeholder or an editor icon"))
+        return false;
+    if (!Check(result.ExcludedFiles >= 1,
+               "the build did not report excluded editor resources"))
         return false;
     std::vector<uint8_t> bytes;
     if (!Check(archive.ReadFile("Assets/Scripts/Test.bxlua", bytes, error) &&

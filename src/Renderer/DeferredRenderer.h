@@ -354,6 +354,11 @@ private:
     glm::vec2 m_PrevJitter{ 0.0f, 0.0f };
     glm::mat4 m_PrevViewProj{ 1.0f };
     bool      m_HasPrevViewProj = false;
+    // The exact jittered projection used to write this frame's G-Buffer depth.
+    // Overlays that depth-test against it must reuse this matrix, not rebuild
+    // a projection from mutable jitter state.
+    glm::mat4 m_GeometryProjection{ 1.0f };
+    bool      m_HasGeometryProjection = false;
 
     MeshHandle m_QuadHandle = kInvalidMesh;
 

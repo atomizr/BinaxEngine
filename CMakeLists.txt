@@ -370,8 +370,9 @@ add_custom_command(TARGET ${BINAX_EDITOR_TARGET} POST_BUILD
     COMMENT "Copying Jolt runtime DLL beside BinaxEditor"
 )
 
-# Editor resources are for the editor itself.  A published game receives these
-# directories inside its .bxpack, never as loose sibling folders.
+# Editor fonts/icons are copied beside BinaxEditor for the editor itself.
+# shaders/ is also packed for the runtime; editor-only resources are filtered
+# out by the release packer and never published as loose sibling folders.
 if (EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
     add_custom_command(TARGET ${BINAX_EDITOR_TARGET} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
