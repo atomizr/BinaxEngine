@@ -1,5 +1,7 @@
 #include "AssetRegistry.h"
+#if !defined(BINAX_RUNTIME_ONLY)
 #include "Assets/AssetSystem.h"
+#endif
 #include "Utils/Log.h"
 
 #include <glad/glad.h>
@@ -24,6 +26,7 @@ const Texture* AssetRegistry::GetTexture(const std::string& path, bool srgb)
     if (path.empty())
         return nullptr;
 
+#if !defined(BINAX_RUNTIME_ONLY)
     if (AssetSystem::Get().HasProject())
     {
         AssetGuid guid;
@@ -40,6 +43,7 @@ const Texture* AssetRegistry::GetTexture(const std::string& path, bool srgb)
             return texture->gpuTexture.get();
         }
     }
+#endif
 
     const std::string key = MakeTextureKey(path, srgb);
 
@@ -68,6 +72,7 @@ TextureHandle AssetRegistry::GetTextureHandle(const std::string& path, bool srgb
     if (path.empty())
         return kInvalidTextureHandle;
 
+#if !defined(BINAX_RUNTIME_ONLY)
     if (AssetSystem::Get().HasProject())
     {
         AssetGuid guid;
@@ -100,6 +105,7 @@ TextureHandle AssetRegistry::GetTextureHandle(const std::string& path, bool srgb
             return m_Handles[projectKey];
         }
     }
+#endif
 
     const std::string key = MakeTextureKey(path, srgb);
 
@@ -137,6 +143,7 @@ void AssetRegistry::ReloadTexture(const std::string& path)
     if (path.empty())
         return;
 
+#if !defined(BINAX_RUNTIME_ONLY)
     if (AssetSystem::Get().HasProject())
     {
         AssetGuid guid;
@@ -149,6 +156,7 @@ void AssetRegistry::ReloadTexture(const std::string& path)
             return;
         }
     }
+#endif
 
     
     

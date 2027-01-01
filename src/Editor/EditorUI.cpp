@@ -1217,6 +1217,7 @@ void EditorUI::Draw()
     DrawImportDialog();
     DrawLightingSettingsWindow();
     DrawPhysicsLayersWindow();
+    DrawBuildSettingsWindow();
     DrawInputActionsWindow();
     DrawAnimatorControllersWindow();
     DrawDiscardConfirmDialog();
@@ -2149,12 +2150,36 @@ void EditorUI::DrawHierarchy()
         }
         if (ImGui::BeginMenu("Settings"))
         {
+            if (ImGui::MenuItem("Build Settings..."))
+                OpenBuildSettings();
+            ImGui::Separator();
             if (ImGui::MenuItem("Lighting Settings"))
                 m_ShowLightingSettings = true;
             if (ImGui::MenuItem("Physics Layers..."))
                 m_ShowPhysicsLayers = true;
             if (ImGui::MenuItem("Input Actions..."))
                 OpenInputMapEditor();
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Build"))
+        {
+            if (ImGui::MenuItem("Build Settings..."))
+                OpenBuildSettings();
+            ImGui::Separator();
+            if (ImGui::MenuItem("Build & Run"))
+            {
+                OpenBuildSettings();
+                if (m_BuildSettingsLoaded)
+                    SaveAndStartBuild(true);
+            }
+            if (ImGui::MenuItem("Open Build Output Folder"))
+            {
+                OpenBuildSettings();
+                std::string buildError;
+                if (!BuildSystem::RevealBuilt(Paths::GetProjectRoot(),
+                                              m_BuildSettings, buildError))
+                    Notify(ImGuiToastType_Warning, 3600, "%s", buildError.c_str());
+            }
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window"))
@@ -2166,6 +2191,9 @@ void EditorUI::DrawHierarchy()
                     m_BottomPanelTab = 0;
             }
             if (ImGui::MenuItem("Asset Pipeline", nullptr, &m_ShowAssetPipeline))
+            {
+            }
+            if (ImGui::MenuItem("Cinematics", "F8", &m_ShowCinematics))
             {
             }
             ImGui::EndMenu();
@@ -7694,6 +7722,344 @@ void EditorUI::ClearSelection()
     m_AssetBrowser.ClearSelection();
     m_SelectedEntities.clear();
     m_SelectedEntity = entt::null;
+}
+
+void EditorUI::RefreshBuildScenes()
+{
+    m_BuildScenes.clear();
+    const std::filesystem::path root = Paths::GetProjectRoot();
+    if (root.empty())
+        return;
+    std::error_code ec;
+    const std::filesystem::path scenesDir = root / "Assets" / "Scenes";
+    if (!std::filesystem::is_directory(scenesDir, ec) || ec)
+        return;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(
+             scenesDir, std::filesystem::directory_options::skip_permission_denied, ec))
+    {
+        if (ec)
+            break;
+        std::error_code entryEc;
+        if (!entry.is_regular_file(entryEc) || entryEc)
+            continue;
+        if (ToLowerAscii(entry.path().extension().string()) != ".bxlvl")
+            continue;
+        const std::filesystem::path relative = entry.path().lexically_relative(root);
+        m_BuildScenes.push_back(relative.generic_string());
+    }
+    std::sort(m_BuildScenes.begin(), m_BuildScenes.end());
+}
+
+void EditorUI::OpenBuildSettings()
+{
+    m_ShowBuildSettings = true;
+    const std::filesystem::path root = Paths::GetProjectRoot();
+    if (root.empty())
+    {
+        m_BuildSettingsLoaded = false;
+        m_BuildNotice = "Open a project before configuring a build";
+        m_BuildNoticeIsError = true;
+        return;
+    }
+    RefreshBuildScenes();
+    if (m_BuildSettingsLoaded)
+        return;
+
+    BuildSettings loaded;
+    std::string error;
+    if (!BuildSystem::LoadSettings(root, loaded, error, true))
+    {
+        m_BuildNotice = error;
+        m_BuildNoticeIsError = true;
+        loaded = BuildSystem::DefaultSettings(root);
+    }
+    else
+    {
+        m_BuildNotice.clear();
+        m_BuildNoticeIsError = false;
+    }
+    m_BuildSettings = loaded;
+    m_BuildHasLastResult = false;
+    m_BuildLaunchAfterBuild = false;
+    m_BuildSettingsLoaded = true;
+}
+
+bool EditorUI::SaveAndStartBuild(bool run)
+{
+    const std::filesystem::path root = Paths::GetProjectRoot();
+    if (root.empty() || !m_BuildSettingsLoaded)
+    {
+        m_BuildNotice = "Open a project before building";
+        m_BuildNoticeIsError = true;
+        return false;
+    }
+    BuildSystem& builder = BuildSystem::Get();
+    if (builder.IsBuilding())
+    {
+        m_BuildNotice = "A build is already running";
+        m_BuildNoticeIsError = true;
+        return false;
+    }
+    std::string error;
+    if (!BuildSystem::ValidateSettings(root, m_BuildSettings, error))
+    {
+        m_BuildNotice = error;
+        m_BuildNoticeIsError = true;
+        return false;
+    }
+    if (!BuildSystem::SaveSettings(root, m_BuildSettings, error))
+    {
+        m_BuildNotice = error;
+        m_BuildNoticeIsError = true;
+        return false;
+    }
+    m_BuildLaunchSettings = m_BuildSettings;
+    m_BuildLaunchAfterBuild = run;
+    m_BuildHasLastResult = false;
+    m_BuildNotice = "Build started";
+    m_BuildNoticeIsError = false;
+    builder.StartBuild(root, m_BuildSettings);
+    return true;
+}
+
+void EditorUI::DrawBuildSettingsWindow()
+{
+    BuildSystem& builder = BuildSystem::Get();
+    BuildResult completed;
+    if (builder.TakeCompletedResult(completed))
+    {
+        m_BuildHasLastResult = true;
+        m_BuildLastResult = completed;
+        if (completed.Success)
+        {
+            m_BuildNotice = "Build succeeded";
+            m_BuildNoticeIsError = false;
+            if (m_BuildLaunchAfterBuild)
+            {
+                std::string launchError;
+                if (BuildSystem::LaunchBuilt(Paths::GetProjectRoot(),
+                                             m_BuildLaunchSettings, launchError))
+                    m_BuildNotice += " - launched";
+                else
+                {
+                    m_BuildNotice += " - launch failed: " + launchError;
+                    m_BuildNoticeIsError = true;
+                }
+            }
+        }
+        else
+        {
+            m_BuildNotice = completed.Error.empty() ? "Build failed" : completed.Error;
+            m_BuildNoticeIsError = true;
+        }
+        m_BuildLaunchAfterBuild = false;
+    }
+    if (!m_ShowBuildSettings)
+        return;
+    if (!m_BuildSettingsLoaded)
+        OpenBuildSettings();
+
+    ImGui::SetNextWindowSize(ImVec2(780.0f, 720.0f), ImGuiCond_FirstUseEver);
+    bool open = true;
+    if (!ImGui::Begin("Build Settings", &open,
+                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings))
+    {
+        ImGui::End();
+        m_ShowBuildSettings = open;
+        return;
+    }
+
+    const std::filesystem::path root = Paths::GetProjectRoot();
+    const bool building = builder.IsBuilding();
+    auto bytesText = [](uint64_t bytes) {
+        char buffer[64];
+        if (bytes >= 1024ull * 1024ull)
+            std::snprintf(buffer, sizeof(buffer), "%.2f MiB",
+                          static_cast<double>(bytes) / (1024.0 * 1024.0));
+        else if (bytes >= 1024ull)
+            std::snprintf(buffer, sizeof(buffer), "%.2f KiB",
+                          static_cast<double>(bytes) / 1024.0);
+        else
+            std::snprintf(buffer, sizeof(buffer), "%llu B",
+                          static_cast<unsigned long long>(bytes));
+        return std::string(buffer);
+    };
+
+    ImGui::TextColored(ImVec4(0.94f, 0.94f, 0.96f, 1.0f), "STANDALONE BUILD");
+    ImGui::TextDisabled("A runtime-only player with packed project content");
+    ImGui::Separator();
+
+    ImGui::TextDisabled("TARGET");
+    char targetName[128]{};
+    char outputDirectory[260]{};
+    char windowTitle[260]{};
+    std::snprintf(targetName, sizeof(targetName), "%s",
+                  m_BuildSettings.TargetName.c_str());
+    std::snprintf(outputDirectory, sizeof(outputDirectory), "%s",
+                  m_BuildSettings.OutputDirectory.c_str());
+    std::snprintf(windowTitle, sizeof(windowTitle), "%s",
+                  m_BuildSettings.WindowTitle.c_str());
+    if (ImGui::InputText("Target name", targetName, sizeof(targetName)))
+        m_BuildSettings.TargetName = targetName;
+    if (ImGui::InputText("Output directory", outputDirectory, sizeof(outputDirectory)))
+        m_BuildSettings.OutputDirectory = outputDirectory;
+    ImGui::SameLine();
+    ImGui::TextDisabled("(project-relative)");
+    ImGui::TextWrapped("Output: %s",
+                       Paths::ToUtf8(BuildSystem::GetTargetDirectory(
+                                         root, m_BuildSettings)).c_str());
+    ImGui::Separator();
+
+    ImGui::TextDisabled("WINDOWS ICON & METADATA");
+    auto editMetadata = [](const char* label, std::string& value) {
+        char buffer[513]{};
+        std::snprintf(buffer, sizeof(buffer), "%s", value.c_str());
+        if (ImGui::InputText(label, buffer, sizeof(buffer)))
+            value = buffer;
+    };
+    editMetadata("Icon path (.ico)", m_BuildSettings.IconPath);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(project-relative or absolute)");
+    editMetadata("Product name", m_BuildSettings.ProductName);
+    editMetadata("File description", m_BuildSettings.FileDescription);
+    editMetadata("Company name", m_BuildSettings.CompanyName);
+    editMetadata("Legal copyright", m_BuildSettings.LegalCopyright);
+    editMetadata("Internal name", m_BuildSettings.InternalName);
+    editMetadata("Original filename", m_BuildSettings.OriginalFilename);
+    editMetadata("File version", m_BuildSettings.FileVersion);
+    editMetadata("Product version", m_BuildSettings.ProductVersion);
+    ImGui::TextWrapped("The icon and VERSIONINFO are written into the copied "
+                       "thin launcher <GameName>.exe; BinaxRuntime.dll is never "
+                       "modified.");
+    ImGui::Separator();
+
+    ImGui::TextDisabled("STARTUP SCENE");
+    if (ImGui::BeginCombo("Startup scene", m_BuildSettings.StartupScene.empty()
+                                                ? "(choose a scene)"
+                                                : m_BuildSettings.StartupScene.c_str()))
+    {
+        for (const std::string& scene : m_BuildScenes)
+        {
+            const bool selected = scene == m_BuildSettings.StartupScene;
+            if (ImGui::Selectable(scene.c_str(), selected))
+                m_BuildSettings.StartupScene = scene;
+            if (selected)
+                ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh##BuildScenes"))
+        RefreshBuildScenes();
+    if (m_BuildScenes.empty())
+        ImGui::TextColored(ImVec4(1.0f, 0.62f, 0.38f, 1.0f),
+                           "No .bxlvl scenes were found in Assets/Scenes");
+    ImGui::Separator();
+
+    ImGui::TextDisabled("RUNTIME WINDOW");
+    if (ImGui::InputText("Window title", windowTitle, sizeof(windowTitle)))
+        m_BuildSettings.WindowTitle = windowTitle;
+    int width = static_cast<int>(m_BuildSettings.WindowWidth);
+    int height = static_cast<int>(m_BuildSettings.WindowHeight);
+    ImGui::SetNextItemWidth(150.0f);
+    if (ImGui::InputInt("Width", &width, 0, 0))
+        m_BuildSettings.WindowWidth =
+            static_cast<uint32_t>(std::clamp(width, 320, 7680));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(150.0f);
+    if (ImGui::InputInt("Height", &height, 0, 0))
+        m_BuildSettings.WindowHeight =
+            static_cast<uint32_t>(std::clamp(height, 240, 4320));
+    ImGui::Checkbox("Fullscreen", &m_BuildSettings.Fullscreen);
+    ImGui::SameLine();
+    ImGui::Checkbox("VSync", &m_BuildSettings.VSync);
+    ImGui::SameLine();
+    ImGui::Checkbox("Resizable", &m_BuildSettings.Resizable);
+    ImGui::Checkbox("Run after build", &m_BuildSettings.RunAfterBuild);
+    ImGui::Separator();
+
+    ImGui::TextDisabled("PACKING");
+    ImGui::SetNextItemWidth(260.0f);
+    ImGui::SliderInt("zlib compression level", &m_BuildSettings.CompressionLevel, 1, 9);
+    ImGui::Checkbox("Include Cache/Imported in the pack",
+                    &m_BuildSettings.IncludeImportCache);
+    ImGui::TextWrapped("Assets/, Config/ and the project manifest are packed into "
+                       "%s.bxpack with zlib compression. Editor templates, User/ "
+                       "settings and old Build/ output are never packed. The player "
+                       "starts directly in the startup scene without the editor UI.",
+                       m_BuildSettings.TargetName.c_str());
+    ImGui::Separator();
+
+    ImGui::BeginDisabled(building);
+    if (ImGui::Button("Build", ImVec2(130.0f, 34.0f)))
+        SaveAndStartBuild(m_BuildSettings.RunAfterBuild);
+    ImGui::SameLine();
+    if (ImGui::Button("Build & Run", ImVec2(150.0f, 34.0f)))
+        SaveAndStartBuild(true);
+    ImGui::SameLine();
+    if (ImGui::Button("Save Settings", ImVec2(140.0f, 34.0f)))
+    {
+        std::string error;
+        if (!BuildSystem::ValidateSettings(root, m_BuildSettings, error) ||
+            !BuildSystem::SaveSettings(root, m_BuildSettings, error))
+        {
+            m_BuildNotice = error;
+            m_BuildNoticeIsError = true;
+        }
+        else
+        {
+            m_BuildNotice = "Build settings saved";
+            m_BuildNoticeIsError = false;
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Open Output Folder", ImVec2(170.0f, 34.0f)))
+    {
+        std::string error;
+        if (!BuildSystem::RevealBuilt(root, m_BuildSettings, error))
+        {
+            m_BuildNotice = error;
+            m_BuildNoticeIsError = true;
+        }
+    }
+    ImGui::EndDisabled();
+
+    if (building)
+    {
+        const BuildProgress progress = builder.GetProgress();
+        ImGui::ProgressBar(progress.Fraction, ImVec2(-1.0f, 0.0f));
+        ImGui::TextDisabled("%s", progress.Stage.c_str());
+    }
+    if (m_BuildHasLastResult)
+    {
+        const BuildResult& result = m_BuildLastResult;
+        if (result.Success)
+        {
+            ImGui::TextColored(ImVec4(0.48f, 0.86f, 0.56f, 1.0f),
+                               "Build succeeded in %.2f s", result.DurationSeconds);
+            ImGui::TextWrapped("%zu files | %s -> %s packed | .bxpack %s",
+                               result.PackedFiles,
+                               bytesText(result.OriginalBytes).c_str(),
+                               bytesText(result.PackedBytes).c_str(),
+                               bytesText(result.ArchiveBytes).c_str());
+            ImGui::TextDisabled("%s", Paths::ToUtf8(result.ExecutablePath).c_str());
+        }
+        else
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.46f, 0.42f, 1.0f), "Build failed");
+        }
+    }
+    if (!m_BuildNotice.empty())
+    {
+        const ImVec4 color = m_BuildNoticeIsError
+            ? ImVec4(1.0f, 0.50f, 0.44f, 1.0f)
+            : ImVec4(0.58f, 0.84f, 0.66f, 1.0f);
+        ImGui::PushStyleColor(ImGuiCol_Text, color);
+        ImGui::TextWrapped("%s", m_BuildNotice.c_str());
+        ImGui::PopStyleColor();
+    }
+    ImGui::End();
+    m_ShowBuildSettings = open;
 }
 
 void EditorUI::Undo()

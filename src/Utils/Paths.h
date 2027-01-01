@@ -32,7 +32,7 @@ inline std::filesystem::path FromUtf8(const std::string& s)
         std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
 }
 
-inline std::filesystem::path GetExecutableDir()
+inline std::filesystem::path GetExecutablePath()
 {
 #ifdef _WIN32
     wchar_t buf[32768];
@@ -40,15 +40,20 @@ inline std::filesystem::path GetExecutableDir()
                                        static_cast<DWORD>(sizeof(buf) / sizeof(buf[0])));
     if (n == 0 || n >= sizeof(buf) / sizeof(buf[0]))
         return {};
-    return std::filesystem::path(std::wstring(buf, n)).parent_path();
+    return std::filesystem::path(std::wstring(buf, n));
 #else
     char buf[PATH_MAX];
     const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
     if (n <= 0)
         return {};
     buf[n] = '\0';
-    return std::filesystem::path(std::string(buf)).parent_path();
+    return std::filesystem::path(std::string(buf));
 #endif
+}
+
+inline std::filesystem::path GetExecutableDir()
+{
+    return GetExecutablePath().parent_path();
 }
 
 // The editor has exactly one active project at a time.  All project-relative

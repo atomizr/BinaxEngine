@@ -22,6 +22,22 @@ namespace Binax
 {
 namespace
 {
+sol::load_result LoadScriptChunk(sol::state& lua, const std::string& code,
+                                 const std::string& chunkName)
+{
+#if defined(BINAX_RUNTIME_ONLY)
+    // A shipped player only ever contains stripped Lua 5.4 bytecode.  The
+    // explicit "b" mode makes luaL_loadbufferx reject source text outright.
+    lua_State* L = lua.lua_state();
+    const int status = luaL_loadbufferx(
+        L, code.data(), code.size(), chunkName.c_str(), "b");
+    return sol::load_result(L, lua_gettop(L), 1, 1,
+                            static_cast<sol::load_status>(status));
+#else
+    return lua.load(code, chunkName);
+#endif
+}
+
 struct ScriptMeta
 {
 std::vector<ScriptProperty> Defaults;
@@ -192,7 +208,7 @@ try
 {
 sol::state& lua = engine.GetState();
 sol::environment env(lua, sol::create, lua.globals());
-sol::load_result loaded = lua.load(meta.Code, "@" + resolved);
+ sol::load_result loaded = LoadScriptChunk(lua, meta.Code, "@" + resolved);
 if (!loaded.valid())
 {
 sol::error err = loaded;
@@ -306,7 +322,7 @@ try
 sol::state& lua = ScriptEngine::Get().GetState();
 const std::string resolved = Paths::Resolve(sc.ScriptPath);
 sol::environment env(lua, sol::create, lua.globals());
-sol::load_result loaded = lua.load(meta.Code, "@" + resolved);
+ sol::load_result loaded = LoadScriptChunk(lua, meta.Code, "@" + resolved);
 if (!loaded.valid())
 {
 sol::error err = loaded;

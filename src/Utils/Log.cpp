@@ -28,6 +28,7 @@ void Log::Init()
     consoleSink->set_pattern("%^[%T] %n: %v%$");
     sinks.push_back(consoleSink);
 
+#if !defined(BINAX_RUNTIME_ONLY)
     try
     {
         const std::filesystem::path logPath = Paths::GetExecutableDir() / "debug.log";
@@ -40,6 +41,7 @@ void Log::Init()
     {
         std::fprintf(stderr, "BINAX log: file sink init failed: %s\n", ex.what());
     }
+#endif
 
 
     sinks.push_back(Binax::LogSink::Instance());

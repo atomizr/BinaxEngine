@@ -206,6 +206,42 @@ bool CollectFiles(const fs::path& root, std::vector<fs::path>& files,
             return false;
         }
         std::error_code fec;
+        // Build output is generated from the current project and contains
+        // copies of engine resources (including old .bxdata/.bxmeta names).
+        // Migrating those copies is both unnecessary and dangerous: their
+        // canonical counterparts already exist, so the first rename would
+        // abort opening the editor project after a successful build.  The
+        // default Build tree is always skipped, as is any custom output
+        // directory containing a build manifest.
+        if (it->is_directory(fec) && !fec)
+        {
+            const fs::path relative = it->path().lexically_relative(root);
+            const std::string first = relative.empty()
+                ? std::string()
+                : LowerAscii(Paths::ToUtf8(*relative.begin()));
+            bool hasBuildMarker = fs::is_regular_file(
+                it->path() / "build-manifest.json", fec) && !fec;
+            if (!hasBuildMarker)
+            {
+                std::error_code markerEc;
+                for (const auto& entry : fs::directory_iterator(
+                         it->path(),
+                         fs::directory_options::skip_permission_denied, markerEc))
+                {
+                    if (entry.is_regular_file(markerEc) && !markerEc &&
+                        LowerAscii(Paths::ToUtf8(entry.path().extension())) == ".bxpack")
+                    {
+                        hasBuildMarker = true;
+                        break;
+                    }
+                }
+            }
+            if (first == "build" || hasBuildMarker)
+            {
+                it.disable_recursion_pending();
+                continue;
+            }
+        }
         if (!it->is_regular_file(fec) || fec)
             continue;
         files.push_back(it->path());
@@ -701,6 +737,7 @@ bool MigrateLegacyProject(const fs::path& projectFile,
     fs::create_directories(root / "Assets" / "Audio", ec);
     fs::create_directories(root / "Assets" / "Scripts", ec);
     fs::create_directories(root / "Assets" / "Shaders", ec);
+    fs::create_directories(root / "Assets" / "Cinematics", ec);
     fs::create_directories(root / "Config", ec);
     fs::create_directories(root / "Cache" / "Imported", ec);
     fs::create_directories(root / "Cache" / "Shaders", ec);

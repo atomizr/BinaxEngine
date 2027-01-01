@@ -19,6 +19,7 @@
 #include "Renderer/LightingSettings.h"
 #include "Input/InputActionMap.h"
 #include "Animation/AnimatorController.h"
+#include "BuildSystem/BuildSystem.h"
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/LightComponent.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
@@ -61,6 +62,8 @@ public:
     Console& GetConsole() { return m_Console; }
     ShaderEditor& GetShaderEditor() { return m_ShaderEditor; }
     bool IsViewportStatsVisible() const { return m_ShowViewportStats; }
+    bool IsCinematicsWindowOpen() const { return m_ShowCinematics; }
+    void SetCinematicsWindowOpen(bool open) { m_ShowCinematics = open; }
     
     enum class ViewMode : int
     {
@@ -156,6 +159,7 @@ private:
     bool         m_ShowBottomPanel = true;
     bool         m_ShowViewportStats = false;
     bool         m_ShowAssetPipeline = false;
+    bool         m_ShowCinematics = false;
     bool         m_ReturnToProjectBrowserRequested = false;
     // ImGui keeps only the const char* pointer passed through io.IniFilename,
     // so the project-local path must live for the whole editor context.
@@ -271,6 +275,20 @@ private:
     void DrawLightingSettingsWindow();
     bool m_ShowPhysicsLayers = false;
     void DrawPhysicsLayersWindow();
+    bool m_ShowBuildSettings = false;
+    bool m_BuildSettingsLoaded = false;
+    bool m_BuildLaunchAfterBuild = false;
+    bool m_BuildHasLastResult = false;
+    bool m_BuildNoticeIsError = false;
+    BuildSettings m_BuildSettings;
+    BuildSettings m_BuildLaunchSettings;
+    BuildResult m_BuildLastResult;
+    std::string m_BuildNotice;
+    std::vector<std::string> m_BuildScenes;
+    void OpenBuildSettings();
+    void RefreshBuildScenes();
+    bool SaveAndStartBuild(bool run);
+    void DrawBuildSettingsWindow();
     InputActionMap m_InputMapEditing;
     std::string m_InputMapPath;
     std::string m_InputMapError;

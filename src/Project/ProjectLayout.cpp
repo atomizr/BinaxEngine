@@ -138,7 +138,11 @@ std::string DefaultIni()
         "\n"
         "[Window][Asset Pipeline]\n"
         "Pos=395,93\n"
-        "Size=953,910\n";
+        "Size=953,910\n"
+        "\n"
+        "[Window][Cinematics]\n"
+        "Pos=300,80\n"
+        "Size=440,650\n";
 }
 
 std::string FilterIni(std::string_view ini)

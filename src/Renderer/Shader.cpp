@@ -1,5 +1,6 @@
 
 #include "Shader.h"
+#include "BuildSystem/PackArchive.h"
 #include "../Utils/Log.h"
 #include "../Utils/Paths.h"
 #include <glad/glad.h>
@@ -7,6 +8,7 @@
 #include <sstream>
 #include <filesystem>
 #include <stdexcept>
+#include <vector>
 
 namespace Binax {
 
@@ -26,14 +28,28 @@ std::string ReadTextFile(const std::string& path, int depth = 0)
     if (depth > kMaxShaderIncludeDepth)
         throw std::runtime_error("Shader include depth exceeded near: " + path);
 
-    std::ifstream file(Paths::FromUtf8(path), std::ios::binary);
-    if (!file.is_open())
-        throw std::runtime_error("Failed to open shader file: " + path);
-
-    std::stringstream ss;
-    ss << file.rdbuf();
-
-    const std::string raw = ss.str();
+    std::string raw;
+    std::string archivePath;
+    if (Pack::TryMapRuntimeFile(path, archivePath))
+    {
+        // The standalone runtime has no loose shaders/: every source and every
+        // #include is served by the mounted PackArchive (.bxpack).
+        std::vector<uint8_t> bytes;
+        std::string error;
+        if (!Pack::ReadRuntimeFile(archivePath, bytes, error))
+            throw std::runtime_error("Failed to read shader from .bxpack: " +
+                                     archivePath + " (" + error + ")");
+        raw.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    }
+    else
+    {
+        std::ifstream file(Paths::FromUtf8(path), std::ios::binary);
+        if (!file.is_open())
+            throw std::runtime_error("Failed to open shader file: " + path);
+        std::stringstream ss;
+        ss << file.rdbuf();
+        raw = ss.str();
+    }
     if (raw.empty())
         throw std::runtime_error("Shader file is empty: " + path);
 

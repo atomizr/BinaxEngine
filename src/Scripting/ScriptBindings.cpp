@@ -33,6 +33,9 @@
 #include <cstdint>
 #include <random>
 #include "Audio/AudioEngine.h"
+#include "Animation/CameraCinematics.h"
+#include "Utils/AssetPaths.h"
+#include "Utils/Paths.h"
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -40,6 +43,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <tuple>
@@ -234,6 +238,97 @@ glm::vec3 QuatToEulerDegrees(const glm::quat &qIn)
 entt::entity ActiveCameraEntity()
 {
     return g_Registry ? GameMode::FindCameraEntity(*g_Registry) : entt::null;
+}
+
+bool CaptureCinematicCameraPose(CameraPose &outPose)
+{
+    if (!g_Registry)
+        return false;
+
+    entt::entity cameraEntity = ActiveCameraEntity();
+    if (cameraEntity == entt::null)
+    {
+        auto view = g_Registry->view<Transform, EditorCameraComponent,
+                                     CameraComponent>();
+        for (auto entity : view)
+        {
+            if (const auto *flags = g_Registry->try_get<EntityFlags>(entity))
+            {
+                if (!flags->Enabled)
+                    continue;
+            }
+            cameraEntity = entity;
+            break;
+        }
+    }
+    if (cameraEntity == entt::null || !g_Registry->valid(cameraEntity) ||
+        !g_Registry->all_of<Transform, CameraComponent>(cameraEntity))
+        return false;
+
+    const Transform &transform = g_Registry->get<Transform>(cameraEntity);
+    const CameraComponent &camera = g_Registry->get<CameraComponent>(cameraEntity);
+    glm::vec3 position = transform.Position;
+    glm::quat rotation = glm::normalize(transform.Rotation);
+
+    const glm::mat4 world =
+        TransformSystem::GetWorldMatrix(*g_Registry, cameraEntity);
+    glm::vec3 scale(1.0f), translation(0.0f), skew(0.0f);
+    glm::vec4 perspective(0.0f);
+    glm::quat worldRotation(1.0f, 0.0f, 0.0f, 0.0f);
+    if (glm::decompose(world, scale, worldRotation, translation,
+                       skew, perspective))
+    {
+        position = translation;
+        const float lengthSquared = glm::dot(worldRotation, worldRotation);
+        if (lengthSquared > 1e-12f)
+            rotation = glm::normalize(worldRotation);
+    }
+
+    const float rotationLengthSquared = glm::dot(rotation, rotation);
+    if (rotationLengthSquared > 1e-12f)
+        rotation = glm::normalize(rotation);
+    else
+        rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+
+    outPose.Position = position;
+    outPose.Rotation = rotation;
+    outPose.FOV = camera.FOV;
+    outPose.NearPlane = camera.NearPlane;
+    outPose.FarPlane = camera.FarPlane;
+    return true;
+}
+
+bool SaveCinematicDraftFromLua(const std::string &requestedName,
+                               std::string &outError)
+{
+    CameraDirector &director = CameraDirector::Get();
+    const CameraTake &draft = director.GetDraftRecording();
+    std::string validationError;
+    if (!draft.Validate(&validationError))
+    {
+        outError = validationError;
+        return false;
+    }
+
+    const std::string stem = SanitizeCameraTakeName(requestedName);
+    CameraTake saved = draft;
+    saved.Name = stem;
+    const std::string path = Paths::Resolve(
+        std::string(AssetFiles::kCinematicsDir) + "/" + stem +
+        AssetFiles::kCinematicExt);
+    return saved.SaveToFile(path, &outError);
+}
+
+const char *CameraPlaybackStateName(CameraDirector::PlaybackState state)
+{
+    switch (state)
+    {
+    case CameraDirector::PlaybackState::Idle:     return "idle";
+    case CameraDirector::PlaybackState::Playing:  return "playing";
+    case CameraDirector::PlaybackState::Paused:   return "paused";
+    case CameraDirector::PlaybackState::Finished: return "finished";
+    }
+    return "idle";
 }
 
 ScriptEntity SpawnPrefabFromLua(const std::string &path,
@@ -1494,6 +1589,144 @@ const entt::entity e = ActiveCameraEntity();
 if (e == entt::null) return;
 g_Registry->get<PlayerCameraComponent>(e).SprintMultiplier =
 glm::clamp(mul, 1.0f, 10.0f); });
+    sol::table cinematics = lua.create_table();
+    cinematics["Play"] = [](const std::string &name,
+                            sol::optional<bool> loop,
+                            sol::optional<bool> restart) -> bool
+    {
+        std::string error;
+        const bool ok = CameraDirector::Get().PlayFile(
+            name, loop.value_or(false), restart.value_or(false), &error);
+        if (!ok && !error.empty())
+            BINAX_LOG_WARN("Lua Cinematics.Play('{}'): {}", name, error);
+        return ok;
+    };
+    cinematics["Stop"] = []()
+    { CameraDirector::Get().Stop(); };
+    cinematics["Pause"] = []()
+    { CameraDirector::Get().Pause(); };
+    cinematics["Resume"] = []()
+    { CameraDirector::Get().Resume(); };
+    cinematics["Seek"] = [](float seconds)
+    { CameraDirector::Get().Seek(seconds); };
+    cinematics["SetSpeed"] = [](float speed)
+    { CameraDirector::Get().SetSpeed(speed); };
+    cinematics["GetSpeed"] = []() -> float
+    { return CameraDirector::Get().GetSpeed(); };
+    cinematics["SetLooping"] = [](bool loop)
+    { CameraDirector::Get().SetLooping(loop); };
+    cinematics["IsLooping"] = []() -> bool
+    { return CameraDirector::Get().IsLooping(); };
+    cinematics["IsPlaying"] = []() -> bool
+    { return CameraDirector::Get().IsPlaying(); };
+    cinematics["IsPaused"] = []() -> bool
+    { return CameraDirector::Get().IsPaused(); };
+    cinematics["IsFinished"] = []() -> bool
+    { return CameraDirector::Get().IsFinished(); };
+    cinematics["IsDriving"] = []() -> bool
+    { return CameraDirector::Get().IsDriving(); };
+    cinematics["IsRecording"] = []() -> bool
+    { return CameraDirector::Get().IsRecording(); };
+    cinematics["GetState"] = []() -> std::string
+    { return CameraPlaybackStateName(CameraDirector::Get().GetState()); };
+    cinematics["GetTime"] = []() -> float
+    { return CameraDirector::Get().GetTime(); };
+    cinematics["GetDuration"] = []() -> float
+    { return CameraDirector::Get().GetDuration(); };
+    cinematics["GetRecordingTime"] = []() -> float
+    { return CameraDirector::Get().GetRecordingTime(); };
+    cinematics["GetTakeName"] = []() -> std::string
+    { return CameraDirector::Get().GetTakeName(); };
+    cinematics["GetSourcePath"] = []() -> std::string
+    { return CameraDirector::Get().GetSourcePath(); };
+    cinematics["GetKeyCount"] = []() -> uint32_t
+    {
+        return static_cast<uint32_t>(
+            CameraDirector::Get().GetCurrentTake().Keyframes.size());
+    };
+    cinematics["GetRecordingKeyCount"] = []() -> uint32_t
+    { return CameraDirector::Get().GetRecordingKeyCount(); };
+    cinematics["GetPose"] = [](sol::this_state ts) -> sol::table
+    {
+        sol::state_view view(ts);
+        sol::table pose = view.create_table();
+        const CameraPose &current = CameraDirector::Get().GetCurrentPose();
+        pose["position"] = current.Position;
+        pose["rotation"] = current.Rotation;
+        pose["fov"] = current.FOV;
+        pose["near"] = current.NearPlane;
+        pose["far"] = current.FarPlane;
+        return pose;
+    };
+    cinematics["Exists"] = [](const std::string &name) -> bool
+    {
+        std::string resolved;
+        return CameraDirector::ResolveTakePath(name, resolved, nullptr);
+    };
+    cinematics["List"] = [](sol::this_state ts) -> sol::table
+    {
+        sol::state_view view(ts);
+        sol::table names = view.create_table();
+        const std::filesystem::path directory =
+            Paths::FromUtf8(Paths::Resolve(AssetFiles::kCinematicsDir));
+        uint32_t index = 0;
+        for (const std::string &file : CameraDirector::ListTakeFiles())
+        {
+            const std::filesystem::path relative =
+                Paths::FromUtf8(file).lexically_relative(directory);
+            std::string label = Paths::ToUtf8(relative);
+            std::replace(label.begin(), label.end(), '\\', '/');
+            if (label.empty() || label.rfind("..", 0) == 0)
+                label = file;
+            names[++index] = label;
+        }
+        return names;
+    };
+    cinematics["StartRecording"] = []() -> bool
+    {
+        CameraDirector &director = CameraDirector::Get();
+        if (director.IsRecording())
+            return true;
+        CameraPose pose;
+        if (!CaptureCinematicCameraPose(pose))
+        {
+            BINAX_LOG_WARN("Lua Cinematics.StartRecording: no active camera");
+            return false;
+        }
+        director.StartRecording(pose);
+        return true;
+    };
+    cinematics["StopRecording"] = []() -> bool
+    {
+        CameraDirector &director = CameraDirector::Get();
+        if (!director.IsRecording())
+            return false;
+        CameraPose pose;
+        if (!CaptureCinematicCameraPose(pose))
+        {
+            BINAX_LOG_WARN("Lua Cinematics.StopRecording: no active camera");
+            return false;
+        }
+        const bool ok = director.StopRecording(pose);
+        if (!ok)
+            BINAX_LOG_WARN(
+                "Lua Cinematics.StopRecording: the recording is too short");
+        return ok;
+    };
+    cinematics["CancelRecording"] = []()
+    { CameraDirector::Get().CancelRecording(); };
+    cinematics["SaveRecording"] = [](const std::string &name) -> bool
+    {
+        std::string error;
+        const bool ok = SaveCinematicDraftFromLua(name, error);
+        if (!ok && !error.empty())
+            BINAX_LOG_WARN("Lua Cinematics.SaveRecording('{}'): {}",
+                           name, error);
+        return ok;
+    };
+    cinematics["Reset"] = []()
+    { CameraDirector::Get().Reset(); };
+    lua["Cinematics"] = cinematics;
 }
 }
 

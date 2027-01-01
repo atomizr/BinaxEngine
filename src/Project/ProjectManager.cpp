@@ -619,9 +619,9 @@ bool ProjectManager::EnsureProjectTree(const fs::path& root,
                                        bool createStarterFiles)
 {
     std::error_code ec;
-    const std::array<const char*, 8> assetsDirs = {
+    const std::array<const char*, 9> assetsDirs = {
         "Scenes", "Prefabs", "Materials", "Textures",
-        "Models", "Audio", "Scripts", "Shaders"};
+        "Models", "Audio", "Scripts", "Shaders", "Cinematics"};
     for (const char* dir : assetsDirs)
         fs::create_directories(root / "Assets" / dir, ec);
     fs::create_directories(root / "Config", ec);

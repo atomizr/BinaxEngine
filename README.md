@@ -64,7 +64,20 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Root motion** — a state with `RootMotion` samples the skeleton node named by `RootMotionNode` (empty = node 0), takes the per-update translation delta and yaw rotation delta from the blended state root, and is wrap-safe for looping clips. `AnimationSystem` rotates the delta by the entity, applies it to the owning entity's local `Transform.Position`, and composes the yaw into `Transform.Rotation`. The delta is also available on `AnimatorRuntime::RootMotionDeltaPosition/Rotation`. It is applied only while the physics simulation runs; in edit mode the graph still evaluates and only Transform application is suppressed. Ragdoll snapshots use the controller pose when one is active.
 - **Editor** — the Animator Inspector has a controller picker, live state/time and cross-fade readout, typed parameter controls, trigger buttons and a root-motion delta readout. **Animator Controller Editor…** edits parameters (including automatic reference renaming), states, clips, blend-tree children, transition destinations/durations/exit times/conditions, and **New Controller From Clips** seeds a controller from the entity's imported clips. **Save** validates the graph, writes `.bxcontroller`, refreshes the library and bumps the revision so live runtimes re-bind.
 - **Lua** — `SetAnimatorController` / `GetAnimatorController`, `SetAnimatorFloat/Int/Bool/Trigger`, `ResetAnimatorTrigger`, `GetAnimatorFloat/Int/Bool/Trigger`, `PlayAnimatorState(name [, fade])`, `GetAnimatorState`, `GetAnimatorStateTime`, `IsAnimatorInTransition`, `GetAnimatorRootMotion`.
-- **Headless test** — `BinaxEngine.exe --selftest-animator` covers validation, JSON round-trip, typed parameters, conditions/trigger consumption, cross-fade blending, exit-time transitions, 1D/2D/Direct blend trees, wrap-safe root motion (translation + yaw) and ECS Transform application.
+- **Headless test** — `BinaxEditor.exe --selftest-animator` covers validation, JSON round-trip, typed parameters, conditions/trigger consumption, cross-fade blending, exit-time transitions, 1D/2D/Direct blend trees, wrap-safe root motion (translation + yaw) and ECS Transform application.
+
+### Camera Cinematics — `.bxcine`
+- **Built-in recorder** — open **Window → Cinematics** (or press **F8**), press **F9**, fly the active view camera with RMB + WASD / QE, then press **F9** again. Every frame stores the complete pose: position, quaternion rotation, FOV, near plane and far plane. Playback is frame-rate independent and does not require a timeline editor or external animation tool.
+- **Automatic camera driving** — **F10** plays/pauses/resumes the current take or the last recording; **Shift+F10** stops it. While a take plays, the engine drives the active view camera (Player Camera in Game mode, Editor Camera otherwise) and suppresses camera look input. When a non-looping take finishes, the final pose is kept and camera control returns. Child Player Cameras are handled in world space, and mouse look resumes from the final cinematic orientation.
+- **Assets and safety** — takes are self-contained JSON v1 files in `Assets/Cinematics/*.bxcine`. The recorder's Stop action validates the clip, Save creates the directory when needed and writes atomically, and filenames are sanitized. `.bxcine` files are listed in the Asset Browser under **Cinematics**; double-clicking one opens the Cinematics panel. A recording must contain at least two timestamps to be playable.
+- **Interpolation** — position, FOV and both clipping planes use linear interpolation; rotation uses quaternion slerp along the shortest arc. Outside the keyed range the first/last pose is held; looping wraps time at the take duration. Playback speed is clamped to 0.05x–20x.
+- **Lua** — `Cinematics.Play(nameOrPath [, loop [, restart]])` returns whether the take started. The engine applies the pose automatically on every frame, so a cutscene script only needs to start it:
+  ```lua
+  function OnStart(self)
+      Cinematics.Play("Intro")            -- Assets/Cinematics/Intro.bxcine
+  end
+  ```
+  Other calls: `Stop`, `Pause`, `Resume`, `Seek(seconds)`, `SetSpeed/GetSpeed`, `SetLooping/IsLooping`, `IsPlaying/IsPaused/IsFinished/IsDriving`, `GetState`, `GetTime/GetDuration`, `GetTakeName/GetSourcePath`, `GetKeyCount`, `GetPose`, `Exists`, `List`. Lua can also record: `StartRecording()`, `StopRecording()`, `CancelRecording()`, `SaveRecording(name)`, `GetRecordingTime`, `GetRecordingKeyCount`, `IsRecording`, plus `Reset`. A Lua script runs while simulation/Play is active (F5); in Game mode the take drives the Player Camera.
 
 ### Physics — Jolt Physics 5.5.0
 - `RigidbodyComponent` — Static / Kinematic / Dynamic, mass, linear & angular damping, gravity toggle, per-axis position and rotation locks (mapped to Jolt `EAllowedDOFs`).
@@ -127,7 +140,7 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Lua API** — `Prefab.Instantiate(path [, position [, rotation]])` returns an `Entity`; `Prefab.Destroy(entity)` removes the whole instance (and invalidates the handle).
 - **Validation** — malformed JSON, unsupported versions, duplicate ids, missing roots, invalid parents, disconnected entities and cycles are rejected before any registry mutation. Instantiation is exception-safe and rolls back partial creation.
 - **Snapshot model** — instance edits (transform, components, hierarchy) are stored in the scene as overrides. Re-saving the asset does **not** retroactively change existing instances; newly instantiated copies use the latest file. Nested prefabs are flattened on save.
-- **Headless smoke test** — `BinaxEngine.exe --selftest-prefabs` covers save/load, validation, spawn, scene round-trip, destroy and error paths.
+- **Headless smoke test** — `BinaxEditor.exe --selftest-prefabs` covers save/load, validation, spawn, scene round-trip, destroy and error paths.
 
 ### GPU Particles
 - **Component** — `ParticleSystemComponent` (shown as **Particle System** in the Inspector) can be added to any entity. All settings are reflected and persist in `.bxlvl` scenes and `.bxp` assets; runtime emission state is transient.
@@ -173,6 +186,19 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - **Editor** — **Window → Asset Pipeline** lists project assets with type/state and GUID/source details, exposes import settings and the GUID dependency editor, and provides Rescan, Save, Load async, Reimport, Reimport all and recent error diagnostics.
 - **Scope note** — scenes, materials and components still serialize their legacy path strings; `AssetRegistry` resolves those paths through the project GUID table for project textures, and `AudioSystem` layers `.bxspec` audio gain/pitch/loop/stream on top of component values. New code should pass `AssetGuid` values, not paths. The asset pipeline is an additive layer over those existing serialization formats, not a scene-format migration.
 
+### Standalone Builds — Build Settings and `.bxpack`
+- **Build Settings window** — **Build → Build Settings...** or **Settings → Build Settings...** opens a project-local editor for target name, project-relative output directory, startup scene, window title/size, fullscreen, VSync, resizable window, run-after-build, zlib level (1–9), optional `Cache/Imported`, and the Windows player metadata: `iconPath`, `productName`, `fileDescription`, `companyName`, `legalCopyright`, `internalName`, `originalFilename`, `fileVersion` and `productVersion`. Settings are stored atomically in `Config/build.bxcfg` (format `bxbuild`, version 1). **Build**, **Build & Run**, **Save Settings**, **Refresh** (startup scenes) and **Open Output Folder** are available without leaving the editor.
+- **Three build targets** — `BinaxEditor` (editor with Dear ImGui, its text/font backends, Assimp and project/import tooling), `BinaxRuntime` (`SHARED`: `BinaxRuntime.dll` / `libBinaxRuntime.so`, compiled with `BINAX_RUNTIME_ONLY=1` and `BINAX_EDITOR=0`, exporting only `BinaxRunPlayer`), and `BinaxLauncher` (the tiny C++/Win32 template with no engine code). The launcher loads the adjacent runtime DLL with `LoadLibraryW` / `GetProcAddress` and passes the UTF-8 `.bxpack` path through a POD-only C ABI. `BinaxRuntime` contains no Dear ImGui, ImGui text/font engines, Assimp, `EditorUI.cpp`, panels, project migration, asset importers or editor animation tools.
+- **Build pipeline** — builds into `<project>/<outputDirectory>/<target>/` through a sibling staging directory, then swaps it into place. The published folder is exactly the renamed thin launcher `<target>.exe`, `BinaxRuntime.dll`, the runtime DLL whitelist (`Jolt.dll`), and `<target>.bxpack`. No editor exe, Assimp DLL, loose `shaders/`, loose `resources/`, source Lua or external manifest is copied. The `.exe` is the icon/VERSIONINFO-bearing copy of `BinaxLauncher.exe`; `BinaxRuntime.dll` is never modified. Editor-only content (`templates/`, `User/`, old `Build/`, editor logs) is never copied or packed. Generated build directories (detected by their `.bxpack`) are excluded from legacy project migration. A build worker keeps the editor responsive and reports a stage/progress bar and final file/byte statistics.
+- **Runtime-only player** — a built `<target>.exe` loads the adjacent `.bxpack` (or `--game <pack>`), mounts the archive and starts directly in the configured scene with game mode, physics simulation and Lua scripts active. The project browser, editor docks, gizmos, selection, stats overlay and editor shortcuts do not exist in the runtime target. If the startup scene has no `Player Camera`, the player uses the startup camera view. Press **Esc** to quit. Player logs go to the content-addressed cache, not beside the exe.
+- **Archive format and virtual shader filesystem** — `.bxpack` is little-endian: a 48-byte header (`BXPK\r\n\x1A\n`, format version 1, zlib flag, entry count, TOC checksum/offset/size, content offset), zlib-compressed payloads, and a binary table of contents with path, offset, stored/original size and uncompressed CRC32. Entry paths are validated, TOC CRC and all entry CRCs are verified, and corrupt archives are rejected. Engine shaders, engine resources and compiled scripts are packed. In the runtime, `Shader` and its `#include` expansion read through `PackArchive`'s read-only VFS (`SetRuntimeArchive` / `TryMapRuntimeFile` / `ReadRuntimeFile`), never from a loose shader directory.
+- **Runtime mounting** — `Pack::MountForRuntime` uses a content-addressed cache (`%LOCALAPPDATA%/BinaxEngine/GameCache/bxpack-v1-<fingerprint>-<entries>`; override with `BINAX_GAME_CACHE`). A complete extraction is reused; interrupted or outdated extractions are replaced. The cache marker is written before publishing, so the game only ever uses a fully verified extraction.
+- **Lua bytecode only** — every `.lua` / `.bxlua` in the pack is compiled at build time with Lua 5.4 (`lua_dump` with `strip = 1`) and only the binary chunk is written. Runtime scripts are loaded with `luaL_loadbufferx(..., "b")` through sol2's binary load mode; source text is never shipped. A Lua syntax error fails the build with the file and line, before the archive is opened, so no broken `.bxpack` is published.
+- **Windows metadata** — the build generates the `RT_ICON` / `RT_GROUP_ICON` and `RT_VERSION` (`VS_VERSION_INFO`, `StringFileInfo`, `VarFileInfo`) resources and applies them with `BeginUpdateResourceW` / `UpdateResourceW` / `EndUpdateResourceW` to the copied launcher template only. The icon is parsed from the configured `.ico`; fixed and string file versions live in the selected `StringFileInfo` table.
+- **Packed content** — every regular file under `Assets/`, `Config/`, `Cache/Baked/`, the project `.bxproj` manifest, engine `shaders/` and `resources/`, compiled Lua chunks, and generated `BuildInfo.json`; optionally `Cache/Imported/`. Packed settings are read before window creation.
+- **CLI** — `BinaxEditor.exe --build <project.bxproj>` performs the blocking build; `BinaxEditor.exe --selftest-build` exercises settings/metadata validation, staging, bytecode compilation, shader VFS, icon/VERSIONINFO checks, CRC corruption detection, extraction, runtime mount reuse and packed-settings loading.
+- **zlib** — official zlib 1.3.1 sources are vendored under `thirdparty/zlib`, built as the static `zlib_static` target and linked into the engine; no extra DLL is needed.
+
 ### Scripting — Lua 5.4 + sol2
 - `ScriptEngine` — sandboxed Lua state with base/math/string/table/utf8 libraries; `dofile`/`loadfile` disabled for security.
 - `ScriptComponent` — attach a `.bxlua` file to any entity; public `Properties` table is auto-extracted and exposed in the Inspector with type inference (bool, int, float, Vec3, Color3, String).
@@ -186,19 +212,20 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Input API — keyboard/mouse state, mouse delta, scroll offset, cursor mode, plus device-independent Input Actions (`IsActionPressed`, `IsActionJustPressed`, `IsActionJustReleased`, `GetActionAxis`, `GetActionValue`, `HasAction`, `GetActiveInputMap`).
 - Math utilities — Lerp, InverseLerp, Clamp, Random, RandomRange, Deg2Rad, Rad2Deg, etc.
 - Camera API — FOV, near/far, position, rotation, sensitivity, free-fly toggle.
+- Cinematics API — record and save camera takes, list `.bxcine` files, and play/pause/seek/loop a take that automatically drives the active view camera (see **Camera Cinematics** above).
 - Game mode API — IsActive, SetActive, HasCamera.
 - Prefab API — Instantiate (path, optional position and rotation), Destroy (whole instance).
 - Protected entities — system entities (EditorCamera, Skybox, PostProcessingCfg) cannot be destroyed or modified from Lua.
 
 ### Architecture
 - **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `LodComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `DecalComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `ParticleSystemComponent`, `PrefabInstanceComponent`.
-- **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing, AnimatorController evaluation + root motion + palette upload), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`, `ParticleSystem` (emission schedule → GPU descriptor bridge).
+- **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing, AnimatorController evaluation + root motion + palette upload), `CameraDirector` (cinematic camera recording/playback), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`, `ParticleSystem` (emission schedule → GPU descriptor bridge).
 - **Input** — `Input` (GLFW keyboard, mouse and polled gamepad state), `InputActionMap` (`.bxinput` parsing, validation, keyboard/gamepad name tables) and `InputActions` (per-frame edge evaluation of the active map).
 - **LOD** — `LodComponent` (authoring settings), `LodAsset` (`.bxlod` binary v1), `LodGenerator` (meshoptimizer simplification) and `LodLibrary` (loads generated levels into `MeshLibrary`). Per-instance LOD chain indices feed `frustum_cull.comp`.
 - **Custom reflection** (`BINAX_REFLECT`) with per-field ranges, speeds, enum tables, asset types, read-only/transient flags and `VisibleWhen` predicates — drives both the Inspector and serialization automatically.
 - **JobSystem** — worker pool with `ParallelFor(count, grainSize, fn)`, live worker-count control.
 - **Asset pipeline** — `AssetProject` (`.bxproj`), `AssetMeta` (`.bxspec`), `ImportCache` (`.bxc`), `AssetSystem` (async worker/finalize, dependency graph, polling hot reload, diagnostics), `AssetRegistry` GUID resolution and the **Asset Pipeline** editor window.
-- **Serialization** — scene `.bxlvl` (v4), prefabs `.bxp` (v1), materials `.bxmat`, post-processing and lighting `.bxcfg`, skeletons `.bxskel`, animations `.bxanim`, animator controllers `.bxcontroller`, audio reverb presets `audioreverbzone_*.bxcfg`, generated LOD chains `.bxlod` (binary v1); binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
+- **Serialization** — scene `.bxlvl` (v4), prefabs `.bxp` (v1), materials `.bxmat`, post-processing and lighting `.bxcfg`, skeletons `.bxskel`, animations `.bxanim`, animator controllers `.bxcontroller`, camera takes `.bxcine` (JSON v1), audio reverb presets `audioreverbzone_*.bxcfg`, generated LOD chains `.bxlod` (binary v1); binary caches `.bxmesh` (v2, with skin data) and `.bxbake`.
 - **Undo/Redo** — full-scene JSON snapshots, 30-state history with branch pruning.
 
 ### Editor
@@ -249,6 +276,12 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 | Build System | CMake 3.20+ |
 
 ## 🆕 Recently Added
+
+### Standalone builds (`.bxpack`)
+- Thin `BinaxLauncher.exe` template + `BinaxRuntime.dll` architecture, three CMake targets, whitelist-only publishing, Lua 5.4 bytecode packing, archive-backed shader `#include` resolution, and icon/VERSIONINFO applied to the game exe. See **Standalone Builds** above.
+
+### Camera Cinematics (`.bxcine`)
+- Built-in camera flight recorder with a **Cinematics** panel (F8), record toggle (F9), play/pause (F10) and stop (Shift+F10); JSON camera takes with position, rotation, FOV and clipping planes; automatic active-camera playback, looping, scrubbing, speed control and final-pose handoff; Asset Browser category and Lua record/play API. See **Camera Cinematics** above.
 
 ### GPU Particle System
 - `ParticleSystemComponent` with full emitter, simulation, appearance and rendering settings; compute-based emission/simulation/culling; indirect camera-facing billboards; SSBO particle pool; optional bindless sprites, soft particles and plane collision; Inspector runtime readout and scene/prefab persistence. See **GPU Particles** above for the feature list and current limitations.
@@ -387,7 +420,7 @@ Honest list of what is wired up but not finished:
 
 ### Phase 3 — Scale
 - [ ] Asset GUID database (`.bxspec`) + async loading
-- [ ] Packaging (`.bxpak`) + cook pipeline + standalone build
+- [x] Packaging (`.bxpack`, zlib) + standalone build with Build Settings and runtime-only player
 - [ ] NavMesh (Recast/Detour) + `NavMeshAgentComponent`
 - [ ] Additive scenes / streaming
 - [ ] Save-game system with versioning
@@ -415,7 +448,7 @@ Honest list of what is wired up but not finished:
 - The project builds with `/GR-` (RTTI disabled) — no `dynamic_cast` or `typeid` anywhere.
 - **GPU:** OpenGL 4.6 with `GL_ARB_bindless_texture`, `GL_ARB_shader_draw_parameters`, `GL_ARB_shader_storage_buffer_object`, `GL_ARB_compute_shader`.
 - **CMake:** 3.20+
-- **Third-party** (prebuilt, in `thirdparty/`): GLFW, GLAD, glm, EnTT, Dear ImGui + ImGuizmo, ImAnim, imgui-notify, spdlog, stb, nlohmann/json, Assimp (`assimp-vc143-mt.lib` + DLL), Jolt Physics 5.5.0 (`Jolt.lib` + `Jolt.dll`), Lua 5.4.7 (compiled as static lib), sol2 (header-only).
+- **Third-party** (in `thirdparty/`): GLFW, GLAD, glm, EnTT, Dear ImGui + ImGuizmo, ImAnim, imgui-notify, spdlog, stb, nlohmann/json, Assimp (`assimp-vc143-mt.lib` + DLL), Jolt Physics 5.5.0 (`Jolt.lib` + `Jolt.dll`), Lua 5.4.7 (compiled as static lib), sol2 (header-only), zlib 1.3.1 (compiled as static lib).
 
 > Jolt is consumed as a shared library with `JPH_SHARED_LIBRARY`, `JPH_DEBUG_RENDERER`, `JPH_PROFILE_ENABLED`, `JPH_FLOATING_POINT_EXCEPTIONS_ENABLED`, `JPH_OBJECT_STREAM`, `JPH_OBJECT_LAYER_BITS=16`. The Release configuration targets **pure SSE2** (`/O2 /Oi /Ot /Oy /Gw /Gy /GS-`), so it runs on pre-AVX CPUs.
 
@@ -434,14 +467,14 @@ Assimp and Jolt DLLs, plus the `shaders/` directory, are copied next to the exec
 Headless prefab smoke test:
 
 ```bash
-./build/Release/BinaxEngine.exe --selftest-prefabs
+./build/Release/BinaxEditor.exe --selftest-prefabs
 ```
 
 Headless asset pipeline smoke test (project/meta GUID round-trip, async loading,
 dependencies, cache hit/corruption recovery, settings reimport, hot reload):
 
 ```bash
-./build/Release/BinaxEngine.exe --selftest-assets
+./build/Release/BinaxEditor.exe --selftest-assets
 ```
 
 Headless physics smoke test (ContactListener delivery, Lua collision/trigger hooks,
@@ -449,7 +482,24 @@ raycast filters/layer masks, layer matrix + body rebuild, layer settings
 round-trip and listener removal):
 
 ```bash
-./build/Release/BinaxEngine.exe --selftest-physics
+./build/Release/BinaxEditor.exe --selftest-physics
+```
+
+Headless build-system smoke test (settings round-trip/validation, staged
+standalone build, `.bxpack` zlib/CRC verification, extraction, runtime mount
+reuse and packed settings loading):
+
+```bash
+./build/Release/BinaxEditor.exe --selftest-build
+```
+
+Standalone game build (the editor uses the same pipeline from **Build → Build
+Settings...**):
+
+```bash
+./build/Release/BinaxEditor.exe --build path/to/MyGame/MyGame.bxproj
+# or launch an already built player directly (also works by double-clicking it)
+./path/to/MyGame/Build/Windows/MyGame/MyGame.exe --game MyGame.bxpack
 ```
 
 ## 📂 Project Structure
@@ -476,6 +526,8 @@ BinaxEngine/
  │   ├── Audio/           # AudioEngine (miniaudio), AudioReverbDsp, AudioReverbLibrary,
  │   │                    # AudioReverbZoneSolver, AudioSystem
  │   ├── Scripting/       # ScriptEngine (Lua+sol2), ScriptBindings, ScriptSystem
+ │   ├── BuildSystem/     # PackArchive (.bxpack/zlib), BuildSystem settings and
+ │   │                    # staged standalone build, self-test
  │   ├── Editor/          # EditorUI, Viewport, EditorCamera, PropertyWidgets,
  │   │                    # AssetBrowser, AssetPipelinePanel, MaterialPreview,
  │   │                    # TextEditor, ShaderEditor, Console
@@ -490,8 +542,11 @@ BinaxEngine/
  │   ├── Prefab/          # PrefabAsset (.bxp), PrefabSerializer,
  │   │                    # PrefabSystem (runtime), PrefabSelfTest
  │   ├── Particles/       # ParticleSystem — emission schedule and GPU descriptor bridge
+ │   ├── Runtime/         # BinaxRuntimeAPI.h (POD C ABI), RuntimePlayer entry,
+ │   │                    # player-only camera/viewport
+ │   ├── Launcher/        # BinaxLauncher.cpp — thin LoadLibraryW/GetProcAddress template
  │   ├── Utils/           # Log, LogSink, Paths, FileIO, Frustum, AssetPaths
- │   └── main.cpp
+ │   └── main.cpp         # BinaxEditor entry (ImGui, Assimp, project tooling)
  ├── resources/
  │   ├── fonts/           # Editor font + Font Awesome
  │   ├── icons/           # UI icons
@@ -507,7 +562,7 @@ BinaxEngine/
  │   ├── lighting.bxcfg
  │   └── postprocessing.bxcfg
  ├── shaders/             # GLSL, editable through the built-in Shader Editor
- ├── thirdparty/          # Prebuilt dependencies (incl. jolt/, assimp/, lua/, sol2/)
+ ├── thirdparty/          # Dependencies (incl. jolt/, assimp/, lua/, sol2/, zlib/)
  ├── assets/              # User content (models, textures, audio, scripts)
  └── CMakeLists.txt
 ```
@@ -535,6 +590,10 @@ BinaxEngine/
 | Toggle Game / Editor view | F6 |
 | Toggle wireframe view | Z |
 | Open Shader Editor | F4 |
+| Open Cinematics panel | F8 |
+| Start / stop camera recording | F9 |
+| Play / pause / resume camera take | F10 |
+| Stop camera playback | Shift + F10 |
 | Open Console | ` (grave) |
 | Toggle fullscreen | F11 |
 | Exit | Esc |

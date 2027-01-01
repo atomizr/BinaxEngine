@@ -1,4 +1,4 @@
-﻿#include "Scripting/ScriptEngine.h"
+#include "Scripting/ScriptEngine.h"
 #include "Scripting/ScriptBindings.h"
 #include <sol/sol.hpp>
 #include "Scripting/ScriptSystem.h"
@@ -163,8 +163,16 @@ return false;
 try
 {
 sol::state &lua = *m_Impl->Lua;
-sol::load_result loaded = lua.load(code,
-chunkName.empty() ? std::string("=(binax)") : chunkName);
+ const std::string resolvedChunk = chunkName.empty() ? std::string("=(binax)") : chunkName;
+#if defined(BINAX_RUNTIME_ONLY)
+ lua_State* L = lua.lua_state();
+ const int status = luaL_loadbufferx(
+     L, code.data(), code.size(), resolvedChunk.c_str(), "b");
+ sol::load_result loaded(L, lua_gettop(L), 1, 1,
+                         static_cast<sol::load_status>(status));
+#else
+ sol::load_result loaded = lua.load(code, resolvedChunk);
+#endif
 if (!loaded.valid())
 {
 sol::error err = loaded;

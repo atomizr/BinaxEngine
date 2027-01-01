@@ -6,7 +6,23 @@
 #include <unordered_map>
 #include <unordered_set>
 #include "Audio/AudioEngine.h"
+#if !defined(BINAX_RUNTIME_ONLY)
 #include "Assets/AssetSystem.h"
+#else
+namespace Binax
+{
+// Runtime audio only needs the import defaults that are already baked into
+// component values.  Keeping this POD local avoids dragging the editor asset
+// database (and its Assimp-backed model importers) into BinaxRuntime.
+struct AudioImportSettings
+{
+    float gain = 1.0f;
+    float pitch = 1.0f;
+    bool loop = false;
+    bool stream = false;
+};
+}
+#endif
 #include "ECS/Components/AudioSourceComponent.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WorldTransform.h"
@@ -79,6 +95,7 @@ namespace Binax
                 // importer gain/pitch/loop/stream settings are layered on top.
                 AudioImportSettings importedAudio;
                 bool hasImportedAudio = false;
+#if !defined(BINAX_RUNTIME_ONLY)
                 if (AssetSystem::Get().HasProject())
                 {
                     AssetGuid audioGuid;
@@ -91,6 +108,7 @@ namespace Binax
                         hasImportedAudio = true;
                     }
                 }
+#endif
                 const float importedGain = hasImportedAudio ? importedAudio.gain : 1.0f;
                 const float importedPitch = hasImportedAudio ? importedAudio.pitch : 1.0f;
 

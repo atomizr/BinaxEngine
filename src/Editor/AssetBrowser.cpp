@@ -65,6 +65,7 @@ enum class AssetKind : int
     Prefab,
     LodAsset,
     InputMap,
+    Cinematic,
     Other
 };
 
@@ -80,13 +81,15 @@ enum AssetCategory : int
     CatPrefabs,
     CatLods,
     CatInputMaps,
+    CatCinematics,
     CatOther,
     CatCount
 };
 
 const char* const kCategoryNames[CatCount] = {
     "All assets", "Models", "Materials", "Textures",
-    "Scripts", "Audio", "Animations", "Prefabs", "LODs", "Input Maps", "Other"
+    "Scripts", "Audio", "Animations", "Prefabs", "LODs", "Input Maps",
+    "Cinematics", "Other"
 };
 
 struct AssetEntry
@@ -160,6 +163,7 @@ AssetKind KindFromExtension(const std::string& ext)
     if (ext == ".bxp") return AssetKind::Prefab;
     if (ext == ".bxlod") return AssetKind::LodAsset;
     if (ext == ".bxinput") return AssetKind::InputMap;
+    if (ext == ".bxcine") return AssetKind::Cinematic;
     if (ext == ".bxlvl" || ext == ".bxcfg" || ext == ".bxcontroller" || ext == ".vert" ||
         ext == ".frag" || ext == ".comp" || ext == ".geom" || ext == ".glsl")
         return AssetKind::Other;
@@ -180,6 +184,7 @@ int CategoryForKind(AssetKind kind)
     case AssetKind::Prefab:    return CatPrefabs;
     case AssetKind::LodAsset:  return CatLods;
     case AssetKind::InputMap:  return CatInputMaps;
+    case AssetKind::Cinematic: return CatCinematics;
     default:                   return CatOther;
     }
 }
@@ -200,6 +205,7 @@ const char* KindLabel(AssetKind kind)
     case AssetKind::Prefab:    return "PREFAB";
     case AssetKind::LodAsset:  return "LOD";
     case AssetKind::InputMap:  return "INPUT";
+    case AssetKind::Cinematic: return "CAMERA";
     case AssetKind::Other:     return "FILE";
     default:                   return "FILE";
     }
@@ -221,6 +227,7 @@ const char* KindLongName(AssetKind kind)
     case AssetKind::Prefab:    return "Prefab (.bxp)";
     case AssetKind::LodAsset:  return "LOD chain (.bxlod)";
     case AssetKind::InputMap:  return "Input map (.bxinput)";
+    case AssetKind::Cinematic: return "Camera take (.bxcine)";
     case AssetKind::Other:     return "Other asset";
     default:                   return "File";
     }
@@ -987,6 +994,16 @@ void DrawAssetIcon(ImDrawList* dl, AssetKind kind, const ImVec2& a,
                     IM_COL32(126, 222, 255, 255), txt);
         break;
     }
+    case AssetKind::Cinematic:
+    {
+        DrawDocumentIcon(dl, a, b, IM_COL32(56, 30, 34, 255),
+                         IM_COL32(232, 104, 94, 255));
+        const char* txt = "CAM";
+        const ImVec2 ts = ImGui::CalcTextSize(txt);
+        dl->AddText(ImVec2(c.x - ts.x * 0.5f, b.y - h * 0.34f),
+                    IM_COL32(255, 170, 160, 255), txt);
+        break;
+    }
     case AssetKind::LodAsset:
     {
         DrawDocumentIcon(dl, a, b, IM_COL32(42, 34, 66, 255),
@@ -1307,6 +1324,11 @@ void AssetBrowser::ActivateAsset(EditorUI& owner, int kindInt,
     if (kind == AssetKind::InputMap)
     {
         owner.OpenInputMapAsset(path);
+        return;
+    }
+    if (kind == AssetKind::Cinematic)
+    {
+        owner.SetCinematicsWindowOpen(true);
         return;
     }
     if (kind == AssetKind::Other &&
@@ -1768,6 +1790,8 @@ void AssetBrowser::DrawBrowser(EditorUI& owner)
                 ImGui::TextDisabled("Drag into the viewport or double-click to instantiate");
             if (e.Kind == AssetKind::InputMap)
                 ImGui::TextDisabled("Double-click to edit and activate input bindings");
+            if (e.Kind == AssetKind::Cinematic)
+                ImGui::TextDisabled("Double-click to open the Cinematics panel");
             if (e.Kind == AssetKind::Other && e.Extension == ".bxcontroller")
                 ImGui::TextDisabled("Double-click to edit the animator state machine");
             if (e.Kind == AssetKind::LodAsset)
@@ -1789,6 +1813,10 @@ void AssetBrowser::DrawBrowser(EditorUI& owner)
             {
                 ActivateAsset(owner, (int)e.Kind, e.FullPath);
                 navigated = true;
+            }
+            else if (e.Kind == AssetKind::Cinematic)
+            {
+                ActivateAsset(owner, (int)e.Kind, e.FullPath);
             }
             else if (e.Kind == AssetKind::Other && e.Extension == ".bxcontroller")
             {

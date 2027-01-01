@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -74,18 +75,22 @@
 #include "Renderer/AnimationClip.h"
 #include "Animation/AnimatorController.h"
 #include "Animation/AnimatorControllerSelfTest.h"
+#include "Animation/CameraCinematics.h"
 #include "Renderer/BonePaletteBuffer.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioSystem.h"
 #include "Audio/AudioReverbLibrary.h"
 #include "Core/GameMode.h"
 #include "ECS/Components/PlayerCameraComponent.h"
+#include "ECS/Components/ParentComponent.h"
 #include "ECS/Systems/PlayerCameraSystem.h"
 #include "Scripting/ScriptEngine.h"
 #include "Scripting/ScriptSystem.h"
 #include "Project/ProjectBrowser.h"
 #include "Project/ProjectManager.h"
 #include "Project/ProjectLayout.h"
+#include "BuildSystem/BuildSystem.h"
+#include "BuildSystem/PackArchive.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -96,6 +101,7 @@
 #endif
 #include <windows.h>
 #endif
+#include "imgui_notify.h"
 
 namespace
 {
@@ -179,6 +185,101 @@ namespace
         camera.SetOrientation((qlen2 > 1e-12f)
                                   ? glm::normalize(rotation)
                                   : glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    }
+
+    // Writes a cinematic camera pose into an entity.  Player cameras can be
+    // parented to characters, so the world pose is converted back into the
+    // parent's local space before it is stored in Transform.
+    void SetCameraEntityWorldPose(entt::registry &registry,
+                                  entt::entity entity,
+                                  const Binax::CameraPose &pose)
+    {
+        if (entity == entt::null || !registry.valid(entity))
+            return;
+        Binax::Transform *transform = registry.try_get<Binax::Transform>(entity);
+        if (!transform)
+            return;
+
+        glm::quat worldRotation = pose.Rotation;
+        const float rotationLength = glm::length(worldRotation);
+        worldRotation = rotationLength > 1e-8f
+            ? worldRotation / rotationLength
+            : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+
+        glm::vec3 localPosition = pose.Position;
+        glm::quat localRotation = worldRotation;
+        if (const auto *parent =
+                registry.try_get<Binax::ParentComponent>(entity))
+        {
+            if (parent->Parent != entt::null && parent->Parent != entity &&
+                registry.valid(parent->Parent) &&
+                registry.any_of<Binax::Transform>(parent->Parent))
+            {
+                const glm::mat4 parentWorld =
+                    Binax::TransformSystem::GetWorldMatrix(
+                        registry, parent->Parent);
+                glm::vec3 scale(1.0f), translation(0.0f), skew(0.0f);
+                glm::vec4 perspective(0.0f);
+                glm::quat parentRotation(1.0f, 0.0f, 0.0f, 0.0f);
+                if (glm::decompose(parentWorld, scale, parentRotation,
+                                   translation, skew, perspective))
+                {
+                    const glm::vec4 parentPosition =
+                        glm::inverse(parentWorld) *
+                        glm::vec4(pose.Position, 1.0f);
+                    if (std::isfinite(parentPosition.w) &&
+                        std::abs(parentPosition.w) > 1e-8f)
+                    {
+                        localPosition =
+                            glm::vec3(parentPosition) / parentPosition.w;
+                    }
+                    const float parentRotationLength =
+                        glm::length(parentRotation);
+                    if (parentRotationLength > 1e-8f)
+                    {
+                        parentRotation /= parentRotationLength;
+                        localRotation = glm::normalize(
+                            glm::conjugate(parentRotation) * worldRotation);
+                    }
+                }
+            }
+        }
+
+        transform->Position = localPosition;
+        transform->Rotation = localRotation;
+        if (auto *camera = registry.try_get<Binax::CameraComponent>(entity))
+        {
+            camera->FOV = glm::clamp(pose.FOV, 1.0f, 179.0f);
+            camera->NearPlane = std::max(pose.NearPlane, 0.001f);
+            camera->FarPlane =
+                std::max(pose.FarPlane, camera->NearPlane + 0.1f);
+        }
+        if (auto *playerCamera =
+                registry.try_get<Binax::PlayerCameraComponent>(entity))
+        {
+            // Re-derive yaw/pitch from the cinematic pose once the player
+            // regains control, instead of snapping back to the old mouse look.
+            playerCamera->Initialized = false;
+            playerCamera->HasPrevMouse = false;
+        }
+    }
+
+    void ApplyCinematicPoseToView(entt::registry &registry,
+                                  entt::entity editorCameraEntity,
+                                  entt::entity playerCameraEntity,
+                                  Binax::EditorCamera &editorCamera,
+                                  const Binax::CameraPose &pose)
+    {
+        entt::entity target = editorCameraEntity;
+        if (playerCameraEntity != entt::null)
+            target = playerCameraEntity;
+        SetCameraEntityWorldPose(registry, target, pose);
+
+        editorCamera.SetPosition(pose.Position);
+        editorCamera.SetOrientation(pose.Rotation);
+        editorCamera.SetFOV(pose.FOV);
+        editorCamera.SetNearFar(pose.NearPlane, pose.FarPlane);
+        editorCamera.RefreshMatrices();
     }
 
     Binax::PostProcessSettings GatherPostProcessSettings(entt::registry &registry)
@@ -326,31 +427,72 @@ namespace
 
 int main(int argc, char** argv)
 {
-    const bool prefabSelfTest =
-        argc > 1 && std::strcmp(argv[1], "--selftest-prefabs") == 0;
-    const bool assetSelfTest =
-        argc > 1 && std::strcmp(argv[1], "--selftest-assets") == 0;
-    const bool physicsSelfTest =
-        argc > 1 && std::strcmp(argv[1], "--selftest-physics") == 0;
-    const bool animatorSelfTest =
-        argc > 1 && std::strcmp(argv[1], "--selftest-animator") == 0;
+    bool prefabSelfTest = false;
+    bool assetSelfTest = false;
+    bool physicsSelfTest = false;
+    bool animatorSelfTest = false;
+    bool buildSelfTest = false;
     std::string startupProject;
+    std::string gamePack;
+    std::string cliBuildProject;
     for (int i = 1; i < argc; ++i)
     {
-        if (std::strcmp(argv[i], "--project") == 0)
+        const std::string arg = argv[i] ? argv[i] : "";
+        if (arg == "--selftest-prefabs")
+            prefabSelfTest = true;
+        else if (arg == "--selftest-assets")
+            assetSelfTest = true;
+        else if (arg == "--selftest-physics")
+            physicsSelfTest = true;
+        else if (arg == "--selftest-animator")
+            animatorSelfTest = true;
+        else if (arg == "--selftest-build")
+            buildSelfTest = true;
+        else if (arg == "--project" && i + 1 < argc)
+            startupProject = argv[++i];
+        else if (arg.rfind("--project=", 0) == 0)
+            startupProject = arg.substr(10);
+        else if ((arg == "--game" || arg == "--pack") && i + 1 < argc)
+            gamePack = argv[++i];
+        else if (arg.rfind("--game=", 0) == 0)
+            gamePack = arg.substr(7);
+        else if (arg.rfind("--pack=", 0) == 0)
+            gamePack = arg.substr(7);
+        else if (arg == "--build" && i + 1 < argc)
+            cliBuildProject = argv[++i];
+        else if (arg.rfind("--build=", 0) == 0)
+            cliBuildProject = arg.substr(8);
+    }
+    if (startupProject.empty() && gamePack.empty())
+    {
+        // Double-clicking a built player (a renamed engine executable with
+        // exactly one .bxpack beside it) enters the runtime directly.  The
+        // editor itself never ships a .bxpack next to BinaxEngine.exe.
+        std::error_code packEc;
+        const std::filesystem::path exeDir = Binax::Paths::GetExecutableDir();
+        std::vector<std::filesystem::path> packs;
+        if (!exeDir.empty() &&
+            std::filesystem::is_directory(exeDir, packEc) && !packEc)
         {
-            if (i + 1 < argc)
-                startupProject = argv[++i];
-            break;
+            for (const auto& entry : std::filesystem::directory_iterator(
+                     exeDir, std::filesystem::directory_options::skip_permission_denied,
+                     packEc))
+            {
+                if (packEc)
+                    break;
+                if (entry.is_regular_file(packEc) && !packEc &&
+                    entry.path().extension() == ".bxpack")
+                    packs.push_back(entry.path());
+            }
         }
-        if (std::strncmp(argv[i], "--project=", 10) == 0)
+        if (packs.size() == 1)
         {
-            startupProject = argv[i] + 10;
-            break;
+            gamePack = Binax::Paths::ToUtf8(packs.front());
         }
     }
 #ifdef _WIN32
-    if (!prefabSelfTest && !assetSelfTest && !physicsSelfTest && !animatorSelfTest)
+    if (!prefabSelfTest && !assetSelfTest && !physicsSelfTest &&
+        !animatorSelfTest && !buildSelfTest && cliBuildProject.empty())
     {
         if (HWND hwnd = GetConsoleWindow())
             ShowWindow(hwnd, SW_HIDE);
@@ -359,6 +501,8 @@ int main(int argc, char** argv)
 
     Binax::Log::Init();
     Binax::Reflect::RegisterEngineComponents();
+    if (buildSelfTest)
+        return Binax::RunBuildSystemSelfTest() ? 0 : 1;
     if (prefabSelfTest)
         return Binax::RunPrefabSelfTest() ? 0 : 1;
     if (assetSelfTest)
@@ -367,6 +511,55 @@ int main(int argc, char** argv)
         return Binax::RunPhysicsSelfTest() ? 0 : 1;
     if (animatorSelfTest)
         return Binax::RunAnimatorControllerSelfTest() ? 0 : 1;
+
+    if (!cliBuildProject.empty())
+    {
+        Binax::BuildResult result;
+        const bool ok = Binax::BuildSystem::BuildProject(cliBuildProject, result);
+        if (ok)
+            std::printf("Build succeeded: %s\n  %zu files, %llu -> %llu bytes, archive %llu bytes, %.2f s\n",
+                        Binax::Paths::ToUtf8(result.ExecutablePath).c_str(),
+                        result.PackedFiles,
+                        static_cast<unsigned long long>(result.OriginalBytes),
+                        static_cast<unsigned long long>(result.PackedBytes),
+                        static_cast<unsigned long long>(result.ArchiveBytes),
+                        result.DurationSeconds);
+        else
+            std::fprintf(stderr, "Build failed: %s\n", result.Error.c_str());
+        return ok ? 0 : 1;
+    }
+
+    // Standalone builds launch with --game <pack>.  The archive is mounted into
+    // a content-addressed cache before any project/asset path is resolved, so
+    // the normal loaders read the packed content and the editor is never shown.
+    bool playerMode = false;
+    std::filesystem::path gameContentRoot;
+    Binax::BuildSettings gameSettings;
+    if (!gamePack.empty())
+    {
+        playerMode = true;
+        const std::filesystem::path packPath =
+            std::filesystem::absolute(Binax::Paths::FromUtf8(gamePack))
+                .lexically_normal();
+        std::string mountError;
+        BINAX_LOG_INFO("Player: mounting '{}'", Binax::Paths::ToUtf8(packPath));
+        if (!Binax::Pack::MountForRuntime(packPath, gameContentRoot, mountError))
+        {
+            BINAX_LOG_ERROR("Player: cannot mount .bxpack: {}", mountError);
+            std::fprintf(stderr, "Cannot start game: %s\n", mountError.c_str());
+            return 1;
+        }
+        Binax::Paths::SetProjectRoot(gameContentRoot);
+        std::string settingsError;
+        if (!Binax::BuildSystem::LoadSettings(gameContentRoot, gameSettings,
+                                              settingsError, false))
+        {
+            BINAX_LOG_WARN("Player: build settings could not be loaded ({}), "
+                           "using defaults", settingsError);
+        }
+        BINAX_LOG_INFO("Player: packaged content mounted at '{}'",
+                       Binax::Paths::ToUtf8(gameContentRoot));
+    }
     BINAX_LOG_INFO("Binax Engine Starting...");
     Binax::JobSystem::Get().Init();
 
@@ -374,13 +567,16 @@ int main(int argc, char** argv)
     try
     {
         Binax::Window::Props props;
-        props.Title = "Binax Engine";
-        props.Width = 1280;
-        props.Height = 720;
-        props.VSync = true;
+        props.Title = playerMode ? gameSettings.WindowTitle : "Binax Engine";
+        props.Width = playerMode ? gameSettings.WindowWidth : 1280;
+        props.Height = playerMode ? gameSettings.WindowHeight : 720;
+        props.VSync = playerMode ? gameSettings.VSync : true;
+        props.Resizable = playerMode ? gameSettings.Resizable : true;
         props.Centered = true;
 
         Binax::Window window(props);
+        if (playerMode && gameSettings.Fullscreen)
+            window.ToggleFullscreen();
         Binax::Input::SetWindow(window.GetGLFWWindow());
 
         if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
@@ -420,7 +616,7 @@ int main(int argc, char** argv)
         // browser really closes the project instead of leaving project globals
         // behind in a second editor session.
         std::string pendingProject = startupProject;
-        bool showBrowser = pendingProject.empty();
+        bool showBrowser = pendingProject.empty() && !playerMode;
         std::string browserMessage;
         for (;;)
         {
@@ -439,7 +635,35 @@ int main(int argc, char** argv)
             }
 
             std::string openError;
-            if (!Binax::ProjectManager::Get().OpenProject(pendingProject, openError))
+            if (playerMode)
+            {
+                std::error_code dirEc;
+                std::filesystem::create_directories(
+                    std::filesystem::path(gameContentRoot) / "Cache" / "Temp",
+                    dirEc);
+                const std::filesystem::path playerProject =
+                    Binax::BuildSystem::FindProjectFile(gameContentRoot);
+                if (!playerProject.empty())
+                {
+                    if (!Binax::AssetSystem::Get().OpenProject(playerProject, openError))
+                    {
+                        BINAX_LOG_ERROR("Player: cannot open packaged project: {}",
+                                        openError);
+                        exitCode = 1;
+                        break;
+                    }
+                }
+                else
+                {
+                    BINAX_LOG_WARN("Player: packaged project has no .bxproj; "
+                                   "GUID-based asset lookups are disabled");
+                }
+                Binax::Paths::SetProjectRoot(gameContentRoot);
+                Binax::Log::SetProjectLogFile(
+                    std::filesystem::path(gameContentRoot) / "Cache" / "Temp" /
+                    "player.log");
+            }
+            else if (!Binax::ProjectManager::Get().OpenProject(pendingProject, openError))
             {
                 BINAX_LOG_ERROR("ProjectManager: could not open '{}': {}",
                                 pendingProject, openError);
@@ -450,7 +674,8 @@ int main(int argc, char** argv)
             }
             showBrowser = false;
             pendingProject.clear();
-            window.Maximize();
+            if (!playerMode)
+                window.Maximize();
             Binax::InputActions::Get().LoadDefault();
             iam_clip_init();
 
@@ -561,8 +786,12 @@ int main(int argc, char** argv)
         }
 
         {
+            const std::string startupScene =
+                playerMode && !gameSettings.StartupScene.empty()
+                    ? gameSettings.StartupScene
+                    : std::string(Binax::AssetFiles::kLevelFile);
             const std::string levelPath =
-                Binax::Paths::Resolve(Binax::AssetFiles::kLevelFile);
+                Binax::Paths::Resolve(startupScene);
             std::error_code ec;
             const bool levelExists =
                 std::filesystem::exists(Binax::Paths::FromUtf8(levelPath), ec) && !ec;
@@ -576,7 +805,7 @@ int main(int argc, char** argv)
             }
             else
             {
-                BINAX_LOG_INFO("No {} found — starting empty", Binax::AssetFiles::kLevelFile);
+                BINAX_LOG_INFO("No {} found — starting empty", startupScene);
             }
         }
 
@@ -644,6 +873,27 @@ int main(int argc, char** argv)
         Binax::EditorUI editorUI(window.GetGLFWWindow(), registry);
         editorUI.SetViewport(&viewport);
         editorUI.SetLightingSettingsPtr(&lightingSettings);
+        if (playerMode)
+        {
+            // The player has no editor docks: the viewport fills the whole
+            // backbuffer and is presented directly at the end of the frame.
+            viewport.Resize(window.GetWidth(), window.GetHeight());
+            if (Binax::GameMode::HasCamera(registry))
+            {
+                Binax::GameMode::SetActive(true);
+                if (!Binax::PhysicsWorld::Get().IsSimulating())
+                    Binax::PhysicsWorld::Get().StartSimulation(registry);
+                BINAX_LOG_INFO("Player runtime started: game mode, physics and "
+                               "scripts active for '{}'",
+                               gameSettings.StartupScene);
+            }
+            else
+            {
+                BINAX_LOG_WARN("Player: startup scene '{}' has no Player Camera; "
+                               "showing the startup camera without editor input",
+                               gameSettings.StartupScene);
+            }
+        }
 
         Binax::FrameRenderData frameData;
         Binax::ParticleFrameData particleFrameData;
@@ -670,6 +920,405 @@ int main(int argc, char** argv)
                 return Binax::RenderSystem::GetSurfacePointAtUV(
                     renderer.GetGBuffer(), uv.x, uv.y, outPoint);
             });
+
+        char cineTakeName[128] = "New Take";
+        std::string cineSelectedFile;
+
+        auto SaveCinematicDraft = [&](const char *requestedName) -> bool
+        {
+            auto &director = Binax::CameraDirector::Get();
+            Binax::CameraTake draft = director.GetDraftRecording();
+            std::string error;
+            if (!draft.Validate(&error))
+            {
+                editorUI.Notify(ImGuiToastType_Error, 3600,
+                                "Camera take is not playable: %s", error.c_str());
+                return false;
+            }
+
+            const std::string stem = Binax::SanitizeCameraTakeName(
+                requestedName ? requestedName : "");
+            draft.Name = stem;
+            const std::string path = Binax::Paths::Resolve(
+                std::string(Binax::AssetFiles::kCinematicsDir) + "/" + stem +
+                Binax::AssetFiles::kCinematicExt);
+            if (!draft.SaveToFile(path, &error))
+            {
+                editorUI.Notify(ImGuiToastType_Error, 4200,
+                                "Could not save camera take: %s", error.c_str());
+                return false;
+            }
+
+            std::snprintf(cineTakeName, sizeof(cineTakeName), "%s", stem.c_str());
+            std::error_code ec;
+            std::filesystem::path saved = Binax::Paths::FromUtf8(path);
+            saved = std::filesystem::absolute(saved, ec).lexically_normal();
+            cineSelectedFile = Binax::Paths::ToUtf8(saved);
+            editorUI.RefreshAssetBrowser();
+            BINAX_LOG_INFO("Cinematics: saved '{}' ({} keys, {:.2f} s)",
+                                  path, draft.Keyframes.size(),
+                                  draft.Duration);
+            editorUI.Notify(ImGuiToastType_Success, 2800,
+                            "Camera take saved: %s.bxcine", stem.c_str());
+            return true;
+        };
+
+        auto PlayCinematicFile = [&](const std::string &path) -> bool
+        {
+            auto &director = Binax::CameraDirector::Get();
+            std::string error;
+            if (!director.PlayFile(path, director.IsLooping(), true, &error))
+            {
+                editorUI.Notify(ImGuiToastType_Error, 4200,
+                                "Could not play camera take: %s", error.c_str());
+                return false;
+            }
+            cineSelectedFile = path;
+            return true;
+        };
+
+        editorUI.AddPanelDrawer([&]()
+        {
+            auto &director = Binax::CameraDirector::Get();
+            const ImVec4 viewportRect = editorUI.GetViewportScreenRect();
+
+            if (editorUI.HasViewport() && viewportRect.z > 80.0f &&
+                viewportRect.w > 80.0f &&
+                (director.IsRecording() || director.IsPlaying() ||
+                 director.IsPaused()))
+            {
+                char status[320] = {};
+                if (director.IsRecording())
+                {
+                    std::snprintf(
+                        status, sizeof(status),
+                        "REC   %.2f s   %u keys   F9 to stop",
+                        director.GetRecordingTime(),
+                        director.GetRecordingKeyCount());
+                }
+                else
+                {
+                    std::snprintf(
+                        status, sizeof(status), "%s   %s   %.2f / %.2f s",
+                        director.IsPaused() ? "PAUSED" : "PLAYING",
+                        director.GetTakeName().c_str(), director.GetTime(),
+                        director.GetDuration());
+                }
+
+                const ImVec2 textSize = ImGui::CalcTextSize(status);
+                const ImVec2 boxMin(viewportRect.x + 12.0f,
+                                    viewportRect.y + 12.0f);
+                const ImVec2 boxMax(boxMin.x + textSize.x + 46.0f,
+                                    boxMin.y + 34.0f);
+                ImDrawList *drawList = ImGui::GetForegroundDrawList();
+                drawList->AddRectFilled(boxMin, boxMax,
+                                        director.IsRecording()
+                                            ? IM_COL32(38, 12, 14, 225)
+                                            : IM_COL32(12, 24, 34, 225),
+                                        7.0f);
+                drawList->AddRect(
+                    boxMin, boxMax,
+                    director.IsRecording()
+                        ? IM_COL32(238, 78, 78, 230)
+                        : IM_COL32(95, 190, 230, 210),
+                    7.0f, 0, 1.5f);
+                if (director.IsRecording())
+                {
+                    drawList->AddCircleFilled(
+                        ImVec2(boxMin.x + 19.0f, boxMin.y + 17.0f),
+                        6.0f, IM_COL32(242, 68, 68, 255));
+                }
+                else
+                {
+                    const ImVec2 center(boxMin.x + 19.0f, boxMin.y + 17.0f);
+                    drawList->AddCircleFilled(center, 8.0f,
+                                              director.IsPaused()
+                                                  ? IM_COL32(224, 170, 64, 255)
+                                                  : IM_COL32(80, 190, 220, 255));
+                    if (director.IsPaused())
+                    {
+                        drawList->AddRectFilled(
+                            ImVec2(center.x - 4.0f, center.y - 4.0f),
+                            ImVec2(center.x - 1.0f, center.y + 4.0f),
+                            IM_COL32(20, 24, 30, 255));
+                        drawList->AddRectFilled(
+                            ImVec2(center.x + 1.0f, center.y - 4.0f),
+                            ImVec2(center.x + 4.0f, center.y + 4.0f),
+                            IM_COL32(20, 24, 30, 255));
+                    }
+                }
+                drawList->AddText(
+                    ImVec2(boxMin.x + 34.0f, boxMin.y + 8.0f),
+                    IM_COL32(245, 247, 250, 255), status);
+            }
+
+            if (!editorUI.IsCinematicsWindowOpen())
+                return;
+
+            bool open = true;
+            ImGui::SetNextWindowSize(ImVec2(440.0f, 650.0f),
+                                     ImGuiCond_FirstUseEver);
+            if (viewportRect.z > 100.0f && viewportRect.w > 100.0f)
+            {
+                ImGui::SetNextWindowPos(
+                    ImVec2(viewportRect.x + 34.0f, viewportRect.y + 34.0f),
+                    ImGuiCond_FirstUseEver);
+            }
+
+            if (ImGui::Begin("Cinematics", &open,
+                             ImGuiWindowFlags_NoCollapse))
+            {
+                ImGui::TextWrapped(
+                    "Record a camera flight, then play the take from here or "
+                    "with Cinematics.Play in Lua. While a take plays it drives "
+                    "the active view camera.");
+
+                auto CurrentCameraPose = [&]()
+                {
+                    return Binax::CameraPose{
+                        editorCamera.GetPosition(),
+                        editorCamera.GetOrientation(),
+                        editorCamera.GetFOV(),
+                        editorCamera.GetNearPlane(),
+                        editorCamera.GetFarPlane()};
+                };
+                auto StopCameraRecording = [&]() -> bool
+                {
+                    const bool ok =
+                        director.StopRecording(CurrentCameraPose());
+                    if (ok)
+                    {
+                        BINAX_LOG_INFO(
+                            "Cinematics: recorded '{}' ({} keys, {:.2f} s)",
+                            director.GetDraftRecording().Name,
+                            director.GetRecordingKeyCount(),
+                            director.GetDraftRecording().Duration);
+                        editorUI.Notify(
+                            ImGuiToastType_Success, 2600,
+                            "Camera take recorded: %.2f s, %u keys",
+                            director.GetDraftRecording().Duration,
+                            director.GetRecordingKeyCount());
+                    }
+                    else
+                    {
+                        editorUI.Notify(
+                            ImGuiToastType_Warning, 3200,
+                            "Recording is too short - record at least one frame");
+                    }
+                    return ok;
+                };
+
+                ImGui::Separator();
+                if (director.IsRecording())
+                {
+                    ImGui::PushStyleColor(
+                        ImGuiCol_Button, ImVec4(0.66f, 0.13f, 0.14f, 1.0f));
+                    ImGui::PushStyleColor(
+                        ImGuiCol_ButtonHovered,
+                        ImVec4(0.78f, 0.18f, 0.18f, 1.0f));
+                    if (ImGui::Button("Stop recording (F9)",
+                                      ImVec2(-1.0f, 34.0f)))
+                        StopCameraRecording();
+                    ImGui::PopStyleColor(2);
+                    ImGui::Text("REC   %.2f s   %u keyframes",
+                                director.GetRecordingTime(),
+                                director.GetRecordingKeyCount());
+                    ImGui::TextWrapped(
+                        "Fly with RMB + WASD / QE while recording. The active "
+                        "view camera is sampled every frame.");
+                    ImGui::SameLine(0.0f, 8.0f);
+                    ImGui::TextDisabled("(F9 stops)");
+                    if (ImGui::Button("Cancel recording"))
+                        director.CancelRecording();
+                }
+                else
+                {
+                    ImGui::PushStyleColor(
+                        ImGuiCol_Button, ImVec4(0.76f, 0.20f, 0.20f, 1.0f));
+                    ImGui::PushStyleColor(
+                        ImGuiCol_ButtonHovered,
+                        ImVec4(0.88f, 0.26f, 0.25f, 1.0f));
+                    if (ImGui::Button("Record camera (F9)",
+                                      ImVec2(-1.0f, 34.0f)))
+                    {
+                        director.StartRecording(CurrentCameraPose());
+                        BINAX_LOG_INFO("Cinematics: recording started");
+                        editorUI.Notify(
+                            ImGuiToastType_Info, 2400,
+                            "Recording camera - press F9 to stop");
+                    }
+                    ImGui::PopStyleColor(2);
+                    ImGui::TextDisabled(
+                        "RMB + WASD / QE flies the camera; every frame is stored.");
+                }
+
+                ImGui::Separator();
+                ImGui::TextDisabled("PLAYBACK");
+                const float duration = director.GetDuration();
+                if (duration > 0.0f)
+                {
+                    ImGui::Text("Take: %s", director.GetTakeName().c_str());
+                    if (director.GetState() ==
+                        Binax::CameraDirector::PlaybackState::Playing)
+                    {
+                        if (ImGui::Button("Pause (F10)"))
+                            director.Pause();
+                    }
+                    else if (director.GetState() ==
+                             Binax::CameraDirector::PlaybackState::Paused)
+                    {
+                        if (ImGui::Button("Resume (F10)"))
+                            director.Resume();
+                    }
+                    else if (director.IsFinished())
+                    {
+                        if (ImGui::Button("Replay (F10)"))
+                            director.Play(director.GetCurrentTake(),
+                                          director.IsLooping(), true);
+                    }
+                    if (director.GetState() !=
+                        Binax::CameraDirector::PlaybackState::Idle)
+                    {
+                        ImGui::SameLine();
+                        if (ImGui::Button("Stop (Shift+F10)"))
+                            director.Stop();
+                    }
+
+                    float timeline = director.GetTime();
+                    ImGui::SetNextItemWidth(-1.0f);
+                    if (ImGui::SliderFloat("##CinematicTimeline", &timeline,
+                                           0.0f, duration, "%.2f s"))
+                        director.Seek(timeline);
+                    ImGui::Text("%.2f / %.2f s",
+                                director.GetTime(), duration);
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("| %s",
+                        director.IsPlaying() ? "playing" :
+                        director.IsPaused() ? "paused" :
+                        director.IsFinished() ? "finished" : "idle");
+
+                    bool loop = director.IsLooping();
+                    if (ImGui::Checkbox("Loop", &loop))
+                        director.SetLooping(loop);
+                    ImGui::SameLine();
+                    float speed = director.GetSpeed();
+                    ImGui::SetNextItemWidth(170.0f);
+                    if (ImGui::SliderFloat("Speed", &speed, 0.1f, 4.0f,
+                                           "%.2fx"))
+                        director.SetSpeed(speed);
+                }
+                else
+                {
+                    ImGui::TextDisabled(
+                        "No take loaded. Record one or play a saved take below.");
+                }
+
+                const Binax::CameraTake &draft = director.GetDraftRecording();
+                if (!director.IsRecording() && !draft.Keyframes.empty())
+                {
+                    ImGui::Separator();
+                    ImGui::TextDisabled("RECORDED DRAFT");
+                    std::string validationError;
+                    const bool draftValid = draft.Validate(&validationError);
+                    ImGui::Text("%.2f s   %zu keyframes",
+                                draft.Duration, draft.Keyframes.size());
+                    if (!draftValid)
+                    {
+                        ImGui::TextColored(
+                            ImVec4(1.0f, 0.68f, 0.28f, 1.0f),
+                            "Not playable: %s", validationError.c_str());
+                    }
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::InputText("##CinematicTakeName", cineTakeName,
+                                     sizeof(cineTakeName));
+                    const std::string stem =
+                        Binax::SanitizeCameraTakeName(cineTakeName);
+                    const std::string savePath = Binax::Paths::Resolve(
+                        std::string(Binax::AssetFiles::kCinematicsDir) + "/" +
+                        stem + Binax::AssetFiles::kCinematicExt);
+                    std::error_code saveEc;
+                    const bool willOverwrite =
+                        std::filesystem::exists(Binax::Paths::FromUtf8(savePath),
+                                                saveEc);
+                    ImGui::TextDisabled("Assets/Cinematics/%s.bxcine",
+                                        stem.c_str());
+                    if (willOverwrite)
+                    {
+                        ImGui::TextColored(
+                            ImVec4(1.0f, 0.70f, 0.32f, 1.0f),
+                            "A take with this name already exists - saving overwrites it.");
+                    }
+
+                    ImGui::BeginDisabled(!draftValid);
+                    char saveLabel[192] = {};
+                    std::snprintf(saveLabel, sizeof(saveLabel),
+                                  willOverwrite ? "Overwrite take (.bxcine)"
+                                                : "Save take (.bxcine)");
+                    if (ImGui::Button(saveLabel, ImVec2(-1.0f, 0.0f)))
+                        SaveCinematicDraft(cineTakeName);
+                    ImGui::EndDisabled();
+                    if (draftValid)
+                    {
+                        if (ImGui::Button("Play recorded draft",
+                                          ImVec2(-1.0f, 0.0f)))
+                            director.Play(draft, director.IsLooping(), true);
+                    }
+                }
+
+                ImGui::Separator();
+                ImGui::TextDisabled("SAVED TAKES - Assets/Cinematics");
+                const std::vector<std::string> files =
+                    Binax::CameraDirector::ListTakeFiles();
+                if (std::find(files.begin(), files.end(), cineSelectedFile) ==
+                    files.end())
+                    cineSelectedFile.clear();
+
+                std::string playAfterList;
+                if (files.empty())
+                {
+                    ImGui::TextDisabled(
+                        "No camera takes yet. Record one and save it above.");
+                }
+                else
+                {
+                    ImGui::BeginChild("##CinematicTakeList",
+                                      ImVec2(0.0f, 126.0f), true);
+                    for (const std::string &file : files)
+                    {
+                        const std::filesystem::path path =
+                            Binax::Paths::FromUtf8(file);
+                        const std::string stem =
+                            Binax::Paths::ToUtf8(path.stem());
+                        const bool selected = file == cineSelectedFile;
+                        if (ImGui::Selectable(
+                                stem.c_str(), selected,
+                                ImGuiSelectableFlags_AllowDoubleClick))
+                        {
+                            cineSelectedFile = file;
+                            std::snprintf(cineTakeName, sizeof(cineTakeName),
+                                          "%s", stem.c_str());
+                            if (ImGui::IsMouseDoubleClicked(
+                                    ImGuiMouseButton_Left))
+                                playAfterList = file;
+                        }
+                    }
+                    ImGui::EndChild();
+                    ImGui::BeginDisabled(cineSelectedFile.empty());
+                    if (ImGui::Button("Play selected", ImVec2(-1.0f, 0.0f)))
+                        playAfterList = cineSelectedFile;
+                    ImGui::EndDisabled();
+                }
+                if (!playAfterList.empty())
+                    PlayCinematicFile(playAfterList);
+
+                ImGui::Separator();
+                ImGui::TextDisabled(
+                    "Lua: Cinematics.Play(\"TakeName\")  |  F8 window  |  F9 record  |  F10 play/pause");
+            }
+            ImGui::End();
+            if (!open)
+                editorUI.SetCinematicsWindowOpen(false);
+        });
 
         bool vsyncEnabled = props.VSync;
         float smoothedFps = 0.0f;
@@ -848,7 +1497,16 @@ int main(int argc, char** argv)
             if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F11))
                 window.ToggleFullscreen();
 
-            editorUI.SyncViewportSize();
+            if (playerMode)
+            {
+                if (static_cast<uint32_t>(viewport.GetSize().x) != window.GetWidth() ||
+                    static_cast<uint32_t>(viewport.GetSize().y) != window.GetHeight())
+                    viewport.Resize(window.GetWidth(), window.GetHeight());
+            }
+            else
+            {
+                editorUI.SyncViewportSize();
+            }
             const float vpAspect = viewport.GetAspect();
             editorCamera.OnResize(vpAspect);
 
@@ -867,13 +1525,16 @@ int main(int argc, char** argv)
             if (Binax::Input::IsKeyJustPressed(GLFW_KEY_ESCAPE) &&
                 !ImGui::GetIO().WantTextInput)
             {
-                if (Binax::GameMode::IsActive())
+                if (playerMode)
+                    window.SetShouldClose(true);
+                else if (Binax::GameMode::IsActive())
                     Binax::GameMode::SetActive(false);
                 else
                     window.SetShouldClose(true);
             }
 
-            if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F6) &&
+            if (!playerMode &&
+                Binax::Input::IsKeyJustPressed(GLFW_KEY_F6) &&
                 !ImGui::GetIO().WantTextInput)
             {
                 if (Binax::GameMode::IsActive())
@@ -893,7 +1554,12 @@ int main(int argc, char** argv)
                 }
             }
 
-            Binax::PlayerCameraSystem::Update(registry, delta);
+            auto &cameraDirector = Binax::CameraDirector::Get();
+            const Binax::CameraDirector::PlaybackState cineStateAtFrameStart =
+                cameraDirector.GetState();
+            const bool cineDrivesAtFrameStart = cameraDirector.IsDriving();
+            if (!cineDrivesAtFrameStart)
+                Binax::PlayerCameraSystem::Update(registry, delta);
 
             if (Binax::GameMode::ConsumeEntered() || Binax::GameMode::ConsumeExited())
                 renderer.ResetTAAHistory();
@@ -963,12 +1629,24 @@ int main(int argc, char** argv)
                 }
             }
 
-            editorCamera.SetMouseOver(!gameMode && editorUI.IsViewportHovered());
-            editorCamera.SetGizmoActive(!gameMode && editorUI.IsGizmoUsing());
-
-            if (!gameMode)
+            const bool cineDrivesNow = cameraDirector.IsDriving();
+            if (playerMode)
             {
-                editorCamera.Update(delta);
+                editorCamera.SetMouseOver(false);
+                editorCamera.SetGizmoActive(false);
+            }
+            else
+            {
+                editorCamera.SetMouseOver(!gameMode && !cineDrivesNow &&
+                                          editorUI.IsViewportHovered());
+                editorCamera.SetGizmoActive(!gameMode && !cineDrivesNow &&
+                                            editorUI.IsGizmoUsing());
+            }
+
+            if (!gameMode && !playerMode)
+            {
+                if (!cineDrivesNow)
+                    editorCamera.Update(delta);
                 for (auto entity : cameraView)
                 {
                     auto &transform = cameraView.get<Binax::Transform>(entity);
@@ -1009,7 +1687,7 @@ int main(int argc, char** argv)
                     listenerPos, listenerFwd, listenerUp, listenerVel);
             }
 
-            if (editorUI.ConsumeCameraTeleported() ||
+            if ((!playerMode && editorUI.ConsumeCameraTeleported()) ||
                 editorCamera.ConsumeMotionStarted() ||
                 editorCamera.ConsumeMotionStopped())
             {
@@ -1019,7 +1697,8 @@ int main(int argc, char** argv)
             renderer.SetTAAEnabled(frameTAA.Enabled);
             renderer.ClearGBuffer();
 
-            if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F5) && !ImGui::GetIO().WantTextInput)
+            if (!playerMode && Binax::Input::IsKeyJustPressed(GLFW_KEY_F5) &&
+                !ImGui::GetIO().WantTextInput)
             {
                 if (Binax::PhysicsWorld::Get().IsSimulating())
                     Binax::PhysicsWorld::Get().StopSimulation(registry);
@@ -1045,6 +1724,165 @@ int main(int argc, char** argv)
                     editorUI.SetCameraMatrices(editorCamera.GetViewMatrix(),
                                                editorCamera.GetProjectionMatrix());
                 }
+            }
+
+            {
+                const auto CurrentCameraPose = [&]()
+                {
+                    return Binax::CameraPose{
+                        editorCamera.GetPosition(),
+                        editorCamera.GetOrientation(),
+                        editorCamera.GetFOV(),
+                        editorCamera.GetNearPlane(),
+                        editorCamera.GetFarPlane()};
+                };
+
+                const bool shortcutsAllowed =
+                    !playerMode &&
+                    !ImGui::GetIO().WantTextInput &&
+                    !ImGui::IsAnyItemActive();
+                bool recordingStartedThisFrame = false;
+                if (shortcutsAllowed)
+                {
+                    const bool shift =
+                        Binax::Input::IsKeyPressed(GLFW_KEY_LEFT_SHIFT) ||
+                        Binax::Input::IsKeyPressed(GLFW_KEY_RIGHT_SHIFT);
+
+                    if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F8))
+                    {
+                        editorUI.SetCinematicsWindowOpen(
+                            !editorUI.IsCinematicsWindowOpen());
+                    }
+
+                    if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F9))
+                    {
+                        if (cameraDirector.IsRecording())
+                        {
+                            const bool ok =
+                                cameraDirector.StopRecording(CurrentCameraPose());
+                            if (ok)
+                            {
+                                BINAX_LOG_INFO(
+                                    "Cinematics: recorded '{}' ({} keys, {:.2f} s)",
+                                    cameraDirector.GetDraftRecording().Name,
+                                    cameraDirector.GetRecordingKeyCount(),
+                                    cameraDirector.GetDraftRecording().Duration);
+                                editorUI.Notify(
+                                    ImGuiToastType_Success, 2600,
+                                    "Camera take recorded: %.2f s, %u keys",
+                                    cameraDirector.GetDraftRecording().Duration,
+                                    cameraDirector.GetRecordingKeyCount());
+                            }
+                            else
+                            {
+                                BINAX_LOG_WARN(
+                                    "Cinematics: recording is too short to play");
+                                editorUI.Notify(
+                                    ImGuiToastType_Warning, 3200,
+                                    "Recording is too short - record at least one frame");
+                            }
+                            editorUI.SetCinematicsWindowOpen(true);
+                        }
+                        else
+                        {
+                            cameraDirector.StartRecording(CurrentCameraPose());
+                            recordingStartedThisFrame = true;
+                            BINAX_LOG_INFO("Cinematics: recording started");
+                            editorUI.Notify(
+                                ImGuiToastType_Info, 2400,
+                                "Recording camera - press F9 to stop");
+                        }
+                    }
+
+                    if (Binax::Input::IsKeyJustPressed(GLFW_KEY_F10) &&
+                        !cameraDirector.IsRecording())
+                    {
+                        if (shift)
+                        {
+                            if (cameraDirector.GetState() !=
+                                Binax::CameraDirector::PlaybackState::Idle)
+                            {
+                                cameraDirector.Stop();
+                                BINAX_LOG_INFO("Cinematics: playback stopped");
+                            }
+                        }
+                        else if (cameraDirector.IsPlaying())
+                        {
+                            cameraDirector.Pause();
+                        }
+                        else if (cameraDirector.IsPaused())
+                        {
+                            cameraDirector.Resume();
+                        }
+                        else
+                        {
+                            const bool loop = cameraDirector.IsLooping();
+                            const Binax::CameraTake &draft =
+                                cameraDirector.GetDraftRecording();
+                            const Binax::CameraTake &current =
+                                cameraDirector.GetCurrentTake();
+                            bool started = false;
+                            if (draft.Validate(nullptr))
+                            {
+                                started = cameraDirector.Play(draft, loop, true);
+                            }
+                            else if (current.Validate(nullptr))
+                            {
+                                started = cameraDirector.Play(current, loop, true);
+                            }
+                            if (!started)
+                            {
+                                editorUI.SetCinematicsWindowOpen(true);
+                                BINAX_LOG_WARN(
+                                    "Cinematics: no recorded take to play yet");
+                            }
+                        }
+                    }
+                }
+
+                const bool wasDriving = cameraDirector.IsDriving();
+                cameraDirector.Update(delta);
+                if (cameraDirector.IsDriving() ||
+                    (wasDriving && cameraDirector.IsFinished()))
+                {
+                    entt::entity editorCameraEntity = entt::null;
+                    for (auto entity : cameraView)
+                    {
+                        editorCameraEntity = entity;
+                        break;
+                    }
+                    entt::entity playerCameraEntity = entt::null;
+                    if (gameMode)
+                        playerCameraEntity =
+                            Binax::GameMode::FindCameraEntity(registry);
+
+                    ApplyCinematicPoseToView(
+                        registry, editorCameraEntity, playerCameraEntity,
+                        editorCamera, cameraDirector.GetCurrentPose());
+                    editorUI.SetCameraMatrices(
+                        editorCamera.GetViewMatrix(),
+                        editorCamera.GetProjectionMatrix());
+                }
+
+                if (cameraDirector.IsRecording() &&
+                    !recordingStartedThisFrame)
+                {
+                    if (!cameraDirector.RecordFrame(delta,
+                                                    CurrentCameraPose()))
+                    {
+                        static bool s_RecordFrameWarningShown = false;
+                        if (!s_RecordFrameWarningShown)
+                        {
+                            BINAX_LOG_WARN(
+                                "Cinematics: a recording frame was rejected "
+                                "(invalid camera pose or delta)");
+                            s_RecordFrameWarningShown = true;
+                        }
+                    }
+                }
+
+                if (cineStateAtFrameStart != cameraDirector.GetState())
+                    renderer.ResetTAAHistory();
             }
 
             Binax::AudioSystem::Update(registry, delta);
@@ -1113,7 +1951,7 @@ int main(int argc, char** argv)
                 if (probeTimer >= 1.0f)
                     probeTimer = 0.0f;
 
-                if (editorUI.ConsumePendingSaveProbes())
+                if (!playerMode && editorUI.ConsumePendingSaveProbes())
                 {
                     const std::string bakePath =
                         Binax::Paths::Resolve(Binax::AssetFiles::kReflectionBakesFile);
@@ -1132,6 +1970,7 @@ int main(int argc, char** argv)
                                editorCamera.GetViewMatrix(),
                                editorCamera.GetProjectionMatrix());
 
+            if (!playerMode)
             {
                 const auto &selSet = editorUI.GetSelectedEntities();
                 std::vector<entt::entity> selVec(selSet.begin(), selSet.end());
@@ -1167,7 +2006,7 @@ int main(int argc, char** argv)
                                   frameData,
                                   particleFrameData);
 
-            if (editorUI.IsWireframeMode())
+            if (!playerMode && editorUI.IsWireframeMode())
             {
                 renderer.RenderWireframeOverlay(
                     frameData,
@@ -1184,7 +2023,24 @@ int main(int argc, char** argv)
             glViewport(0, 0, window.GetWidth(), window.GetHeight());
             glClear(GL_COLOR_BUFFER_BIT);
 
-            editorUI.Draw();
+            if (playerMode)
+            {
+                // No ImGui/docks in the player: present the final LDR viewport
+                // straight to the swap-chain backbuffer.
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, viewport.GetFBO());
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+                glBlitFramebuffer(
+                    0, 0, static_cast<int>(viewport.GetSize().x),
+                    static_cast<int>(viewport.GetSize().y),
+                    0, 0, static_cast<int>(window.GetWidth()),
+                    static_cast<int>(window.GetHeight()),
+                    GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            }
+            else
+            {
+                editorUI.Draw();
+            }
 
             static float animGcTimer = 0.0f;
             if ((animGcTimer += delta) > 1.0f)
@@ -1218,6 +2074,12 @@ int main(int argc, char** argv)
         Binax::AnimationLibrary::Get().Clear();
         Binax::AnimatorControllerLibrary::Get().Clear();
         Binax::ProjectManager::Get().CloseProject();
+        if (playerMode)
+        {
+            Binax::AssetSystem::Get().Shutdown();
+            Binax::Paths::ClearProjectRoot();
+            Binax::Log::SetProjectLogFile({});
+        }
         Binax::AssetRegistry::Get().Clear();
         Binax::MaterialLibrary::Get().Clear();
 
