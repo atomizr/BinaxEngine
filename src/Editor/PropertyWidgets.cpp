@@ -440,6 +440,34 @@ bool PropertyWidgets::Draw(void* obj, const PropertyInfo& prop)
         changed = InputTextString(label, s);
         break;
     }
+    case PropertyKind::StringList:
+    {
+        auto* list = prop.GetPtr<std::vector<std::string>>(obj);
+        ImGui::TextUnformatted(label);
+        int removeIndex = -1;
+        for (int i = 0; i < static_cast<int>(list->size()); ++i)
+        {
+            ImGui::PushID(i);
+            std::string rowLabel = "##item" + std::to_string(i);
+            if (InputTextString(rowLabel.c_str(), &(*list)[i]))
+                changed = true;
+            ImGui::SameLine();
+            if (ImGui::SmallButton("X"))
+                removeIndex = i;
+            ImGui::PopID();
+        }
+        if (removeIndex >= 0 && removeIndex < static_cast<int>(list->size()))
+        {
+            list->erase(list->begin() + removeIndex);
+            changed = true;
+        }
+        if (ImGui::SmallButton(("+ Add##" + std::string(label)).c_str()))
+        {
+            list->push_back("Item");
+            changed = true;
+        }
+        break;
+    }
     case PropertyKind::Enum:
     {
         
@@ -510,8 +538,15 @@ bool PropertyWidgets::Draw(void* obj, const PropertyInfo& prop)
             const bool isTexture = (prop.AssetType == "Texture");
             const bool isReverb = (prop.AssetType == "AudioReverb");
             const bool isLua = (prop.AssetType == "Lua");
+            const bool isUI = (prop.AssetType == "UI" ||
+                               prop.AssetType == "Font");
+            const bool isFont = (prop.AssetType == "Font");
             std::vector<std::string> exts;
             if (isReverb)
+                exts = {".bxcfg"};
+            else if (isFont)
+                exts = {".ttf", ".otf"};
+            else if (isUI)
                 exts = {".bxcfg"};
             else if (isLua)
                 exts = {".bxlua"};
@@ -520,6 +555,8 @@ bool PropertyWidgets::Draw(void* obj, const PropertyInfo& prop)
             else
                 exts = {".png", ".jpg", ".jpeg", ".tga", ".bmp", ".hdr"};
             const std::string title = isReverb  ? "Select Reverb Preset"
+                                      : isFont  ? "Select Font Asset"
+                                      : isUI    ? "Select BinaxUI Screen"
                                       : isLua   ? "Select Lua Script"
                                       : isAudio ? "Select Audio Clip"
                                                 : "Select Texture";

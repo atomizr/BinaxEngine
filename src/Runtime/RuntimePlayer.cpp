@@ -10,8 +10,17 @@
 #include "BuildSystem/BuildSystem.h"
 #include "BuildSystem/PackArchive.h"
 
+#ifdef _WIN32
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#endif
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
+#include <imgui.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -84,6 +93,8 @@
 #include "Utils/AssetPaths.h"
 #include "Utils/Log.h"
 #include "Utils/Paths.h"
+#include "Renderer/im_anim.h"
+#include "UI/UISystem.h"
 
 namespace
 {
@@ -469,6 +480,18 @@ extern "C" BINAX_API int BinaxRunPlayer(const BinaxPlayerLaunchArgs* args)
         if (!Binax::ScriptEngine::Get().Init())
             BINAX_LOG_WARN("BinaxRuntime: Lua scripting unavailable");
 
+        // Minimal player context: no docking, no editor fonts, no editor
+        // windows.  BinaxUI renders through this context before SwapBuffers.
+        IMGUI_CHECKVERSION();
+        ImGui::CreateContext();
+        ImGuiIO& uiIO = ImGui::GetIO();
+        uiIO.IniFilename = nullptr;
+        uiIO.LogFilename = nullptr;
+        uiIO.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        ImGui::StyleColorsDark();
+        ImGui_ImplGlfw_InitForOpenGL(window.GetGLFWWindow(), true);
+        ImGui_ImplOpenGL3_Init("#version 460");
+
         Binax::Timer timer;
         Binax::DeferredRenderer renderer(props.Width, props.Height);
         Binax::LightingSettings lightingSettings;
@@ -535,6 +558,10 @@ extern "C" BINAX_API int BinaxRunPlayer(const BinaxPlayerLaunchArgs* args)
         }
         EnsureSkyboxExists(registry);
         EnsurePostProcessExists(registry);
+        // Scene references only exist after SceneSerializer::Deserialize.  The
+        // UI system keeps its own entt registries, so activate the referenced
+        // .bxcfg documents here (not before the level is read).
+        Binax::UI::UISystem::Get().SyncScene(registry);
 
         {
             auto& probes = Binax::ReflectionProbeLibrary::Get();
@@ -824,9 +851,40 @@ extern "C" BINAX_API int BinaxRunPlayer(const BinaxPlayerLaunchArgs* args)
                 static_cast<int>(window.GetHeight()),
                 GL_COLOR_BUFFER_BIT, GL_LINEAR);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+            // ImAnim's global timeline is independent from physics: UI keeps
+            // animating while simulation is paused.
+            Binax::UI::UISystem::Get().PrepareFonts();
+            ImGui_ImplOpenGL3_NewFrame();
+            ImGui_ImplGlfw_NewFrame();
+            ImGui::NewFrame();
+            iam_update_begin_frame();
+            iam_clip_update(delta);
+            Binax::UI::UISystem::Get().SetPaused(!Binax::PhysicsWorld::Get().IsSimulating());
+            Binax::UI::UISystem::Get().RenderAll(
+                ImGui::GetForegroundDrawList(), glm::vec2(0.0f, 0.0f),
+                glm::vec2(static_cast<float>(window.GetWidth()),
+                          static_cast<float>(window.GetHeight())),
+                delta, true);
+            ImGui::Render();
+            ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+            {
+                static float animGcTimer = 0.0f;
+                if ((animGcTimer += delta) > 1.0f)
+                {
+                    iam_gc(600);
+                    iam_clip_gc(600);
+                    animGcTimer = 0.0f;
+                }
+            }
+
             window.SwapBuffers();
         }
 
+        Binax::UI::UISystem::Get().Clear();
+        ImGui_ImplOpenGL3_Shutdown();
+        ImGui_ImplGlfw_Shutdown();
+        ImGui::DestroyContext();
         Binax::ScriptSystem::Reset(registry);
         Binax::ScriptEngine::Get().Shutdown();
         Binax::RagdollSystem::Shutdown();

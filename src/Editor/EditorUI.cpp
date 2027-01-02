@@ -40,6 +40,7 @@
 #include "ECS/Components/CharacterControllerComponent.h"
 #include "Core/GameMode.h"
 #include "ECS/Components/PlayerCameraComponent.h"
+#include "UI/UISystem.h"
 #include "Audio/AudioReverbLibrary.h"
 #include "Serialization/AudioReverbSerializer.h"
 #include "Audio/AudioReverbZoneSolver.h"
@@ -86,6 +87,7 @@
 #include "Serialization/MeshCache.h"
 #include "Utils/FileIO.h"
 #include "Utils/Paths.h"
+#include "Utils/PlatformDialogs.h"
 #include "imgui_notify.h"
 #include <stb/stb_image.h>
 #include <algorithm>
@@ -349,6 +351,10 @@ EditorUI::EditorUI(GLFWwindow* window, entt::registry& registry)
     io.IniFilename = m_LayoutFilePath.c_str();
     ImGui::LoadIniSettingsFromDisk(m_LayoutFilePath.c_str());
 
+    UI::UISystem::Get().Clear();
+    UI::UISystem::Get().SyncScene(m_Registry);
+    EnsureUIEditingDocument();
+
     InitComponentFactory();
 
     ResetUndo();
@@ -360,6 +366,656 @@ EditorUI::~EditorUI()
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
+}
+
+namespace
+{
+ImVec2 UIHandlePoint(ImVec2 min, ImVec2 max, int handle)
+{
+    const float midX = (min.x + max.x) * 0.5f;
+    const float midY = (min.y + max.y) * 0.5f;
+    switch (handle)
+    {
+    case 0: return ImVec2(min.x, min.y);
+    case 1: return ImVec2(midX, min.y);
+    case 2: return ImVec2(max.x, min.y);
+    case 3: return ImVec2(max.x, midY);
+    case 4: return ImVec2(max.x, max.y);
+    case 5: return ImVec2(midX, max.y);
+    case 6: return ImVec2(min.x, max.y);
+    default: return ImVec2(min.x, midY);
+    }
+}
+
+void ComputeUIViewportTransform(const UI::UIDocument& doc, ImVec2 vpPos, ImVec2 vpSize,
+                                float zoom, glm::vec2 pan, glm::vec2& origin,
+                                float& scale)
+{
+    const float fit = std::min(vpSize.x / static_cast<float>(std::max(doc.CanvasWidth, 1)),
+                               vpSize.y / static_cast<float>(std::max(doc.CanvasHeight, 1)));
+    scale = std::max(fit * 0.90f * zoom, 0.02f);
+    const glm::vec2 canvasSize(static_cast<float>(doc.CanvasWidth) * scale,
+                               static_cast<float>(doc.CanvasHeight) * scale);
+    origin = glm::vec2(vpPos.x + (vpSize.x - canvasSize.x) * 0.5f + pan.x,
+                       vpPos.y + (vpSize.y - canvasSize.y) * 0.5f + pan.y);
+}
+
+entt::entity FindUISceneReference(entt::registry& registry, const std::string& path)
+{
+    const std::string key = UI::UISystem::NormalizePath(path);
+    auto view = registry.view<UI::UIScreenRefComponent>();
+    for (entt::entity entity : view)
+    {
+        if (UI::UISystem::NormalizePath(view.get<UI::UIScreenRefComponent>(entity).ConfigPath) == key)
+            return entity;
+    }
+    return entt::null;
+}
+} // namespace
+
+void EditorUI::SetUIEditingDocument(const std::string& path)
+{
+    if (path.empty())
+        return;
+    UI::UISystem& system = UI::UISystem::Get();
+    UI::UIDocument* document = system.LoadDocument(path, false);
+    if (!document)
+        return;
+    if (m_UIEditingPath == document->Path)
+        return;
+    if (!m_UIEditingPath.empty())
+    {
+        if (UI::UIDocument* previous = system.FindDocument(m_UIEditingPath);
+            previous && previous->Dirty)
+            system.SaveDocument(m_UIEditingPath);
+        system.SetEditorPinned(m_UIEditingPath, false);
+    }
+    m_UIEditingPath = document->Path;
+    system.SetEditorPinned(m_UIEditingPath, true);
+    m_UIEditorEntity = entt::null;
+    m_UIDragging = false;
+    m_UIResizing = false;
+    m_UIResizeHandle = -1;
+}
+
+void EditorUI::EnsureUIEditingDocument()
+{
+    UI::UISystem& system = UI::UISystem::Get();
+    if (!m_UIEditingPath.empty() && system.FindDocument(m_UIEditingPath))
+    {
+        if (m_UIEditorEntity != entt::null)
+        {
+            UI::UIDocument* current = system.FindDocument(m_UIEditingPath);
+            if (!current || !current->Registry.valid(m_UIEditorEntity))
+                m_UIEditorEntity = entt::null;
+        }
+        return;
+    }
+    m_UIEditingPath.clear();
+    m_UIEditorEntity = entt::null;
+    if (m_SelectedEntity != entt::null && m_Registry.valid(m_SelectedEntity))
+    {
+        if (const auto* ref = m_Registry.try_get<UI::UIScreenRefComponent>(m_SelectedEntity))
+        {
+            SetUIEditingDocument(ref->ConfigPath);
+            if (!m_UIEditingPath.empty())
+                return;
+        }
+    }
+    auto refs = m_Registry.view<UI::UIScreenRefComponent>();
+    for (entt::entity entity : refs)
+    {
+        const auto& ref = refs.get<UI::UIScreenRefComponent>(entity);
+        if (!ref.ConfigPath.empty())
+        {
+            SetUIEditingDocument(ref.ConfigPath);
+            if (!m_UIEditingPath.empty())
+                return;
+        }
+    }
+    const std::vector<std::string> paths = system.AllDocumentPaths();
+    if (!paths.empty())
+        SetUIEditingDocument(paths.front());
+}
+
+void EditorUI::SelectUIEntity(const std::string& path, entt::entity entity)
+{
+    UI::UIDocument* document = UI::UISystem::Get().FindDocument(path);
+    if (!document || entity == entt::null || !document->Registry.valid(entity))
+        return;
+    SetUIEditingDocument(document->Path);
+    const entt::entity sceneRef = FindUISceneReference(m_Registry, document->Path);
+    if (sceneRef != entt::null)
+        SelectOnly(sceneRef);
+    else
+    {
+        m_SelectedEntities.clear();
+        m_SelectedEntity = entt::null;
+    }
+    m_UIEditorEntity = entity;
+}
+
+void EditorUI::CreateUIScreen()
+{
+    UI::UISystem& system = UI::UISystem::Get();
+    const std::string path = system.MakeDefaultPath(m_Registry);
+    UI::UIDocument* document = system.LoadDocument(path, true);
+    if (!document)
+    {
+        Notify(ImGuiToastType_Error, 3200, "Could not create %s", path.c_str());
+        return;
+    }
+    int sortOrder = 0;
+    auto refs = m_Registry.view<UI::UIScreenRefComponent>();
+    for (entt::entity entity : refs)
+        sortOrder = std::max(sortOrder, refs.get<UI::UIScreenRefComponent>(entity).SortOrder + 1);
+
+    const entt::entity sceneEntity = m_Registry.create();
+    m_Registry.emplace<Transform>(sceneEntity);
+    m_Registry.emplace<UI::UIScreenRefComponent>(
+        sceneEntity, UI::UIScreenRefComponent{path, true, true, sortOrder});
+    std::filesystem::path displayPath = Paths::FromUtf8(path);
+    m_Registry.emplace<NameComponent>(sceneEntity,
+                                      "UI Screen - " + Paths::ToUtf8(displayPath.stem()));
+    m_Viewport2D = true;
+    entt::entity root = entt::null;
+    for (auto entity : document->Registry.view<UI::UIRectComponent>())
+    {
+        const auto* parent = document->Registry.try_get<ParentComponent>(entity);
+        if (!parent || parent->Parent == entt::null)
+        {
+            root = entity;
+            break;
+        }
+    }
+    if (root != entt::null)
+        SelectUIEntity(path, root);
+    else
+        SelectOnly(sceneEntity);
+    InvalidateHierarchyCache();
+    RecordUndo();
+    BINAX_LOG_INFO("Created BinaxUI screen '{}'", path);
+    Notify(ImGuiToastType_Success, 2600, "BinaxUI screen created: %s", path.c_str());
+}
+
+void EditorUI::CreateUIWidget(const std::string& typeName)
+{
+    EnsureUIEditingDocument();
+    UI::UISystem& system = UI::UISystem::Get();
+    UI::UIDocument* document = system.FindDocument(m_UIEditingPath);
+    if (!document)
+    {
+        CreateUIScreen();
+        document = system.FindDocument(m_UIEditingPath);
+        if (!document)
+            return;
+    }
+    entt::entity parent = entt::null;
+    if (m_UIEditorEntity != entt::null && document->Registry.valid(m_UIEditorEntity) &&
+        typeName != "Canvas" && typeName != "Group")
+        parent = m_UIEditorEntity;
+    if (parent == entt::null && typeName != "Canvas")
+    {
+        for (auto entity : document->Registry.view<UI::UIRectComponent>())
+        {
+            const auto* pc = document->Registry.try_get<ParentComponent>(entity);
+            if ((!pc || pc->Parent == entt::null) &&
+                document->Registry.any_of<UI::UICanvasGroupComponent>(entity))
+            {
+                parent = entity;
+                break;
+            }
+        }
+    }
+    if (typeName == "Group" && parent == entt::null)
+        parent = m_UIEditorEntity;
+    const entt::entity entity = system.AddElement(*document, typeName, parent, typeName);
+    const std::string documentPath = document->Path;
+    system.SaveDocument(documentPath);
+    SelectUIEntity(documentPath, entity);
+    m_Viewport2D = true;
+    InvalidateHierarchyCache();
+    Notify(ImGuiToastType_Success, 2000, "%s added to %s", typeName.c_str(), documentPath.c_str());
+}
+
+void EditorUI::DrawUIHierarchy()
+{
+    EnsureUIEditingDocument();
+    UI::UIDocument* document = UI::UISystem::Get().FindDocument(m_UIEditingPath);
+    if (!document)
+        return;
+
+    ImGui::SeparatorText("BinaxUI");
+    ImGui::TextDisabled("%s", document->Path.c_str());
+    if (ImGui::SmallButton("Save .bxcfg"))
+    {
+        if (UI::UISystem::Get().SaveDocument(document->Path))
+            Notify(ImGuiToastType_Success, 1800, "Saved %s", document->Path.c_str());
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("2D Edit"))
+    {
+        m_Viewport2D = true;
+        m_UIZoom = 1.0f;
+        m_UIPan = glm::vec2(0.0f);
+    }
+
+    const std::string filter = ToLowerAscii(m_HierarchySearch);
+    if (!filter.empty() &&
+        ToLowerAscii(document->Path + " " + document->Path).find(filter) == std::string::npos)
+    {
+        bool any = false;
+        for (auto entity : document->Registry.view<NameComponent>())
+            if (ToLowerAscii(document->Registry.get<NameComponent>(entity).Name).find(filter) != std::string::npos)
+                any = true;
+        if (!any)
+            return;
+    }
+
+    auto& registry = document->Registry;
+    std::unordered_map<entt::entity, std::vector<entt::entity>> children;
+    std::vector<entt::entity> roots;
+    auto sortNodes = [&](std::vector<entt::entity>& nodes)
+    {
+        std::sort(nodes.begin(), nodes.end(), [&](entt::entity a, entt::entity b)
+        {
+            const auto* ra = registry.try_get<UI::UIRectComponent>(a);
+            const auto* rb = registry.try_get<UI::UIRectComponent>(b);
+            const int za = ra ? ra->ZOrder : 0;
+            const int zb = rb ? rb->ZOrder : 0;
+            if (za != zb)
+                return za < zb;
+            return static_cast<uint32_t>(a) < static_cast<uint32_t>(b);
+        });
+    };
+    for (auto entity : registry.view<UI::UIRectComponent>())
+    {
+        const auto* pc = registry.try_get<ParentComponent>(entity);
+        if (pc && pc->Parent != entt::null && registry.valid(pc->Parent) &&
+            registry.any_of<UI::UIRectComponent>(pc->Parent))
+            children[pc->Parent].push_back(entity);
+        else
+            roots.push_back(entity);
+    }
+    sortNodes(roots);
+    for (auto& [_, nodes] : children)
+        sortNodes(nodes);
+
+    std::function<void(entt::entity)> drawNode = [&](entt::entity entity)
+    {
+        if (!registry.valid(entity))
+            return;
+        const auto* name = registry.try_get<NameComponent>(entity);
+        const std::string display = name ? name->Name : "Element";
+        if (!filter.empty() && ToLowerAscii(display).find(filter) == std::string::npos &&
+            !children.count(entity))
+            return;
+        ImGui::PushID(static_cast<int>(static_cast<uint32_t>(entity)));
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow |
+                                   ImGuiTreeNodeFlags_OpenOnDoubleClick |
+                                   ImGuiTreeNodeFlags_SpanAvailWidth;
+        if (m_UIEditorEntity == entity)
+            flags |= ImGuiTreeNodeFlags_Selected;
+        if (!children.count(entity))
+            flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        const bool open = ImGui::TreeNodeEx("##ui_node", flags, "%s", display.c_str());
+        const bool clicked = ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen();
+        if (clicked)
+            SelectUIEntity(document->Path, entity);
+        if (open && children.count(entity))
+        {
+            for (entt::entity child : children[entity])
+                drawNode(child);
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    };
+    for (entt::entity root : roots)
+        drawNode(root);
+}
+
+void EditorUI::DrawUIInspector(UI::UIDocument& document, entt::entity entity)
+{
+    UI::UISystem& system = UI::UISystem::Get();
+    ImGui::TextColored(ImVec4(0.34f, 0.76f, 1.0f, 1.0f), "BINAXUI ELEMENT");
+    ImGui::TextWrapped("%s", system.ElementPath(document, entity).c_str());
+    ImGui::TextDisabled("%s", document.Path.c_str());
+    int canvasSize[2] = {document.CanvasWidth, document.CanvasHeight};
+    ImGui::SetNextItemWidth(220.0f);
+    if (ImGui::InputInt2("Canvas Resolution", canvasSize,
+                         ImGuiInputTextFlags_CharsDecimal))
+    {
+        document.CanvasWidth = std::clamp(canvasSize[0], 64, 16384);
+        document.CanvasHeight = std::clamp(canvasSize[1], 64, 16384);
+        document.Dirty = true;
+        document.LayoutDirty = true;
+    }
+    if (ImGui::Button("Save .bxcfg", ImVec2(130.0f, 0.0f)))
+    {
+        if (system.SaveDocument(document.Path))
+            Notify(ImGuiToastType_Success, 1800, "Saved %s", document.Path.c_str());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("2D Viewport", ImVec2(130.0f, 0.0f)))
+    {
+        m_Viewport2D = true;
+        m_UIZoom = 1.0f;
+        m_UIPan = glm::vec2(0.0f);
+    }
+    ImGui::Separator();
+
+    for (const auto& entryPtr : Reflect::ComponentRegistry::Get().All())
+    {
+        const auto& entry = *entryPtr;
+        if (entry.Name == "UI Screen Reference" ||
+            !entry.Has(document.Registry, entity))
+            continue;
+        ImGui::PushID(entry.TypeId);
+        ImGui::TextUnformatted(entry.Name.c_str());
+        ImGui::Indent();
+        void* object = entry.GetPtr(document.Registry, entity);
+        const Reflect::ClassInfo* info =
+            Reflect::TypeRegistry::Get().Find(entry.TypeId);
+        if (object && info)
+        {
+            for (const auto& property : info->Properties)
+            {
+                if (PropertyWidgets::Draw(object, property))
+                {
+                    document.Dirty = true;
+                    document.LayoutDirty = true;
+                }
+            }
+        }
+        ImGui::Unindent();
+        ImGui::Separator();
+        ImGui::PopID();
+    }
+    ImGui::TextDisabled("Enable Preview in the 2D viewport toolbar (or Game View F6) to test input.");
+}
+
+void EditorUI::DrawUIViewportOverlay(ImDrawList* drawList, ImVec2 vpPos, ImVec2 vpSize,
+                                     UI::UIDocument& document)
+{
+    if (!drawList || !m_Viewport2D)
+        return;
+    glm::vec2 origin;
+    float scale = 1.0f;
+    ComputeUIViewportTransform(document, vpPos, vpSize, m_UIZoom, m_UIPan, origin, scale);
+    const ImVec2 clipMax(vpPos.x + vpSize.x, vpPos.y + vpSize.y);
+
+    for (entt::entity entity : document.DrawOrder)
+    {
+        const UI::UILayout* layout = UI::UISystem::Get().GetLayout(document, entity);
+        if (!layout || !layout->Visible)
+            continue;
+        const ImVec2 min(origin.x + layout->Pos.x * scale, origin.y + layout->Pos.y * scale);
+        const ImVec2 max(min.x + layout->Size.x * scale, min.y + layout->Size.y * scale);
+        if (max.x < vpPos.x || max.y < vpPos.y || min.x > clipMax.x || min.y > clipMax.y)
+            continue;
+        const bool selected = entity == m_UIEditorEntity;
+        if (!selected)
+        {
+            drawList->AddRect(min, max, IM_COL32(96, 160, 224, 72), 0.0f, 0,
+                              1.0f);
+            continue;
+        }
+        drawList->AddRect(min, max, IM_COL32(86, 204, 255, 255), 0.0f, 0, 2.0f);
+        drawList->AddRect(ImVec2(min.x - 1.0f, min.y - 1.0f),
+                          ImVec2(max.x + 1.0f, max.y + 1.0f),
+                          IM_COL32(8, 20, 32, 220), 0.0f, 0, 1.0f);
+        for (int handle = 0; handle < 8; ++handle)
+        {
+            const ImVec2 center = UIHandlePoint(min, max, handle);
+            const float half = 4.0f;
+            drawList->AddRectFilled(ImVec2(center.x - half, center.y - half),
+                                    ImVec2(center.x + half, center.y + half),
+                                    IM_COL32(245, 251, 255, 255), 1.0f);
+            drawList->AddRect(ImVec2(center.x - half, center.y - half),
+                              ImVec2(center.x + half, center.y + half),
+                              IM_COL32(36, 150, 228, 255), 1.0f, 0, 1.5f);
+        }
+    }
+}
+
+void EditorUI::DrawUIViewport(ImDrawList* drawList, ImVec2 vpPos, ImVec2 vpSize,
+                              float delta)
+{
+    EnsureUIEditingDocument();
+    UI::UISystem& system = UI::UISystem::Get();
+    UI::UIDocument* document = system.FindDocument(m_UIEditingPath);
+    if (!document || !drawList)
+        return;
+    if (m_UIEditorEntity != entt::null && !document->Registry.valid(m_UIEditorEntity))
+        m_UIEditorEntity = entt::null;
+
+    // 2D editing shows the authored (neutral) presentation.  The optional
+    // in-viewport Preview toggle runs the real interactive ImAnim renderer.
+    const bool preview = m_UIPreview;
+    document->EditorNeutral = !preview;
+    if (!preview)
+    {
+        for (auto& [_, state] : document->Widgets)
+        {
+            state.DropdownOpen = false;
+            state.PressedInside = false;
+            state.DraggingSlider = false;
+        }
+    }
+
+    const ImVec2 vpMax(vpPos.x + vpSize.x, vpPos.y + vpSize.y);
+    drawList->AddRectFilled(vpPos, vpMax, IM_COL32(12, 15, 20, 255));
+    glm::vec2 origin;
+    float scale = 1.0f;
+    ComputeUIViewportTransform(*document, vpPos, vpSize, m_UIZoom, m_UIPan, origin, scale);
+    const ImVec2 canvasMin(origin.x, origin.y);
+    const ImVec2 canvasMax(origin.x + document->CanvasWidth * scale,
+                           origin.y + document->CanvasHeight * scale);
+    drawList->AddRectFilled(canvasMin, canvasMax, IM_COL32(23, 28, 36, 255));
+
+    const ImVec2 clipMin(std::max(vpPos.x, canvasMin.x), std::max(vpPos.y, canvasMin.y));
+    const ImVec2 clipMax(std::min(vpMax.x, canvasMax.x), std::min(vpMax.y, canvasMax.y));
+    if (clipMax.x > clipMin.x && clipMax.y > clipMin.y)
+    {
+        drawList->PushClipRect(clipMin, clipMax, true);
+        float worldStep = std::max(m_UIGridStep, 1.0f);
+        while (worldStep * scale < 7.0f)
+            worldStep *= 2.0f;
+        const float stepPx = worldStep * scale;
+        int column = 0;
+        for (float x = canvasMin.x; x <= canvasMax.x + 0.5f; x += stepPx, ++column)
+        {
+            const bool major = (column % 8) == 0;
+            drawList->AddLine(ImVec2(x, canvasMin.y), ImVec2(x, canvasMax.y),
+                              major ? IM_COL32(70, 86, 108, 115)
+                                    : IM_COL32(55, 66, 82, 55));
+        }
+        int row = 0;
+        for (float y = canvasMin.y; y <= canvasMax.y + 0.5f; y += stepPx, ++row)
+        {
+            const bool major = (row % 8) == 0;
+            drawList->AddLine(ImVec2(canvasMin.x, y), ImVec2(canvasMax.x, y),
+                              major ? IM_COL32(70, 86, 108, 115)
+                                    : IM_COL32(55, 66, 82, 55));
+        }
+        drawList->PopClipRect();
+    }
+    (void)canvasMax;
+    drawList->AddRect(canvasMin, canvasMax, IM_COL32(78, 150, 214, 190), 0.0f, 0, 1.5f);
+
+    system.RenderDocument(document->Path, drawList, glm::vec2(vpPos.x, vpPos.y),
+                          glm::vec2(vpMax.x, vpMax.y), origin, scale, delta,
+                          preview && m_ViewportHovered);
+    if (!preview)
+        DrawUIViewportOverlay(drawList, vpPos, vpSize, *document);
+
+    // Header / status strip (drawn last so handles never cover it).
+    drawList->AddRectFilled(ImVec2(vpPos.x + 10.0f, vpPos.y + 10.0f),
+                            ImVec2(vpPos.x + 318.0f, vpPos.y + 34.0f),
+                            IM_COL32(12, 23, 34, 225), 5.0f);
+    char status[160];
+    if (preview)
+        std::snprintf(status, sizeof(status), "BINAXUI PREVIEW  |  %dx%d  |  zoom %.0f%%  |  input active",
+                      document->CanvasWidth, document->CanvasHeight, m_UIZoom * 100.0f);
+    else
+        std::snprintf(status, sizeof(status), "BINAXUI 2D  |  %dx%d  |  zoom %.0f%%  |  grid %.0f px",
+                      document->CanvasWidth, document->CanvasHeight, m_UIZoom * 100.0f,
+                      m_UIGridStep);
+    drawList->AddText(ImVec2(vpPos.x + 19.0f, vpPos.y + 15.0f),
+                      IM_COL32(138, 211, 255, 255), status);
+
+    // Mouse navigation and geometry editing.  Widgets themselves are rendered
+    // non-interactive here; Preview/Game (F6) is the only interactive path.
+    ImGuiIO& io = ImGui::GetIO();
+    const bool viewportHovered = m_ViewportHovered;
+    if (viewportHovered && io.MouseWheel != 0.0f)
+    {
+        const glm::vec2 mouse(io.MousePos.x, io.MousePos.y);
+        const glm::vec2 mouseWorld((mouse.x - origin.x) / scale,
+                                   (mouse.y - origin.y) / scale);
+        m_UIZoom = std::clamp(m_UIZoom * std::pow(1.12f, io.MouseWheel), 0.15f, 6.0f);
+        const float newFit = std::min(vpSize.x / static_cast<float>(std::max(document->CanvasWidth, 1)),
+                                      vpSize.y / static_cast<float>(std::max(document->CanvasHeight, 1)));
+        const float newScale = std::max(newFit * 0.90f * m_UIZoom, 0.02f);
+        const glm::vec2 newCanvasSize(document->CanvasWidth * newScale,
+                                      document->CanvasHeight * newScale);
+        const glm::vec2 baseOrigin(vpPos.x + (vpSize.x - newCanvasSize.x) * 0.5f,
+                                   vpPos.y + (vpSize.y - newCanvasSize.y) * 0.5f);
+        m_UIPan = mouse - mouseWorld * newScale - baseOrigin;
+        origin = mouse - mouseWorld * newScale;
+        scale = newScale;
+    }
+    if (viewportHovered && ImGui::IsMouseDown(ImGuiMouseButton_Middle))
+        m_UIPan += glm::vec2(io.MouseDelta.x, io.MouseDelta.y);
+
+    const glm::vec2 mouseCanvas((io.MousePos.x - origin.x) / scale,
+                                (io.MousePos.y - origin.y) / scale);
+    const bool snap = io.KeyCtrl || m_UISnapToGrid;
+    const float grid = std::max(m_UIGridStep, 1.0f);
+    auto snapValue = [&](float value) { return snap ? std::round(value / grid) * grid : value; };
+
+    if (!preview)
+    {
+    if ((io.MouseClicked[ImGuiMouseButton_Left] || m_UIDragging || m_UIResizing) &&
+        (viewportHovered || m_UIDragging || m_UIResizing))
+    {
+        UI::UIRectComponent* selectedRect = m_UIEditorEntity != entt::null
+            ? document->Registry.try_get<UI::UIRectComponent>(m_UIEditorEntity) : nullptr;
+        const UI::UILayout* selectedLayout = m_UIEditorEntity != entt::null
+            ? system.GetLayout(*document, m_UIEditorEntity) : nullptr;
+
+        if (io.MouseClicked[ImGuiMouseButton_Left] && !m_UIDragging && !m_UIResizing)
+        {
+            int handleHit = -1;
+            if (selectedRect && selectedLayout)
+            {
+                const ImVec2 min(origin.x + selectedLayout->Pos.x * scale,
+                                 origin.y + selectedLayout->Pos.y * scale);
+                const ImVec2 max(min.x + selectedLayout->Size.x * scale,
+                                 min.y + selectedLayout->Size.y * scale);
+                float best = 9.0f;
+                for (int handle = 0; handle < 8; ++handle)
+                {
+                    const ImVec2 point = UIHandlePoint(min, max, handle);
+                    const float dx = io.MousePos.x - point.x;
+                    const float dy = io.MousePos.y - point.y;
+                    const float distance = dx * dx + dy * dy;
+                    if (distance <= best * best)
+                    {
+                        best = distance;
+                        handleHit = handle;
+                    }
+                }
+            }
+            if (handleHit >= 0 && selectedRect && selectedLayout)
+            {
+                m_UIResizing = true;
+                m_UIResizeHandle = handleHit;
+                m_UIDragStartMouse = mouseCanvas;
+                m_UIDragStartTopLeft = selectedLayout->Pos;
+                m_UIDragStartSize = selectedLayout->Size;
+                m_UIDragStartPosition = selectedRect->Position;
+            }
+            else
+            {
+                const entt::entity picked =
+                    system.HitTest(*document, mouseCanvas, false);
+                if (picked != entt::null)
+                {
+                    SelectUIEntity(document->Path, picked);
+                    selectedRect = document->Registry.try_get<UI::UIRectComponent>(picked);
+                    selectedLayout = system.GetLayout(*document, picked);
+                    if (selectedRect && selectedLayout)
+                    {
+                        m_UIDragging = true;
+                        m_UIDragStartMouse = mouseCanvas;
+                        m_UIDragStartTopLeft = selectedLayout->Pos;
+                        m_UIDragStartSize = selectedLayout->Size;
+                        m_UIDragStartPosition = selectedRect->Position;
+                    }
+                }
+                else
+                {
+                    ClearSelection();
+                }
+            }
+        }
+
+        UI::UIRectComponent* rect = m_UIEditorEntity != entt::null
+            ? document->Registry.try_get<UI::UIRectComponent>(m_UIEditorEntity) : nullptr;
+        if (rect && m_UIDragging && io.MouseDown[ImGuiMouseButton_Left])
+        {
+            const glm::vec2 delta = mouseCanvas - m_UIDragStartMouse;
+            glm::vec2 topLeft = m_UIDragStartTopLeft + delta;
+            topLeft.x = snapValue(topLeft.x);
+            topLeft.y = snapValue(topLeft.y);
+            rect->Position = UI::UISystem::ComputePositionForRect(*document, m_UIEditorEntity, topLeft);
+            document->Dirty = true;
+            document->LayoutDirty = true;
+        }
+        else if (rect && m_UIResizing && io.MouseDown[ImGuiMouseButton_Left])
+        {
+            const glm::vec2 delta = mouseCanvas - m_UIDragStartMouse;
+            glm::vec2 topLeft = m_UIDragStartTopLeft;
+            glm::vec2 size = m_UIDragStartSize;
+            const bool left = m_UIResizeHandle == 0 || m_UIResizeHandle == 6 || m_UIResizeHandle == 7;
+            const bool right = m_UIResizeHandle == 2 || m_UIResizeHandle == 3 || m_UIResizeHandle == 4;
+            const bool top = m_UIResizeHandle == 0 || m_UIResizeHandle == 1 || m_UIResizeHandle == 2;
+            const bool bottom = m_UIResizeHandle == 4 || m_UIResizeHandle == 5 || m_UIResizeHandle == 6;
+            if (left) { topLeft.x += delta.x; size.x -= delta.x; }
+            if (right) size.x += delta.x;
+            if (top) { topLeft.y += delta.y; size.y -= delta.y; }
+            if (bottom) size.y += delta.y;
+            size.x = std::max(size.x, 2.0f);
+            size.y = std::max(size.y, 2.0f);
+            if (snap)
+            {
+                if (left) topLeft.x = std::round(topLeft.x / grid) * grid;
+                if (top) topLeft.y = std::round(topLeft.y / grid) * grid;
+                size.x = std::max(grid, std::round(size.x / grid) * grid);
+                size.y = std::max(grid, std::round(size.y / grid) * grid);
+            }
+            rect->Size = size;
+            rect->Position = UI::UISystem::ComputePositionForRect(*document, m_UIEditorEntity, topLeft);
+            document->Dirty = true;
+            document->LayoutDirty = true;
+        }
+    }
+
+    if (m_UIDragging && !io.MouseDown[ImGuiMouseButton_Left])
+    {
+        m_UIDragging = false;
+        if (document->Dirty)
+            system.SaveDocument(document->Path);
+    }
+    if (m_UIResizing && !io.MouseDown[ImGuiMouseButton_Left])
+    {
+        m_UIResizing = false;
+        m_UIResizeHandle = -1;
+        if (document->Dirty)
+            system.SaveDocument(document->Path);
+    }
+    }
 }
 
 void EditorUI::SaveLayout()
@@ -469,6 +1125,7 @@ void EditorUI::SaveScene()
     MaterialSerializer::SaveAll(MaterialLibrary::Get(), materialDir);
     SceneSerializer::SerializeToFile(m_Registry, levelPath);
     PostProcessSerializer::Save(m_Registry, ppPath);
+    UI::UISystem::Get().SaveAllDirty();
 
     
     
@@ -697,6 +1354,15 @@ void EditorUI::LoadScene()
         return;
     }
 
+    UI::UISystem& uiSystem = UI::UISystem::Get();
+    uiSystem.Clear();
+    m_UIEditingPath.clear();
+    m_UIEditorEntity = entt::null;
+    m_UIDragging = false;
+    m_UIResizing = false;
+    uiSystem.SyncScene(m_Registry);
+    EnsureUIEditingDocument();
+
     SkeletonLibrary::Get().LoadAll(Paths::Resolve(AssetFiles::kSkeletonsDir));
     AnimationLibrary::Get().LoadAll(Paths::Resolve(AssetFiles::kAnimationsDir));
     AnimatorControllerLibrary::Get().LoadAll(Paths::Resolve(AssetFiles::kControllersDir));
@@ -765,6 +1431,7 @@ void EditorUI::DeleteEntity(entt::entity entity)
     BINAX_LOG_INFO("Deleting entity {0} (name: {1})", (uint32_t)entity, name);
 
     const std::vector<entt::entity> subtree = CollectSubtree(entity);
+    std::vector<std::string> removedUIScreens;
 
     uint32_t destroyed = 0;
     for (auto e : subtree)
@@ -778,8 +1445,24 @@ void EditorUI::DeleteEntity(entt::entity entity)
         if (m_SelectedEntity == e)
             m_SelectedEntity = entt::null;
 
+        if (const auto* uiScreen = m_Registry.try_get<UI::UIScreenRefComponent>(e))
+            removedUIScreens.push_back(uiScreen->ConfigPath);
         m_Registry.destroy(e);
         ++destroyed;
+    }
+
+    for (const std::string& path : removedUIScreens)
+    {
+        if (FindUISceneReference(m_Registry, path) != entt::null)
+            continue;
+        UI::UISystem& system = UI::UISystem::Get();
+        system.SetEditorPinned(path, false);
+        system.UnloadDocument(path);
+        if (UI::UISystem::NormalizePath(m_UIEditingPath) == UI::UISystem::NormalizePath(path))
+        {
+            m_UIEditingPath.clear();
+            m_UIEditorEntity = entt::null;
+        }
     }
 
     BINAX_LOG_INFO("Entity {0} destroyed (with subtree: {1} entities)",
@@ -1192,6 +1875,7 @@ std::string EditorUI::MakeUniqueName(const std::string& sourceName) const
 
 void EditorUI::Draw()
 {
+    UI::UISystem::Get().PrepareFonts();
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
@@ -1371,6 +2055,46 @@ void EditorUI::DrawViewport()
         ImGui::SameLine();
         ImGui::TextDisabled("|");
         ImGui::SameLine();
+        if (AnimatedButton("3D", ImVec2(44, 28), !m_Viewport2D))
+            m_Viewport2D = false;
+        ImGui::SameLine();
+        if (AnimatedButton("2D", ImVec2(44, 28), m_Viewport2D))
+            m_Viewport2D = true;
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("2D BinaxUI editing viewport\n"
+                              "Wheel: zoom at cursor | Middle drag: pan\n"
+                              "Drag: move | 8 handles: resize | Ctrl: grid snap");
+        if (m_Viewport2D)
+        {
+            ImGui::SameLine();
+            ImGui::Checkbox("UI Snap##vp", &m_UISnapToGrid);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Always snap BinaxUI move/resize to the grid. Hold Ctrl for temporary snapping.");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(70.0f);
+            ImGui::DragFloat("##UIGrid", &m_UIGridStep, 0.5f, 1.0f, 512.0f, "%.0f");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("BinaxUI grid step in virtual pixels");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset View##ui2d"))
+            {
+                m_UIZoom = 1.0f;
+                m_UIPan = glm::vec2(0.0f);
+            }
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Preview##ui2d", &m_UIPreview))
+            {
+                m_UIDragging = false;
+                m_UIResizing = false;
+                m_UIResizeHandle = -1;
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Interactive BinaxUI preview without leaving the 2D viewport.\n"
+                                  "Geometry handles are paused; F6 still starts full Game View.");
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
         ImGui::Checkbox("Snap", &m_SnapEnabled);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Grid snapping for the current gizmo mode");
@@ -1488,31 +2212,54 @@ void EditorUI::DrawViewport()
             m_AssetBrowser.HandleViewportDrop(*this);
 
         ViewportFocusGlow();
-        if (!GameMode::IsActive())
+        if (m_Viewport2D && !GameMode::IsActive())
         {
-            DrawComponentIcons();
-            DrawLightGizmos();
-            DrawReflectionProbeGizmos();
-            DrawColliderGizmos();
-            DrawAudioGizmos();
-            DrawReverbZoneGizmos();
-            DrawCameraGizmos();
-            if (m_ViewportHovered || ImGuizmo::IsUsing())
-                DrawGizmo();
+            DrawUIViewport(dl, vpPos, vpSize, ImGui::GetIO().DeltaTime);
         }
         else
         {
-            ImDrawList *gdl = ImGui::GetWindowDrawList();
-            gdl->AddRectFilled(
-                ImVec2(vpPos.x + 10.0f, vpPos.y + 10.0f),
-                ImVec2(vpPos.x + 104.0f, vpPos.y + 34.0f),
-                IM_COL32(190, 55, 55, 210), 4.0f);
-            gdl->AddText(ImVec2(vpPos.x + 20.0f, vpPos.y + 15.0f),
-                         IM_COL32(255, 255, 255, 255), "GAME   F6");
+            const bool playing = GameMode::IsActive();
+            if (playing)
+            {
+                // BinaxUI only appears in Game View while playing (and in the
+                // runtime build); editing the 3D scene keeps the viewport
+                // free of UI overlays.  Animations are never neutral here.
+                for (const std::string& path : UI::UISystem::Get().AllDocumentPaths())
+                    if (UI::UIDocument* uiDocument = UI::UISystem::Get().FindDocument(path))
+                        uiDocument->EditorNeutral = false;
+                UI::UISystem::Get().SetPaused(!PhysicsWorld::Get().IsSimulating());
+                UI::UISystem::Get().RenderAll(
+                    dl, glm::vec2(vpPos.x, vpPos.y), glm::vec2(vpSize.x, vpSize.y),
+                    ImGui::GetIO().DeltaTime, m_ViewportHovered);
+            }
+
+            if (!playing)
+            {
+                DrawComponentIcons();
+                DrawLightGizmos();
+                DrawReflectionProbeGizmos();
+                DrawColliderGizmos();
+                DrawAudioGizmos();
+                DrawReverbZoneGizmos();
+                DrawCameraGizmos();
+                if (!m_Viewport2D && (m_ViewportHovered || ImGuizmo::IsUsing()))
+                    DrawGizmo();
+            }
+            else
+            {
+                ImDrawList *gdl = ImGui::GetWindowDrawList();
+                gdl->AddRectFilled(
+                    ImVec2(vpPos.x + 10.0f, vpPos.y + 10.0f),
+                    ImVec2(vpPos.x + 104.0f, vpPos.y + 34.0f),
+                    IM_COL32(190, 55, 55, 210), 4.0f);
+                gdl->AddText(ImVec2(vpPos.x + 20.0f, vpPos.y + 15.0f),
+                             IM_COL32(255, 255, 255, 255), "GAME   F6");
+            }
         }
 
         if (m_PickCallback &&
             !GameMode::IsActive() &&
+            !m_Viewport2D &&
             m_ViewportHovered &&
             !ImGuizmo::IsOver() &&
             !ImGuizmo::IsUsing() &&
@@ -2120,6 +2867,18 @@ void EditorUI::DrawCreateObjectDropdown()
     {
         if (ImGui::MenuItem("Empty Object")) CreateEmptyEntity();
         if (ImGui::MenuItem("3D Cube"))      CreateCubeEntity();
+        if (ImGui::BeginMenu("BinaxUI"))
+        {
+            if (ImGui::MenuItem("Canvas / Group (New Screen)")) CreateUIScreen();
+            ImGui::Separator();
+            if (ImGui::MenuItem("Canvas / Group")) CreateUIWidget("Group");
+            if (ImGui::MenuItem("Button")) CreateUIWidget("Button");
+            if (ImGui::MenuItem("Slider")) CreateUIWidget("Slider");
+            if (ImGui::MenuItem("Dropdown")) CreateUIWidget("Dropdown");
+            if (ImGui::MenuItem("Image")) CreateUIWidget("Image");
+            if (ImGui::MenuItem("Text")) CreateUIWidget("Text");
+            ImGui::EndMenu();
+        }
         ImGui::EndPopup();
     }
 }
@@ -2227,6 +2986,26 @@ void EditorUI::DrawHierarchy()
         if (ImGui::MenuItem("Decal"))
             CreateDecalEntity();
 
+        if (ImGui::BeginMenu("BinaxUI"))
+        {
+            if (ImGui::MenuItem("Canvas / Group (New Screen)"))
+                CreateUIScreen();
+            ImGui::Separator();
+            if (ImGui::MenuItem("Canvas / Group"))
+                CreateUIWidget("Group");
+            if (ImGui::MenuItem("Button"))
+                CreateUIWidget("Button");
+            if (ImGui::MenuItem("Slider"))
+                CreateUIWidget("Slider");
+            if (ImGui::MenuItem("Dropdown"))
+                CreateUIWidget("Dropdown");
+            if (ImGui::MenuItem("Image"))
+                CreateUIWidget("Image");
+            if (ImGui::MenuItem("Text"))
+                CreateUIWidget("Text");
+            ImGui::EndMenu();
+        }
+
         if (ImGui::MenuItem("Import Mesh..."))
         {
             PropertyWidgets::OpenFileBrowser(
@@ -2325,6 +3104,9 @@ void EditorUI::DrawHierarchy()
         if (ImGui::SmallButton("X"))
             m_HierarchySearch[0] = '\0';
     }
+    ImGui::Separator();
+
+    DrawUIHierarchy();
     ImGui::Separator();
 
     
@@ -2584,6 +3366,55 @@ void EditorUI::DrawInspector()
         return;
     }
 
+    EnsureUIEditingDocument();
+    if (m_UIEditorEntity != entt::null)
+    {
+        UI::UIDocument* uiDocument = UI::UISystem::Get().FindDocument(m_UIEditingPath);
+        if (uiDocument && uiDocument->Registry.valid(m_UIEditorEntity))
+        {
+            DrawUIInspector(*uiDocument, m_UIEditorEntity);
+            ImGui::End();
+            return;
+        }
+        m_UIEditorEntity = entt::null;
+    }
+
+    if (auto* uiScreen = m_Registry.try_get<UI::UIScreenRefComponent>(m_SelectedEntity))
+    {
+        ImGui::PushID("##BinaxUIScreenRef");
+        ImGui::TextColored(ImVec4(0.34f, 0.76f, 1.0f, 1.0f), "BINAXUI SCREEN REFERENCE");
+        if (ImGui::Button("Edit in 2D Viewport", ImVec2(190.0f, 0.0f)))
+        {
+            SetUIEditingDocument(uiScreen->ConfigPath);
+            m_UIEditorEntity = entt::null;
+            m_Viewport2D = true;
+            m_UIZoom = 1.0f;
+            m_UIPan = glm::vec2(0.0f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Play / Preview", ImVec2(120.0f, 0.0f)))
+        {
+            SetUIEditingDocument(uiScreen->ConfigPath);
+            m_UIEditorEntity = entt::null;
+            if (GameMode::HasCamera(m_Registry))
+            {
+                GameMode::SetActive(true);
+                if (!PhysicsWorld::Get().IsSimulating())
+                    PhysicsWorld::Get().StartSimulation(m_Registry);
+                MarkCameraTeleported();
+            }
+            else
+            {
+                Notify(ImGuiToastType_Warning, 3000,
+                       "No Player Camera - create one via + New -> Player Camera");
+            }
+        }
+        ImGui::TextDisabled("The scene stores only this .bxcfg reference. Active in pause: %s",
+                            uiScreen->ActiveInPause ? "yes" : "no");
+        ImGui::Separator();
+        ImGui::PopID();
+    }
+
     if (const auto* prefabLink =
             m_Registry.try_get<PrefabInstanceComponent>(m_SelectedEntity))
     {
@@ -2744,7 +3575,8 @@ void EditorUI::DrawInspector()
 
         const bool isTransform = (entry.Name == "Transform");
         const bool isName      = (entry.Name == "Name");
-        const bool canRemove   = !isCamera && !isSkybox && !isTransform && !isName;
+        const bool canRemove   = !isCamera && !isSkybox && !isTransform && !isName &&
+                                 entry.Name != "UI Screen Reference";
 
         if (canRemove)
         {
@@ -7508,6 +8340,13 @@ void EditorUI::SelectOnly(entt::entity e)
     if (e != entt::null && m_Registry.valid(e))
         m_SelectedEntities.insert(e);
     m_SelectedEntity = (m_SelectedEntities.empty()) ? entt::null : e;
+    m_UIEditorEntity = entt::null;
+    if (m_SelectedEntity != entt::null)
+    {
+        if (const auto* uiScreen =
+                m_Registry.try_get<UI::UIScreenRefComponent>(m_SelectedEntity))
+            SetUIEditingDocument(uiScreen->ConfigPath);
+    }
 }
 
 void EditorUI::ApplyMeshTransformInPlace(bool includePosition)
@@ -7692,6 +8531,7 @@ void EditorUI::ToggleSelect(entt::entity e)
         m_SelectedEntities.insert(e);
         m_SelectedEntity = e;
     }
+    m_UIEditorEntity = entt::null;
 }
 
 void EditorUI::ClearSelection()
@@ -7699,6 +8539,7 @@ void EditorUI::ClearSelection()
     m_AssetBrowser.ClearSelection();
     m_SelectedEntities.clear();
     m_SelectedEntity = entt::null;
+    m_UIEditorEntity = entt::null;
 }
 
 void EditorUI::RefreshBuildScenes()
@@ -7896,7 +8737,36 @@ void EditorUI::DrawBuildSettingsWindow()
     };
     editMetadata("Icon path (.ico)", m_BuildSettings.IconPath);
     ImGui::SameLine();
-    ImGui::TextDisabled("(project-relative or absolute)");
+    if (ImGui::SmallButton("Browse...##BuildIcon"))
+    {
+        std::filesystem::path start = root;
+        if (!m_BuildSettings.IconPath.empty())
+        {
+            std::filesystem::path current =
+                Paths::FromUtf8(m_BuildSettings.IconPath);
+            if (current.is_relative())
+                current = root / current;
+            if (!current.parent_path().empty())
+                start = current.parent_path();
+        }
+        std::filesystem::path picked;
+        if (Platform::SelectIconFile("Select application icon (.ico)", start, picked))
+        {
+            std::string stored = Paths::ToUtf8(picked);
+            std::error_code relEc;
+            const std::filesystem::path relative =
+                std::filesystem::relative(picked, root, relEc);
+            if (!relEc && !relative.empty())
+            {
+                const std::string rel = relative.generic_string();
+                if (rel.rfind("..", 0) != 0)
+                    stored = rel;
+            }
+            m_BuildSettings.IconPath = stored;
+        }
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("(empty = Binax icon; .ico)");
     editMetadata("Product name", m_BuildSettings.ProductName);
     editMetadata("File description", m_BuildSettings.FileDescription);
     editMetadata("Company name", m_BuildSettings.CompanyName);

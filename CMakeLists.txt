@@ -147,6 +147,8 @@ set(BINAX_ENGINE_SOURCES
     src/Scripting/ScriptEngine.cpp
     src/Scripting/ScriptBindings.cpp
     src/Scripting/ScriptSystem.cpp
+    src/UI/UISystem.cpp
+    src/Renderer/im_anim.cpp
     src/BuildSystem/PackArchive.cpp
     src/BuildSystem/BuildSystem.cpp
     ${THIRDPARTY_DIR}/glad/src/glad.c
@@ -160,6 +162,14 @@ set(BINAX_RUNTIME_SOURCES
     src/Runtime/PlayerCamera.h
     src/Runtime/PlayerViewport.cpp
     src/Runtime/PlayerViewport.h
+    # BinaxRuntime owns its own minimal Dear ImGui context (core + GLFW/OpenGL
+    # backends only).  No editor panels, ImGuizmo, docking or editor fonts.
+    ${THIRDPARTY_DIR}/imgui/imgui.cpp
+    ${THIRDPARTY_DIR}/imgui/imgui_draw.cpp
+    ${THIRDPARTY_DIR}/imgui/imgui_tables.cpp
+    ${THIRDPARTY_DIR}/imgui/imgui_widgets.cpp
+    ${THIRDPARTY_DIR}/imgui/imgui_impl_glfw.cpp
+    ${THIRDPARTY_DIR}/imgui/imgui_impl_opengl3.cpp
 )
 
 # Editor-only modules: Dear ImGui (and its text/font backends), Assimp import,
@@ -173,7 +183,6 @@ set(BINAX_EDITOR_SOURCES
     src/Assets/ImportCache.cpp
     src/Assets/AssetSystem.cpp
     src/Assets/AssetSystemSelfTest.cpp
-    src/Renderer/im_anim.cpp
     src/Renderer/MeshImporter.cpp
     src/Animation/AnimatorControllerSelfTest.cpp
     src/Editor/EditorUI.cpp
@@ -227,6 +236,7 @@ target_include_directories(BinaxRuntime PRIVATE
     ${THIRDPARTY_DIR}/glad/include
     ${THIRDPARTY_DIR}/glfw/include
     ${THIRDPARTY_DIR}/glm
+    ${THIRDPARTY_DIR}/imgui
     ${THIRDPARTY_DIR}/nlohmann
     ${THIRDPARTY_DIR}/spdlog
     ${THIRDPARTY_DIR}/stb
@@ -239,6 +249,7 @@ target_compile_definitions(BinaxRuntime PRIVATE
     BINAX_RUNTIME_ONLY=1
     BINAX_EDITOR=0
     BINAX_RUNTIME_EXPORTS=1
+    IMGUI_IMPL_OPENGL_LOADER_GLAD
     JPH_SHARED_LIBRARY
     JPH_DEBUG_RENDERER
     JPH_PROFILE_ENABLED
@@ -308,6 +319,10 @@ if (WIN32)
         @ONLY
     )
     target_sources(${BINAX_EDITOR_TARGET} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/version.rc)
+    # The released <GameName>.exe is a copy of BinaxLauncher.exe, so embedding
+    # the icon group here also gives standalone builds their Explorer / taskbar
+    # icon even before ApplyWindowIcon runs at runtime.
+    target_sources(BinaxLauncher PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/version.rc)
 endif()
 
 target_include_directories(${BINAX_EDITOR_TARGET} PRIVATE

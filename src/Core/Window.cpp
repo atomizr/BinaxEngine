@@ -1,13 +1,96 @@
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#endif
 #include "Window.h"
 #include "Input.h"
 #include "../Utils/Log.h"
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
+#  define GLFW_EXPOSE_NATIVE_WIN32
+#  include <GLFW/glfw3native.h>
+#endif
 #include <algorithm>
 #include <stdexcept>
 
 namespace Binax {
 
 static bool s_GLFWInitialized = false;
+
+#ifdef _WIN32
+namespace
+{
+struct IconResourceSearch
+{
+    int width = 0;
+    int height = 0;
+    HICON icon = nullptr;
+};
+
+BOOL CALLBACK FindIconResourceProc(HMODULE module, LPCWSTR, LPWSTR name,
+                                   LONG_PTR userData)
+{
+    auto* search = reinterpret_cast<IconResourceSearch*>(userData);
+    search->icon = static_cast<HICON>(LoadImageW(
+        module, name, IMAGE_ICON, search->width, search->height, LR_DEFAULTCOLOR));
+    return search->icon ? FALSE : TRUE;
+}
+
+HICON LoadExecutableIcon(HMODULE module, int width, int height)
+{
+    // Built players receive their developer-selected icon as group 1.  The
+    // editor and the launcher template use the CMake-generated named group.
+    HICON icon = static_cast<HICON>(LoadImageW(
+        module, MAKEINTRESOURCEW(1), IMAGE_ICON, width, height, LR_DEFAULTCOLOR));
+    if (!icon)
+    {
+        icon = static_cast<HICON>(LoadImageW(
+            module, L"IDI_ICON1", IMAGE_ICON, width, height, LR_DEFAULTCOLOR));
+    }
+    if (!icon)
+    {
+        IconResourceSearch search{width, height, nullptr};
+        EnumResourceNamesW(module,
+                           reinterpret_cast<LPCWSTR>(MAKEINTRESOURCEW(14)),
+                           FindIconResourceProc,
+                           reinterpret_cast<LONG_PTR>(&search));
+        icon = search.icon;
+    }
+    return icon;
+}
+
+void ApplyExecutableWindowIcon(GLFWwindow* window, void*& bigIconOut,
+                               void*& smallIconOut)
+{
+    HWND hwnd = glfwGetWin32Window(window);
+    HMODULE module = GetModuleHandleW(nullptr);
+    if (!hwnd || !module)
+        return;
+
+    HICON bigIcon = LoadExecutableIcon(
+        module, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
+    HICON smallIcon = LoadExecutableIcon(
+        module, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+    if (!bigIcon && smallIcon)
+        bigIcon = smallIcon;
+    if (!smallIcon)
+        smallIcon = bigIcon;
+    if (!bigIcon)
+        return;
+
+    SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
+    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+    bigIconOut = bigIcon;
+    if (smallIcon != bigIcon)
+        smallIconOut = smallIcon;
+}
+}
+#endif
 
 Window::Window(const Props& props)
     : m_Width(props.Width)
@@ -40,6 +123,10 @@ Window::Window(const Props& props)
         throw std::runtime_error("Failed to create GLFW window");
     }
 
+#ifdef _WIN32
+    ApplyExecutableWindowIcon(m_Window, m_WindowIconBig, m_WindowIconSmall);
+#endif
+
     glfwMakeContextCurrent(m_Window);
     SetVSync(m_VSync);
     glfwSetWindowUserPointer(m_Window, this);
@@ -59,6 +146,14 @@ Window::~Window()
         glfwDestroyWindow(m_Window);
         m_Window = nullptr;
     }
+#ifdef _WIN32
+    if (m_WindowIconBig)
+        DestroyIcon(static_cast<HICON>(m_WindowIconBig));
+    if (m_WindowIconSmall)
+        DestroyIcon(static_cast<HICON>(m_WindowIconSmall));
+    m_WindowIconBig = nullptr;
+    m_WindowIconSmall = nullptr;
+#endif
 }
 
 void Window::SetEventCallbacks()

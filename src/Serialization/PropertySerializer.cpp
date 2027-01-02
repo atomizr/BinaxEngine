@@ -79,6 +79,14 @@ nlohmann::json SerializeProperty(const void* obj, const PropertyInfo& p)
         return SanitizeDouble(*p.GetPtr<double>(obj));
     case PK::String:
         return *p.GetPtr<std::string>(obj);
+    case PK::StringList:
+    {
+        const auto* list = p.GetPtr<std::vector<std::string>>(obj);
+        nlohmann::json out = nlohmann::json::array();
+        for (const auto& item : *list)
+            out.push_back(item);
+        return out;
+    }
     case PK::Asset:  return *p.GetPtr<std::string>(obj);
     case PK::Enum:   return ReadEnum(obj, p);
     case PK::Vec2:
@@ -122,6 +130,19 @@ void DeserializeProperty(void* obj, const PropertyInfo& p, const nlohmann::json&
         case PK::Float:  *p.GetPtr<float>(obj)       = j.get<float>();       break;
         case PK::Double: *p.GetPtr<double>(obj)      = j.get<double>();      break;
         case PK::String: *p.GetPtr<std::string>(obj) = j.get<std::string>(); break;
+        case PK::StringList:
+        {
+            auto* list = p.GetPtr<std::vector<std::string>>(obj);
+            list->clear();
+            if (j.is_array())
+            {
+                list->reserve(j.size());
+                for (const auto& item : j)
+                    list->push_back(item.is_string() ? item.get<std::string>()
+                                                     : item.dump());
+            }
+            break;
+        }
         case PK::Asset:  *p.GetPtr<std::string>(obj) = j.get<std::string>(); break;
         case PK::Enum:   WriteEnum(obj, p, j.get<int>()); break;
         case PK::Vec2:   { auto* v = p.GetPtr<glm::vec2>(obj); ReadFloats(j, &v->x, 2, p.Name.c_str()); break; }

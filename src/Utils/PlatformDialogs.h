@@ -11,6 +11,10 @@ bool SelectProjectFile(const std::string& title,
                        const std::filesystem::path& startDirectory,
                        std::filesystem::path& out);
 
+bool SelectIconFile(const std::string& title,
+                    const std::filesystem::path& startDirectory,
+                    std::filesystem::path& out);
+
 bool SelectDirectory(const std::string& title,
                      const std::filesystem::path& startDirectory,
                      std::filesystem::path& out);

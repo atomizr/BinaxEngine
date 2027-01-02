@@ -57,6 +57,7 @@
 #include "Editor/EditorUI.h"
 #include "ECS/Systems/CharacterControllerSystem.h"
 #include "Editor/Viewport.h"
+#include "UI/UISystem.h"
 #include "Editor/EditorCamera.h"
 #include "Serialization/SceneSerializer.h"
 #include "Serialization/MaterialSerializer.h"
@@ -2062,6 +2063,7 @@ int main(int argc, char** argv)
 
         editorUI.SaveLayout();
         BINAX_LOG_INFO("Shutting down...");
+        Binax::UI::UISystem::Get().Clear();
         Binax::ScriptSystem::Reset(registry);
         Binax::ScriptEngine::Get().Shutdown();
         Binax::RagdollSystem::Shutdown();

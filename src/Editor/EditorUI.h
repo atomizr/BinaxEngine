@@ -23,6 +23,7 @@
 #include "ECS/Components/EntityFlags.h"
 #include "ECS/Components/LightComponent.h"
 #include "ECS/Components/ReflectionProbeComponent.h"
+#include "UI/UISystem.h"
 
 struct GLFWwindow;
 
@@ -165,6 +166,21 @@ private:
     // so the project-local path must live for the whole editor context.
     std::string  m_LayoutFilePath;
     ViewMode m_ViewMode = ViewMode::Base;
+    bool m_Viewport2D = false;
+    bool m_UIPreview = false;
+    bool m_UISnapToGrid = false;
+    bool m_UIDragging = false;
+    bool m_UIResizing = false;
+    int  m_UIResizeHandle = -1;
+    float m_UIGridStep = 16.0f;
+    float m_UIZoom = 1.0f;
+    glm::vec2 m_UIPan{0.0f, 0.0f};
+    glm::vec2 m_UIDragStartMouse{0.0f, 0.0f};
+    glm::vec2 m_UIDragStartPosition{0.0f, 0.0f};
+    glm::vec2 m_UIDragStartTopLeft{0.0f, 0.0f};
+    glm::vec2 m_UIDragStartSize{0.0f, 0.0f};
+    std::string m_UIEditingPath;
+    entt::entity m_UIEditorEntity = entt::null;
     glm::vec3 m_WireframeColor{0.92f, 0.93f, 0.95f};
     float m_WireframeOpacity = 0.55f;
     PickCallback m_PickCallback;
@@ -192,6 +208,16 @@ private:
     void DrawComponentIcons();
     void DrawAddComponentMenu();
     void DrawCreateObjectDropdown();
+    void DrawUIHierarchy();
+    void DrawUIInspector(UI::UIDocument& doc, entt::entity entity);
+    void DrawUIViewport(ImDrawList* drawList, ImVec2 vpPos, ImVec2 vpSize, float delta);
+    void DrawUIViewportOverlay(ImDrawList* drawList, ImVec2 vpPos, ImVec2 vpSize,
+                               UI::UIDocument& doc);
+    void EnsureUIEditingDocument();
+    void SetUIEditingDocument(const std::string& path);
+    void SelectUIEntity(const std::string& path, entt::entity entity);
+    void CreateUIScreen();
+    void CreateUIWidget(const std::string& typeName);
     void DrawMaterialEditor();
     void DrawEntityRow(entt::entity entity,
                        const std::unordered_map<entt::entity, std::vector<entt::entity>>& children,

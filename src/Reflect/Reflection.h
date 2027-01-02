@@ -30,6 +30,7 @@ enum class PropertyKind : uint8_t
     Vec2, Vec3, Vec4, Quat,
     Color3, Color4,
     String,
+    StringList,
     Enum,
     Entity,
     Asset,

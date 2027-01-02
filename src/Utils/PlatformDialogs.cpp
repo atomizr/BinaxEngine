@@ -58,6 +58,29 @@ bool SelectProjectFile(const std::string& title,
     return !out.empty();
 }
 
+bool SelectIconFile(const std::string& title,
+                    const std::filesystem::path& startDirectory,
+                    std::filesystem::path& out)
+{
+    wchar_t buffer[32768] = {};
+    const std::wstring initial = DirOf(startDirectory);
+    const std::wstring windowTitle = Paths::FromUtf8(title).wstring();
+    OPENFILENAMEW dialog = {};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.lpstrFilter =
+        L"Icon (*.ico)\0*.ico\0All Files (*.*)\0*.*\0";
+    dialog.lpstrFile = buffer;
+    dialog.nMaxFile = static_cast<DWORD>(std::size(buffer));
+    dialog.lpstrTitle = windowTitle.c_str();
+    dialog.lpstrInitialDir = initial.empty() ? nullptr : initial.c_str();
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
+                   OFN_HIDEREADONLY;
+    if (!GetOpenFileNameW(&dialog))
+        return false;
+    out = std::filesystem::path(buffer);
+    return !out.empty();
+}
+
 bool SelectDirectory(const std::string& title,
                      const std::filesystem::path& startDirectory,
                      std::filesystem::path& out)
@@ -162,6 +185,28 @@ bool SelectProjectFile(const std::string& title,
         return RunPicker("kdialog --title " + Quote(title) +
                              " --getopenfilename " + Quote(start) +
                              " '*.bxproj|Binax Project (*.bxproj)'",
+                         out);
+    }
+    return false;
+}
+
+bool SelectIconFile(const std::string& title,
+                    const std::filesystem::path& startDirectory,
+                    std::filesystem::path& out)
+{
+    const std::string start = Paths::ToUtf8(startDirectory);
+    if (HasCommand("zenity"))
+    {
+        return RunPicker("zenity --file-selection --title=" + Quote(title) +
+                             " --filename=" + Quote(start + "/") +
+                             " --file-filter=" + Quote("Icon (*.ico) | *.ico"),
+                         out);
+    }
+    if (HasCommand("kdialog"))
+    {
+        return RunPicker("kdialog --title " + Quote(title) +
+                             " --getopenfilename " + Quote(start) +
+                             " '*.ico|Icon (*.ico)'",
                          out);
     }
     return false;

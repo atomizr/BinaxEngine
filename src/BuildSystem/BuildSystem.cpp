@@ -663,6 +663,18 @@ bool ApplyWindowsResources(const fs::path& executable,
                              MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL),
                              group.data(),
                              static_cast<DWORD>(group.size())) != FALSE;
+        // The CMake-built editor/launcher embeds its default icon under this
+        // named group.  Rewrite it too so Explorer can never keep showing the
+        // default while the custom group 1 is used by the window.
+        if (ok)
+        {
+            ok = UpdateResourceW(update,
+                                 reinterpret_cast<LPCWSTR>(MAKEINTRESOURCEW(14)),
+                                 L"IDI_ICON1",
+                                 MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL),
+                                 group.data(),
+                                 static_cast<DWORD>(group.size())) != FALSE;
+        }
     }
     if (ok)
     {

@@ -66,6 +66,8 @@ private:
     int  m_WindowedY = 0;
     uint32_t m_WindowedWidth = 0;
     uint32_t m_WindowedHeight = 0;
+    void* m_WindowIconBig = nullptr;
+    void* m_WindowIconSmall = nullptr;
 };
 
 } 

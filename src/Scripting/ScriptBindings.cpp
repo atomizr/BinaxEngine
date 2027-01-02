@@ -36,6 +36,7 @@
 #include "Animation/CameraCinematics.h"
 #include "Utils/AssetPaths.h"
 #include "Utils/Paths.h"
+#include "UI/UISystem.h"
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -1730,6 +1731,206 @@ glm::clamp(mul, 1.0f, 10.0f); });
 }
 }
 
+namespace
+{
+UI::UIDocument* UIDocumentFor(const UI::UIElementHandle& handle)
+{
+    UI::UIDocument* doc = UI::UISystem::Get().FindDocument(handle.DocumentPath);
+    if (!doc || handle.Entity == entt::null || !doc->Registry.valid(handle.Entity))
+        return nullptr;
+    return doc;
+}
+
+template <typename... Args>
+void InvokeUICallback(const sol::protected_function& function,
+                      const char* where, Args&&... args)
+{
+    if (!function.valid())
+        return;
+    sol::protected_function_result result =
+        function(std::forward<Args>(args)...);
+    if (!result.valid())
+    {
+        sol::error error = result;
+        BINAX_LOG_ERROR("Lua callback {} failed: {}", where, error.what());
+    }
+}
+
+void RegisterLuaUI(sol::state& lua)
+{
+    lua.new_usertype<UI::UIElementHandle>(
+        "UIElement",
+        sol::no_constructor,
+        "__tostring", [](const UI::UIElementHandle& handle) -> std::string
+        {
+            const UI::UIDocument* doc = UI::UISystem::Get().FindDocument(handle.DocumentPath);
+            if (!doc)
+                return "UIElement(invalid)";
+            return "UIElement(" + UI::UISystem::Get().ElementPath(*doc, handle.Entity) + ")";
+        },
+        "SetVisible", [](const UI::UIElementHandle& handle, bool visible)
+        {
+            if (UI::UIDocument* doc = UIDocumentFor(handle))
+                UI::UISystem::Get().SetVisible(*doc, handle.Entity, visible);
+        },
+        "IsVisible", [](const UI::UIElementHandle& handle) -> bool
+        {
+            UI::UIDocument* doc = UIDocumentFor(handle);
+            return doc && UI::UISystem::Get().IsVisible(*doc, handle.Entity);
+        },
+        "SetAlpha", [](const UI::UIElementHandle& handle, float alpha)
+        {
+            if (UI::UIDocument* doc = UIDocumentFor(handle))
+                UI::UISystem::Get().SetAlpha(*doc, handle.Entity, alpha);
+        },
+        "SetText", [](const UI::UIElementHandle& handle, const std::string& text)
+        {
+            if (UI::UIDocument* doc = UIDocumentFor(handle))
+                UI::UISystem::Get().SetText(*doc, handle.Entity, text);
+        },
+        "GetText", [](const UI::UIElementHandle& handle) -> std::string
+        {
+            UI::UIDocument* doc = UIDocumentFor(handle);
+            return doc ? UI::UISystem::Get().GetText(*doc, handle.Entity) : std::string();
+        },
+        "SetValue", [](const UI::UIElementHandle& handle, float value)
+        {
+            if (UI::UIDocument* doc = UIDocumentFor(handle))
+                UI::UISystem::Get().SetValue(*doc, handle.Entity, value);
+        },
+        "GetValue", [](const UI::UIElementHandle& handle) -> float
+        {
+            UI::UIDocument* doc = UIDocumentFor(handle);
+            return doc ? UI::UISystem::Get().GetValue(*doc, handle.Entity) : 0.0f;
+        },
+        "SetSelectedIndex", [](const UI::UIElementHandle& handle, int index)
+        {
+            if (UI::UIDocument* doc = UIDocumentFor(handle))
+                UI::UISystem::Get().SetSelectedIndex(*doc, handle.Entity, index);
+        },
+        "GetSelectedIndex", [](const UI::UIElementHandle& handle) -> int
+        {
+            UI::UIDocument* doc = UIDocumentFor(handle);
+            return doc ? UI::UISystem::Get().GetSelectedIndex(*doc, handle.Entity) : -1;
+        },
+        "SetImage", [](const UI::UIElementHandle& handle, const std::string& assetPath)
+        {
+            if (UI::UIDocument* doc = UIDocumentFor(handle))
+                UI::UISystem::Get().SetImage(*doc, handle.Entity, assetPath);
+        },
+        "SetPosition", [](const UI::UIElementHandle& handle, float x, float y)
+        {
+            if (UI::UIDocument* doc = UIDocumentFor(handle))
+                UI::UISystem::Get().SetPosition(*doc, handle.Entity, glm::vec2(x, y));
+        },
+        "SetSize", [](const UI::UIElementHandle& handle, float width, float height)
+        {
+            if (UI::UIDocument* doc = UIDocumentFor(handle))
+                UI::UISystem::Get().SetSize(*doc, handle.Entity, glm::vec2(width, height));
+        },
+        "PlayAnimation", [](const UI::UIElementHandle& handle,
+                            const std::string& presetOrName,
+                            sol::optional<float> duration)
+        {
+            if (UI::UIDocument* doc = UIDocumentFor(handle))
+                UI::UISystem::Get().PlayAnimationByName(
+                    *doc, handle.Entity, presetOrName, duration.value_or(-1.0f));
+        },
+        "OnClick", [](const UI::UIElementHandle& handle, sol::protected_function function)
+        {
+            UI::UIDocument* doc = UIDocumentFor(handle);
+            if (!doc)
+                return;
+            if (auto* button = doc->Registry.try_get<UI::UIButtonComponent>(handle.Entity))
+            {
+                if (!function.valid())
+                    button->OnClick = {};
+                else
+                    button->OnClick = [function]() mutable
+                    {
+                        InvokeUICallback(function, "UIElement.OnClick");
+                    };
+            }
+        },
+        "OnValueChanged", [](const UI::UIElementHandle& handle,
+                             sol::protected_function function)
+        {
+            UI::UIDocument* doc = UIDocumentFor(handle);
+            if (!doc)
+                return;
+            if (auto* slider = doc->Registry.try_get<UI::UISliderComponent>(handle.Entity))
+            {
+                if (!function.valid())
+                    slider->OnValueChanged = {};
+                else
+                    slider->OnValueChanged = [function](float value) mutable
+                    {
+                        InvokeUICallback(function, "UIElement.OnValueChanged", value);
+                    };
+            }
+        },
+        "OnSelectionChanged", [](const UI::UIElementHandle& handle,
+                                 sol::protected_function function)
+        {
+            UI::UIDocument* doc = UIDocumentFor(handle);
+            if (!doc)
+                return;
+            if (auto* dropdown = doc->Registry.try_get<UI::UIDropdownComponent>(handle.Entity))
+            {
+                if (!function.valid())
+                    dropdown->OnSelectionChanged = {};
+                else
+                    dropdown->OnSelectionChanged =
+                        [function](int index, const std::string& text) mutable
+                    {
+                        InvokeUICallback(function, "UIElement.OnSelectionChanged", index, text);
+                    };
+            }
+        });
+
+    sol::table ui = lua.create_table();
+    ui["Load"] = [](const std::string& path) -> bool
+    {
+        UI::UISystem& system = UI::UISystem::Get();
+        UI::UIDocument* doc = system.LoadDocument(path, false);
+        if (!doc)
+            return false;
+        doc->Active = true;
+        doc->LayoutDirty = true;
+        return true;
+    };
+    ui["Unload"] = [](const std::string& path) -> bool
+    {
+        UI::UISystem& system = UI::UISystem::Get();
+        if (!system.FindDocument(path))
+            return false;
+        system.UnloadDocument(path);
+        return true;
+    };
+    ui["Find"] = [](const std::string& nameOrPath, sol::this_state state) -> sol::object
+    {
+        UI::UIElementHandle handle = UI::UISystem::Get().Find(nameOrPath);
+        if (!handle.Valid())
+            return sol::make_object(state, sol::nil);
+        return sol::make_object(state, handle);
+    };
+    ui["IsLoaded"] = [](const std::string& path) -> bool
+    {
+        return UI::UISystem::Get().FindDocument(path) != nullptr;
+    };
+    ui["Screens"] = [](sol::this_state state) -> sol::table
+    {
+        sol::state_view view(state);
+        sol::table result = view.create_table();
+        int index = 1;
+        for (const std::string& path : UI::UISystem::Get().ActiveDocumentPaths())
+            result[index++] = path;
+        return result;
+    };
+    lua["UI"] = ui;
+}
+} // namespace
+
 void ScriptBindings::SetRegistry(entt::registry *registry)
 {
 g_Registry = registry;
@@ -1749,10 +1950,11 @@ void ScriptBindings::SetFrameTime(float delta, float elapsed)
 void ScriptBindings::Register(sol::state &lua)
 {
 RegisterVec3(lua);
-RegisterQuat(lua);
-RegisterEntity(lua);
-RegisterGlobals(lua);
-BINAX_LOG_INFO("ScriptBindings: engine API registered "
-"(Vec3, Quat, Entity, Input, Time, Log, Key, Mouse)");
+    RegisterQuat(lua);
+    RegisterEntity(lua);
+    RegisterGlobals(lua);
+    RegisterLuaUI(lua);
+    BINAX_LOG_INFO("ScriptBindings: engine API registered "
+                   "(Vec3, Quat, Entity, Input, Time, Log, Key, Mouse, UI)");
 }
 }

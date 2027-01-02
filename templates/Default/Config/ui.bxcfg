@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "styles": {
+    "default": {
+      "panel": {
+        "background": "#0e1319f0",
+        "border": "#385066f2",
+        "rounding": 8.0,
+        "borderWidth": 1.0
+      },
+      "text": {
+        "color": "#e6f0faff"
+      },
+      "button": {
+        "normal": "#1a2431fa",
+        "hover": "#243b4fff",
+        "active": "#29577aff",
+        "text": "#e0edfaff",
+        "textHover": "#ffffffff",
+        "textActive": "#ffffffff",
+        "border": "#455f7fff",
+        "glowColor": "#4fc2ffff",
+        "rounding": 6.0,
+        "borderWidth": 1.0,
+        "glow": 0.8,
+        "paddingX": 8.0,
+        "paddingY": 5.0
+      },
+      "slider": {
+        "normal": "#141c26fa",
+        "hover": "#1c2c3bff",
+        "active": "#213b52ff",
+        "bar": "#263340ff",
+        "barHover": "#33485eff",
+        "barActive": "#406182ff",
+        "filled": "#3da8f0ff",
+        "cursor": "#d9edffff",
+        "border": "#455f7fff",
+        "glowColor": "#4fc2ffff",
+        "rounding": 6.0,
+        "borderWidth": 1.0,
+        "glow": 0.8,
+        "barHeight": 6.0,
+        "cursorWidth": 18.0
+      }
+    }
+  },
+  "groups": {}
+}

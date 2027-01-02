@@ -217,6 +217,37 @@ The editor ships with a scene hierarchy, reflection-driven inspector, gizmos, ma
 - Prefab API — Instantiate (path, optional position and rotation), Destroy (whole instance).
 - Protected entities — system entities (EditorCamera, Skybox, PostProcessingCfg) cannot be destroyed or modified from Lua.
 
+### BinaxUI — Dear ImGui game interface system
+- **Separate `.bxcfg` documents.** UI elements live in `Assets/UI/<name>.bxcfg` as a reflected `parent -> children` tree. The level stores only a `UI Screen Reference` component (path, Active, ActiveInPause, SortOrder) and never embeds UI elements in `.bxlvl`. Release `.bxpack` archives include `.bxcfg` files through the normal `Assets/` packing rules.
+- **Widgets.** Canvas/Group, Button, Slider, Dropdown, Image and Text, plus `UIRectComponent`, `UICanvasGroupComponent` and `UIAnimationComponent`. Rect edges are resolved from anchor min/max, pivot, position and size in virtual pixels; group alpha, `BlocksRaycasts` and `Interactable` are inherited down the tree using `effectiveAlpha = selfAlpha * parentEffectiveAlpha`.
+- **ImAnim transitions.** Hover/pressed button scale, offset, alpha and colour states, Dropdown reveal, and Fade In/Fade Out/Pop In/Pulse/Slide In presets use the vendored ImAnim easing and tween timeline. UI timelines advance from frame delta independent of physics pauses; screens marked `ActiveInPause = false` are skipped while paused.
+- **Editor.** `+ New -> BinaxUI` creates a screen or widget. The Viewport toolbar switches **3D / 2D**; 2D shows a pan/zoomable grid canvas, single-line outlines for all elements and a selected outline with eight resize handles. Drag moves, handles resize, and Ctrl enables temporary grid snapping (or enable **UI Snap** permanently). The 2D toolbar **Preview** toggle makes the screen interactive in place without a camera; **Game View (F6)** runs the same UI over the full game preview. Selection is shared by the BinaxUI hierarchy, viewport frames and Inspector. `Save` writes dirty `.bxcfg` files in addition to the scene.
+- **Runtime.** `BinaxRuntime.dll` owns a minimal Dear ImGui context (core + GLFW/OpenGL backends, no docking, editor windows, grid, handles or `EditorFont.ttf`) and renders active screens above the final frame before `SwapBuffers`. Editor-only overlay code remains in `src/Editor/EditorUI.cpp`.
+- **Lua 5.4 API.**
+
+```lua
+local ok = UI.Load("Assets/UI/MainMenu.bxcfg")
+local play = UI.Find("Canvas/PlayButton")       -- name or hierarchical path
+play:SetText("Start")
+play:OnClick(function() play:SetVisible(false) end)
+
+local music = UI.Find("Canvas/Volume")
+music:OnValueChanged(function(value) print("Volume", value) end)
+
+local quality = UI.Find("Canvas/Quality")
+quality:OnSelectionChanged(function(index, text)
+    Log.Info("Quality: " .. text)
+end)
+
+play:SetAlpha(0.8)
+play:SetPosition(960, 620)
+play:SetSize(320, 72)
+play:PlayAnimation("popIn", 0.25)
+UI.Unload("Assets/UI/MainMenu.bxcfg")
+```
+
+Element methods: `SetVisible` / `IsVisible`, `SetAlpha`, `SetText` / `GetText`, `SetValue` / `GetValue`, `SetSelectedIndex` / `GetSelectedIndex`, `SetImage`, `SetPosition`, `SetSize`, `PlayAnimation`, `OnClick`, `OnValueChanged`, `OnSelectionChanged`. `UI.IsLoaded(path)` and `UI.Screens()` are also available.
+
 ### Architecture
 - **ECS** on [EnTT](https://github.com/skypjack/entt) — `Transform`, `WorldTransform`, `PrevTransform`, `ParentComponent`, `NameComponent`, `EntityFlags`, `MeshComponent`, `LodComponent`, `MaterialComponent`, `LightComponent`, `CameraComponent`, `SkyboxComponent`, `PostProcessComponent`, `ReflectionProbeComponent`, `DecalComponent`, `AnimatorComponent`, `SkinnedBoneOffset`, `RigidbodyComponent`, `Box/Sphere/CapsuleColliderComponent`, `RagdollComponent`, `CharacterControllerComponent`, `PlayerCameraComponent`, `AudioSourceComponent`, `AudioReverbZoneComponent`, `ScriptComponent`, `ParticleSystemComponent`, `PrefabInstanceComponent`.
 - **Systems** — `TransformSystem` (cached world matrices, cycle protection), `RenderSystem` (frame data, light collection, GPU picking), `AnimationSystem` (parallel posing, AnimatorController evaluation + root motion + palette upload), `CameraDirector` (cinematic camera recording/playback), `PhysicsWorld`, `RagdollSystem`, `CharacterControllerSystem`, `PlayerCameraSystem`, `AudioSystem`, `ScriptSystem`, `ParticleSystem` (emission schedule → GPU descriptor bridge).

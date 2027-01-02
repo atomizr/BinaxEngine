@@ -28,6 +28,7 @@
 #include "ECS/Components/ParticleSystemComponent.h"
 #include "ECS/Components/LodComponent.h"
 #include "ECS/Components/DecalComponent.h"
+#include "UI/UIComponents.h"
 #include "Renderer/ParticleGPU.h"
 
 using namespace Binax;
@@ -1010,6 +1011,189 @@ BINAX_REFLECT(Binax::DecalComponent)
         .SetRange(0.001f, 0.5f).SetSpeed(0.005f);
 }
 
+BINAX_REFLECT(Binax::UI::UIRectComponent)
+{
+    info.Add(&UI::UIRectComponent::Position, "Position", PropertyKind::Vec2).SetSpeed(1.0f);
+    info.Add(&UI::UIRectComponent::Size, "Size", PropertyKind::Vec2).SetSpeed(1.0f);
+    info.Add(&UI::UIRectComponent::AnchorMin, "Anchor Min", PropertyKind::Vec2).SetSpeed(0.01f);
+    info.Add(&UI::UIRectComponent::AnchorMax, "Anchor Max", PropertyKind::Vec2).SetSpeed(0.01f);
+    info.Add(&UI::UIRectComponent::Pivot, "Pivot", PropertyKind::Vec2).SetSpeed(0.01f);
+    info.Add(&UI::UIRectComponent::Visible, "Visible", PropertyKind::Bool);
+    info.Add(&UI::UIRectComponent::Interactable, "Interactable", PropertyKind::Bool);
+    info.Add(&UI::UIRectComponent::ZOrder, "Z Order", PropertyKind::Int).SetSpeed(1.0f);
+}
+
+BINAX_REFLECT(Binax::UI::UICanvasGroupComponent)
+{
+    info.Add(&UI::UICanvasGroupComponent::Alpha, "Alpha", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+    info.Add(&UI::UICanvasGroupComponent::BlocksRaycasts, "Blocks Raycasts", PropertyKind::Bool);
+    info.Add(&UI::UICanvasGroupComponent::Interactable, "Interactable", PropertyKind::Bool);
+}
+
+BINAX_REFLECT(Binax::UI::UIAnimationComponent)
+{
+    info.Add(&UI::UIAnimationComponent::Preset, "Preset", PropertyKind::Enum).SetEnums({
+        { static_cast<int>(UI::UIAnimationPreset::FadeIn),  "Fade In"  },
+        { static_cast<int>(UI::UIAnimationPreset::FadeOut), "Fade Out" },
+        { static_cast<int>(UI::UIAnimationPreset::PopIn),   "Pop In"   },
+        { static_cast<int>(UI::UIAnimationPreset::Pulse),   "Pulse"    },
+        { static_cast<int>(UI::UIAnimationPreset::SlideIn), "Slide In" }
+    });
+    info.Add(&UI::UIAnimationComponent::Duration, "Duration", PropertyKind::Float)
+        .SetRange(0.01f, 5.0f).SetSpeed(0.01f);
+    info.Add(&UI::UIAnimationComponent::Ease, "Ease (ImAnim)", PropertyKind::Enum).SetEnums({
+        { 0, "Linear" }, { 1, "In Quad" }, { 2, "Out Quad" }, { 3, "In Out Quad" },
+        { 4, "In Cubic" }, { 5, "Out Cubic" }, { 6, "In Out Cubic" },
+        { 7, "In Quart" }, { 8, "Out Quart" }, { 9, "In Out Quart" },
+        { 10, "In Quint" }, { 11, "Out Quint" }, { 12, "In Out Quint" },
+        { 13, "In Sine" }, { 14, "Out Sine" }, { 15, "In Out Sine" },
+        { 16, "In Expo" }, { 17, "Out Expo" }, { 18, "In Out Expo" },
+        { 19, "In Circ" }, { 20, "Out Circ" }, { 21, "In Out Circ" },
+        { 22, "In Back" }, { 23, "Out Back" }, { 24, "In Out Back" }
+    });
+    info.Add(&UI::UIAnimationComponent::ScaleFrom, "Scale From", PropertyKind::Float)
+        .SetRange(0.0f, 4.0f).SetSpeed(0.01f);
+    info.Add(&UI::UIAnimationComponent::OffsetFrom, "Offset From", PropertyKind::Vec2).SetSpeed(1.0f);
+    info.Add(&UI::UIAnimationComponent::FadeFrom, "Fade From", PropertyKind::Float)
+        .SetRange(0.0f, 1.0f).SetSpeed(0.01f);
+    info.Add(&UI::UIAnimationComponent::AutoPlay, "Auto Play", PropertyKind::Bool);
+    info.Add(&UI::UIAnimationComponent::Loop, "Loop", PropertyKind::Bool);
+}
+
+BINAX_REFLECT(Binax::UI::UIButtonComponent)
+{
+    info.Add(&UI::UIButtonComponent::Text, "Text", PropertyKind::String);
+    info.Add(&UI::UIButtonComponent::FontAsset, "Font Asset", PropertyKind::Asset).SetAssetType("Font");
+    info.Add(&UI::UIButtonComponent::FontSize, "Font Size", PropertyKind::Float)
+        .SetRange(6.0f, 160.0f).SetSpeed(0.5f);
+    info.Add(&UI::UIButtonComponent::TextColor, "Text Color", PropertyKind::Color4);
+    info.Add(&UI::UIButtonComponent::HoveredTextColor, "Text Hovered", PropertyKind::Color4);
+    info.Add(&UI::UIButtonComponent::PressedTextColor, "Text Pressed", PropertyKind::Color4);
+    info.Add(&UI::UIButtonComponent::DisabledTextColor, "Text Disabled", PropertyKind::Color4);
+    info.Add(&UI::UIButtonComponent::NormalColor, "Normal", PropertyKind::Color4);
+    info.Add(&UI::UIButtonComponent::HoveredColor, "Hovered", PropertyKind::Color4);
+    info.Add(&UI::UIButtonComponent::PressedColor, "Pressed", PropertyKind::Color4);
+    info.Add(&UI::UIButtonComponent::DisabledColor, "Disabled", PropertyKind::Color4);
+    info.Add(&UI::UIButtonComponent::BorderColor, "Border Color", PropertyKind::Color4);
+    info.Add(&UI::UIButtonComponent::NormalTexture, "Normal Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UIButtonComponent::HoveredTexture, "Hovered Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UIButtonComponent::PressedTexture, "Pressed Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UIButtonComponent::DisabledTexture, "Disabled Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UIButtonComponent::CornerRadius, "Corner Radius", PropertyKind::Float)
+        .SetRange(0.0f, 128.0f).SetSpeed(0.5f);
+    info.Add(&UI::UIButtonComponent::BorderWidth, "Border Width", PropertyKind::Float)
+        .SetRange(0.0f, 16.0f).SetSpeed(0.25f);
+    info.Add(&UI::UIButtonComponent::HoverScale, "Hover Scale", PropertyKind::Float)
+        .SetRange(0.5f, 2.0f).SetSpeed(0.005f);
+    info.Add(&UI::UIButtonComponent::PressedScale, "Pressed Scale", PropertyKind::Float)
+        .SetRange(0.5f, 2.0f).SetSpeed(0.005f);
+    info.Add(&UI::UIButtonComponent::HoverOffset, "Hover Offset", PropertyKind::Vec2).SetSpeed(0.5f);
+    info.Add(&UI::UIButtonComponent::PressedOffset, "Pressed Offset", PropertyKind::Vec2).SetSpeed(0.5f);
+    info.Add(&UI::UIButtonComponent::HoverAlpha, "Hover Alpha", PropertyKind::Float).SetRange(0.0f, 1.0f);
+    info.Add(&UI::UIButtonComponent::PressedAlpha, "Pressed Alpha", PropertyKind::Float).SetRange(0.0f, 1.0f);
+}
+
+BINAX_REFLECT(Binax::UI::UISliderComponent)
+{
+    info.Add(&UI::UISliderComponent::Min, "Min", PropertyKind::Float).SetSpeed(0.05f);
+    info.Add(&UI::UISliderComponent::Max, "Max", PropertyKind::Float).SetSpeed(0.05f);
+    info.Add(&UI::UISliderComponent::Value, "Value", PropertyKind::Float).SetSpeed(0.01f);
+    info.Add(&UI::UISliderComponent::Step, "Step", PropertyKind::Float).SetRange(0.0f, 1000.0f).SetSpeed(0.01f);
+    info.Add(&UI::UISliderComponent::Vertical, "Vertical", PropertyKind::Bool);
+    info.Add(&UI::UISliderComponent::TrackTexture, "Track Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UISliderComponent::FillTexture, "Fill Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UISliderComponent::HandleTexture, "Handle Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UISliderComponent::TrackColor, "Track Color", PropertyKind::Color4);
+    info.Add(&UI::UISliderComponent::FillColor, "Fill Color", PropertyKind::Color4);
+    info.Add(&UI::UISliderComponent::HandleColor, "Handle Color", PropertyKind::Color4);
+    info.Add(&UI::UISliderComponent::BorderColor, "Border Color", PropertyKind::Color4);
+    info.Add(&UI::UISliderComponent::TrackThickness, "Track Thickness", PropertyKind::Float)
+        .SetRange(1.0f, 128.0f).SetSpeed(0.5f);
+    info.Add(&UI::UISliderComponent::HandleWidth, "Handle Width", PropertyKind::Float)
+        .SetRange(2.0f, 256.0f).SetSpeed(0.5f);
+    info.Add(&UI::UISliderComponent::HandleHeight, "Handle Height", PropertyKind::Float)
+        .SetRange(2.0f, 256.0f).SetSpeed(0.5f);
+    info.Add(&UI::UISliderComponent::CornerRadius, "Corner Radius", PropertyKind::Float)
+        .SetRange(0.0f, 64.0f).SetSpeed(0.5f);
+    info.Add(&UI::UISliderComponent::ShowValue, "Show Value", PropertyKind::Bool);
+    info.Add(&UI::UISliderComponent::FontAsset, "Font Asset", PropertyKind::Asset).SetAssetType("Font");
+    info.Add(&UI::UISliderComponent::FontSize, "Font Size", PropertyKind::Float)
+        .SetRange(6.0f, 96.0f).SetSpeed(0.5f);
+    info.Add(&UI::UISliderComponent::TextColor, "Text Color", PropertyKind::Color4);
+}
+
+BINAX_REFLECT(Binax::UI::UIDropdownComponent)
+{
+    info.Add(&UI::UIDropdownComponent::Items, "Items", PropertyKind::StringList);
+    info.Add(&UI::UIDropdownComponent::SelectedIndex, "Selected Index", PropertyKind::Int).SetSpeed(1.0f);
+    info.Add(&UI::UIDropdownComponent::FontAsset, "Font Asset", PropertyKind::Asset).SetAssetType("Font");
+    info.Add(&UI::UIDropdownComponent::FontSize, "Font Size", PropertyKind::Float)
+        .SetRange(6.0f, 96.0f).SetSpeed(0.5f);
+    info.Add(&UI::UIDropdownComponent::HeaderColor, "Header Color", PropertyKind::Color4);
+    info.Add(&UI::UIDropdownComponent::HeaderHoverColor, "Header Hover", PropertyKind::Color4);
+    info.Add(&UI::UIDropdownComponent::HeaderPressedColor, "Header Pressed", PropertyKind::Color4);
+    info.Add(&UI::UIDropdownComponent::ListColor, "List Color", PropertyKind::Color4);
+    info.Add(&UI::UIDropdownComponent::ItemHoverColor, "Item Hover", PropertyKind::Color4);
+    info.Add(&UI::UIDropdownComponent::TextColor, "Text Color", PropertyKind::Color4);
+    info.Add(&UI::UIDropdownComponent::BorderColor, "Border Color", PropertyKind::Color4);
+    info.Add(&UI::UIDropdownComponent::HeaderTexture, "Header Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UIDropdownComponent::ListTexture, "List Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UIDropdownComponent::CornerRadius, "Corner Radius", PropertyKind::Float)
+        .SetRange(0.0f, 64.0f).SetSpeed(0.5f);
+    info.Add(&UI::UIDropdownComponent::BorderWidth, "Border Width", PropertyKind::Float)
+        .SetRange(0.0f, 16.0f).SetSpeed(0.25f);
+    info.Add(&UI::UIDropdownComponent::ItemHeight, "Item Height", PropertyKind::Float)
+        .SetRange(8.0f, 160.0f).SetSpeed(0.5f);
+    info.Add(&UI::UIDropdownComponent::ListSpacing, "List Spacing", PropertyKind::Float)
+        .SetRange(0.0f, 32.0f).SetSpeed(0.25f);
+}
+
+BINAX_REFLECT(Binax::UI::UIImageComponent)
+{
+    info.Add(&UI::UIImageComponent::TexturePath, "Texture", PropertyKind::Asset).SetAssetType("Texture");
+    info.Add(&UI::UIImageComponent::Tint, "Tint", PropertyKind::Color4);
+    info.Add(&UI::UIImageComponent::UVRect, "UV Rect (u0,v0,u1,v1)", PropertyKind::Vec4).SetSpeed(0.01f);
+    info.Add(&UI::UIImageComponent::PreserveAspect, "Preserve Aspect", PropertyKind::Bool);
+    info.Add(&UI::UIImageComponent::CornerRadius, "Corner Radius", PropertyKind::Float)
+        .SetRange(0.0f, 512.0f).SetSpeed(0.5f);
+}
+
+BINAX_REFLECT(Binax::UI::UITextComponent)
+{
+    info.Add(&UI::UITextComponent::Text, "Text", PropertyKind::String);
+    info.Add(&UI::UITextComponent::FontAsset, "Font Asset", PropertyKind::Asset).SetAssetType("Font");
+    info.Add(&UI::UITextComponent::FontSize, "Font Size", PropertyKind::Float)
+        .SetRange(6.0f, 256.0f).SetSpeed(0.5f);
+    info.Add(&UI::UITextComponent::Color, "Color", PropertyKind::Color4);
+    info.Add(&UI::UITextComponent::HorizontalAlignment, "Horizontal Align", PropertyKind::Enum).SetEnums({
+        { static_cast<int>(UI::UITextAlign::Left), "Left" },
+        { static_cast<int>(UI::UITextAlign::Center), "Center" },
+        { static_cast<int>(UI::UITextAlign::Right), "Right" }
+    });
+    info.Add(&UI::UITextComponent::VerticalAlignment, "Vertical Align", PropertyKind::Enum).SetEnums({
+        { static_cast<int>(UI::UIVerticalAlign::Top), "Top" },
+        { static_cast<int>(UI::UIVerticalAlign::Middle), "Middle" },
+        { static_cast<int>(UI::UIVerticalAlign::Bottom), "Bottom" }
+    });
+    info.Add(&UI::UITextComponent::WordWrap, "Word Wrap", PropertyKind::Bool);
+    info.Add(&UI::UITextComponent::Shadow, "Shadow", PropertyKind::Bool);
+    info.Add(&UI::UITextComponent::ShadowOffset, "Shadow Offset", PropertyKind::Vec2).SetSpeed(0.25f);
+    info.Add(&UI::UITextComponent::ShadowColor, "Shadow Color", PropertyKind::Color4);
+    info.Add(&UI::UITextComponent::Outline, "Outline", PropertyKind::Bool);
+    info.Add(&UI::UITextComponent::OutlineSize, "Outline Size", PropertyKind::Float)
+        .SetRange(0.5f, 8.0f).SetSpeed(0.1f);
+    info.Add(&UI::UITextComponent::OutlineColor, "Outline Color", PropertyKind::Color4);
+}
+
+BINAX_REFLECT(Binax::UI::UIScreenRefComponent)
+{
+    info.Add(&UI::UIScreenRefComponent::ConfigPath, "Config Path", PropertyKind::Asset).SetAssetType("UI");
+    info.Add(&UI::UIScreenRefComponent::Active, "Active", PropertyKind::Bool);
+    info.Add(&UI::UIScreenRefComponent::ActiveInPause, "Active In Pause", PropertyKind::Bool);
+    info.Add(&UI::UIScreenRefComponent::SortOrder, "Sort Order", PropertyKind::Int).SetSpeed(1.0f);
+}
+
 namespace Binax::Reflect
 {
     void RegisterEngineComponents()
@@ -1047,5 +1231,14 @@ namespace Binax::Reflect
         cr.Register<ParticleSystemComponent>("Particle System");
         cr.Register<LodComponent>("LOD Component");
         cr.Register<DecalComponent>("Decal");
+        cr.Register<UI::UIRectComponent>("UI Rect");
+        cr.Register<UI::UICanvasGroupComponent>("UI Canvas Group");
+        cr.Register<UI::UIAnimationComponent>("UI Animation");
+        cr.Register<UI::UIButtonComponent>("UI Button");
+        cr.Register<UI::UISliderComponent>("UI Slider");
+        cr.Register<UI::UIDropdownComponent>("UI Dropdown");
+        cr.Register<UI::UIImageComponent>("UI Image");
+        cr.Register<UI::UITextComponent>("UI Text");
+        cr.Register<UI::UIScreenRefComponent>("UI Screen Reference");
     }
 }
